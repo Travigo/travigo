@@ -9,6 +9,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"github.com/travigo/travigo/pkg/dataimporter/fareversion"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
@@ -59,7 +60,11 @@ func TestWriteFlowFaresConvertsCachedFaresAndDeduplicatesAreas(t *testing.T) {
 		}
 		tickets := map[string][]ticketType{"AAA": {{ProductRef: "product-a"}}, "BBB": {{ProductRef: "product-b"}}}
 		var report datasets.DataImportReport
-		if err := (&Fares{}).writeFlowFares(datasets.DataSet{Identifier: "rail"}, source, record, tickets, "adult", nil, nil, nil, nil, nil, nil, nil, &report); err != nil {
+		format := &Fares{writers: fareversion.NewWriter(source)}
+		if err := format.writeFlowFares(datasets.DataSet{Identifier: "rail"}, source, record, tickets, "adult", nil, nil, nil, nil, nil, nil, nil, &report); err != nil {
+			mt.Fatal(err)
+		}
+		if err := format.writers.Flush(); err != nil {
 			mt.Fatal(err)
 		}
 		if report.ImportedFareOffers != 2 || report.ImportedFareRules != 4 || report.ImportedFareLocations != 2 {

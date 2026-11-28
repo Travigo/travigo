@@ -1,9 +1,11 @@
 package gtfs
 
 import (
+	"bufio"
 	stdcsv "encoding/csv"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -117,6 +119,43 @@ func setGTFSCSVField(field reflect.Value, value string) error {
 		field.SetFloat(parsed)
 	default:
 		return fmt.Errorf("cannot decode GTFS CSV value into %s", field.Type())
+	}
+	return nil
+}
+
+func readGTFSRows[T any](filePath, fileName string, visit func(T) error) error {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return fmt.Errorf("open GTFS %s: %w", fileName, err)
+	}
+	defer file.Close()
+
+	// Check for UTF-8 BOM that messes up headers
+	reader := bufio.NewReader(file)
+
+	if bytes, _ := reader.Peek(3); len(bytes) == 3 &&
+		bytes[0] == 0xEF &&
+		bytes[1] == 0xBB &&
+		bytes[2] == 0xBF {
+		_, _ = reader.Discard(3)
+	}
+
+	decoder, err := newGTFSCSVDecoder[T](reader)
+	if err != nil {
+		return err
+	}
+
+	for {
+		v, err := decoder.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if err := visit(v); err != nil {
+			return err
+		}
 	}
 	return nil
 }

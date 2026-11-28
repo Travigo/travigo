@@ -18,10 +18,11 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-func TestNetExScheduleZipUsesNormalCleanupAndVersionFlow(t *testing.T) {
+func integrationMongoDB(t *testing.T) *mongo.Database {
+	t.Helper()
 	uri := os.Getenv("TRAVIGO_TEST_MONGODB_URI")
 	if uri == "" {
-		t.Skip("set TRAVIGO_TEST_MONGODB_URI to run the NeTEx schedule import integration test")
+		t.Skip("set TRAVIGO_TEST_MONGODB_URI to run importer integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -33,7 +34,7 @@ func TestNetExScheduleZipUsesNormalCleanupAndVersionFlow(t *testing.T) {
 		_ = client.Disconnect(context.Background())
 		t.Fatal(err)
 	}
-	dbName := fmt.Sprintf("travigo_netex_schedule_%d", time.Now().UnixNano())
+	dbName := fmt.Sprintf("travigo_import_test_%d", time.Now().UnixNano())
 	db := client.Database(dbName)
 	previous := database.Instance
 	database.Instance = &database.MongoInstance{Client: client, Database: db}
@@ -43,6 +44,13 @@ func TestNetExScheduleZipUsesNormalCleanupAndVersionFlow(t *testing.T) {
 		_ = client.Disconnect(context.Background())
 	})
 
+	return db
+}
+
+func TestNetExScheduleZipUsesNormalCleanupAndVersionFlow(t *testing.T) {
+	db := integrationMongoDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	const datasetID = "netex-fixture"
 	staleSource := &ctdf.DataSourceReference{OriginalFormat: string(datasets.DataSetFormatNetExSchedule), DatasetID: datasetID, Timestamp: "old"}
 	if _, err := db.Collection("stops_raw").InsertOne(ctx, &ctdf.Stop{

@@ -17,7 +17,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
-	fareversionlease "github.com/travigo/travigo/pkg/dataimporter/fareversion"
+	"github.com/travigo/travigo/pkg/dataimporter/fareversion"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -39,6 +39,7 @@ type Fares struct {
 	files   map[string]*zip.File
 	mode    byte
 	seq     string
+	writers *fareversion.Writer
 }
 
 type fileHeader struct {
@@ -601,6 +602,8 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}()
 	datasource.FareSourceSequence = format.seq
 	datasource.OriginalFormat = string(datasets.DataSetFormatNationalRailFares)
+	format.writers = fareversion.NewWriter(datasource)
+	defer func() { format.writers = nil }()
 	record := func(kind, sourceID string, from, to time.Time) ctdf.FareRecord {
 		return ctdf.FareRecord{
 			PrimaryIdentifier: fmt.Sprintf("%s-rsps5045-%s-%s", dataset.Identifier, kind, sourceID),
@@ -615,7 +618,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 	report := datasets.DataImportReport{FareDataPresent: true}
 	adultRef := fmt.Sprintf("%s-rsps5045-rider-adult", dataset.Identifier)
-	if err := upsertFare("fare_rider_categories", adultRef, &ctdf.FareRiderCategory{
+	if err := format.writers.Add("fare_rider_categories", adultRef, &ctdf.FareRiderCategory{
 		FareRecord: setRecordPrimary(record("rider", "adult", time.Time{}, time.Time{}), adultRef),
 		Name:       "Adult", UserType: "adult", IsDefault: true,
 	}); err != nil {
@@ -683,6 +686,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		return report, err
 	}
 	if err := format.writeFlowFares(dataset, datasource, record, tickets, adultRef, nlcRefs, clusterRefs, routes, fareTOCRefs, railRestrictionCatalog.restrictions, advancePurchase, tocSpecificTickets, &report); err != nil {
+		return report, err
+	}
+	if err := format.writers.Flush(); err != nil {
 		return report, err
 	}
 	log.Info().
@@ -781,7 +787,7 @@ func (format *Fares) importTicketTypes(dataset datasets.DataSet, record fareReco
 			FareRecord: setRecordPrimary(record("product", idSuffix, from, to), productRef),
 			Name:       name, Type: productType, Class: class, RiderRef: adultRef, RailTicket: &railTicket,
 		}
-		if err := upsertFare("fare_products", productRef, product); err != nil {
+		if err := format.writers.Add("fare_products", productRef, product); err != nil {
 			return err
 		}
 		tickets[code] = append(tickets[code], ticketType{Code: code, Name: name, Class: class, Type: productType, EffectiveFrom: from, EffectiveTo: to, ProductRef: productRef, RailTicket: railTicket})
@@ -1093,7 +1099,7 @@ func (format *Fares) importRailcards(dataset datasets.DataSet, record fareRecord
 			MinimumChildren:   parsed.MinimumChildren,
 			ProofRequired:     "Valid " + parsed.Name,
 		}
-		if err := upsertFare("fare_rider_categories", ref, category); err != nil {
+		if err := format.writers.Add("fare_rider_categories", ref, category); err != nil {
 			return err
 		}
 		railcards = append(railcards, parsed)
@@ -1479,7 +1485,7 @@ func (format *Fares) importLocations(dataset datasets.DataSet, record fareRecord
 			fareLocation.ParentRef = groupRef
 			groupStopRefs[location.FareGroup] = append(groupStopRefs[location.FareGroup], stopIDs...)
 		}
-		if err := upsertFare("fare_locations", locationRef, fareLocation); err != nil {
+		if err := format.writers.Add("fare_locations", locationRef, fareLocation); err != nil {
 			return nil, nil, count, linkedLocations, unlinkedLocations, err
 		}
 		nlcRefs[nlc] = locationRef
@@ -1488,7 +1494,7 @@ func (format *Fares) importLocations(dataset datasets.DataSet, record fareRecord
 	for groupNLC, refs := range groupStopRefs {
 		groupRef := ctdf.FareLocationIdentifier(dataset.Identifier, ctdf.FareLocationTypeGroup, "fare-group-"+groupNLC)
 		group := &ctdf.FareLocation{FareRecord: setRecordPrimary(record("location-group", groupNLC, time.Time{}, time.Time{}), groupRef), Name: "Fare group " + groupNLC, Type: ctdf.FareLocationTypeGroup, StopRefs: uniqueStopRefs(refs)}
-		if err := upsertFare("fare_locations", groupRef, group); err != nil {
+		if err := format.writers.Add("fare_locations", groupRef, group); err != nil {
 			return nil, nil, count, linkedLocations, unlinkedLocations, err
 		}
 		nlcRefs[groupNLC] = groupRef
@@ -1506,7 +1512,7 @@ func (format *Fares) importLocations(dataset datasets.DataSet, record fareRecord
 			}
 		}
 		group := &ctdf.FareLocation{FareRecord: setRecordPrimary(record("location-group", "uic-"+groupUIC, time.Time{}, time.Time{}), groupRef), Name: groupNames[groupUIC], Type: ctdf.FareLocationTypeGroup, StopRefs: uniqueStopRefs(refs)}
-		if err := upsertFare("fare_locations", groupRef, group); err != nil {
+		if err := format.writers.Add("fare_locations", groupRef, group); err != nil {
 			return nil, nil, count, linkedLocations, unlinkedLocations, err
 		}
 		count++
@@ -1527,7 +1533,7 @@ func (format *Fares) importLocations(dataset datasets.DataSet, record fareRecord
 				refs = append(refs, stopRefs[member]...)
 			}
 			group := &ctdf.FareLocation{FareRecord: setRecordPrimary(record("location-cluster", sourceID, version.Start, version.End), groupRef), Name: "Fare cluster " + cluster, Type: ctdf.FareLocationTypeGroup, StopRefs: uniqueStopRefs(refs)}
-			if err := upsertFare("fare_locations", groupRef, group); err != nil {
+			if err := format.writers.Add("fare_locations", groupRef, group); err != nil {
 				return nil, nil, count, linkedLocations, unlinkedLocations, err
 			}
 			clusterRefs[cluster] = append(clusterRefs[cluster], clusterLocation{Ref: groupRef, Start: version.Start, End: version.End})
@@ -1867,45 +1873,6 @@ func (format *Fares) stageFlowsAndFares(ctx context.Context, file *zip.File, dat
 	return nil
 }
 
-type fareBulkWriter struct {
-	collection *mongo.Collection
-	datasetID  string
-	versionID  string
-	ctx        context.Context
-	datasource *ctdf.DataSourceReference
-	models     []mongo.WriteModel
-	count      int
-}
-
-func newFareBulkWriter(ctx context.Context, datasource *ctdf.DataSourceReference, collection string) *fareBulkWriter {
-	return &fareBulkWriter{collection: database.GetCollection(collection), datasetID: datasource.DatasetID, versionID: datasource.FareVersionID, ctx: ctx, datasource: datasource, models: make([]mongo.WriteModel, 0, writeBatchSize)}
-}
-
-func (writer *fareBulkWriter) add(identifier string, value any) error {
-	model := mongo.NewReplaceOneModel().SetFilter(bson.M{"primaryidentifier": identifier, "datasetid": writer.datasetID, "fareversionid": writer.versionID}).SetReplacement(value).SetUpsert(true)
-	writer.models = append(writer.models, model)
-	writer.count++
-	if len(writer.models) >= writeBatchSize {
-		return writer.flush()
-	}
-	return nil
-}
-
-func (writer *fareBulkWriter) flush() error {
-	if len(writer.models) == 0 {
-		return nil
-	}
-	if err := writer.ctx.Err(); err != nil {
-		return err
-	}
-	if err := ensureFareImportLease(writer.ctx, writer.datasource); err != nil {
-		return err
-	}
-	_, err := writer.collection.BulkWrite(writer.ctx, writer.models, options.BulkWrite().SetOrdered(false))
-	writer.models = writer.models[:0]
-	return err
-}
-
 func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, record fareRecordFactory, tickets map[string][]ticketType, adultRef string, nlcRefs map[string]string, clusterRefs map[string][]clusterLocation, routes map[string][]rspsRouteRecord, fareTOCRefs map[string]string, railRestrictions map[string][]ctdf.FareRailRestriction, advancePurchase map[string][]advancePurchaseRecord, tocSpecificTickets map[string][]tocSpecificTicketRecord, report *datasets.DataImportReport) error {
 	ctx := datasource.ImportContext
 	if ctx == nil {
@@ -1971,8 +1938,6 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 		return fmt.Errorf("read staged RSPS5045 fares: %w", err)
 	}
 	defer cursor.Close(ctx)
-	offerWriter := newFareBulkWriter(ctx, datasource, "fare_offers")
-	ruleWriter := newFareBulkWriter(ctx, datasource, "fare_leg_rules")
 	areaRefs := make(map[string]string)
 	var joined int64
 	lastProgress := started
@@ -2039,7 +2004,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 			originRef := segment.OriginRef
 			if originRef == "" {
 				_, alreadyStored := areaRefs[flow.Origin]
-				originRef, err = cachedAreaLocation(areaRefs, dataset, datasource, record, flow.Origin)
+				originRef, err = format.cachedAreaLocation(areaRefs, dataset, record, flow.Origin)
 				if err != nil {
 					return err
 				}
@@ -2050,7 +2015,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 			destinationRef := segment.DestinationRef
 			if destinationRef == "" {
 				_, alreadyStored := areaRefs[flow.Destination]
-				destinationRef, err = cachedAreaLocation(areaRefs, dataset, datasource, record, flow.Destination)
+				destinationRef, err = format.cachedAreaLocation(areaRefs, dataset, record, flow.Destination)
 				if err != nil {
 					return err
 				}
@@ -2097,7 +2062,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 				conditions = append(conditions, "Fare setting TOC: "+fareTOCName)
 			}
 			offer := &ctdf.FareOffer{FareRecord: setRecordPrimary(record("offer", offerSource, segment.Start, segment.End), offerID), ProductRef: product.ProductRef, Price: price, Availability: ctdf.FareAvailabilityUnknown, SalesConditions: conditions, SalesValidFrom: segment.Start, SalesValidTo: inclusiveEndOfDay(segment.End)}
-			if err := offerWriter.add(offerID, offer); err != nil {
+			if err := format.writers.Add("fare_offers", offerID, offer); err != nil {
 				return fmt.Errorf("write RSPS5045 offers: %w", err)
 			}
 			ruleID := fmt.Sprintf("%s-rsps5045-rule-%s", dataset.Identifier, safeID(offerSource))
@@ -2116,7 +2081,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 				TOCSpecificTickets:   matchingTOCSpecificTickets(tocSpecificTickets[fare.TicketCode], fare.RestrictionCode),
 			}
 			rule := &ctdf.FareLegRule{FareRecord: setRecordPrimary(record("rule", offerSource, segment.Start, segment.End), ruleID), ProductRef: product.ProductRef, OfferRef: offerID, OriginRef: originRef, DestinationRef: destinationRef, RiderRef: adultRef, UnresolvedConstraints: uniqueStopRefs(constraints), RailConditions: railConditions}
-			if err := ruleWriter.add(rule.PrimaryIdentifier, rule); err != nil {
+			if err := format.writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
 				return fmt.Errorf("write RSPS5045 leg rules: %w", err)
 			}
 			report.ImportedFareOffers++
@@ -2125,7 +2090,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 				reverseSource := offerSource + "-reverse"
 				reverseID := fmt.Sprintf("%s-rsps5045-rule-%s", dataset.Identifier, safeID(reverseSource))
 				reverseRule := &ctdf.FareLegRule{FareRecord: setRecordPrimary(record("rule", reverseSource, segment.Start, segment.End), reverseID), ProductRef: product.ProductRef, OfferRef: offerID, OriginRef: destinationRef, DestinationRef: originRef, RiderRef: adultRef, UnresolvedConstraints: uniqueStopRefs(constraints), RailConditions: railConditions}
-				if err := ruleWriter.add(reverseRule.PrimaryIdentifier, reverseRule); err != nil {
+				if err := format.writers.Add("fare_leg_rules", reverseRule.PrimaryIdentifier, reverseRule); err != nil {
 					return fmt.Errorf("write reverse RSPS5045 leg rules: %w", err)
 				}
 				report.ImportedFareRules++
@@ -2137,12 +2102,6 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 	}
 	if joined != expectedFares {
 		return fmt.Errorf("RSPS5045 FFL contains %d fare rows but only %d join to flow records", expectedFares, joined)
-	}
-	if err := offerWriter.flush(); err != nil {
-		return fmt.Errorf("flush RSPS5045 offers: %w", err)
-	}
-	if err := ruleWriter.flush(); err != nil {
-		return fmt.Errorf("flush RSPS5045 leg rules: %w", err)
 	}
 	if report.ImportedFareOffers == 0 {
 		if report.UncoveredFareValidityIntervals > 0 {
@@ -2165,26 +2124,19 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 	return nil
 }
 
-func cachedAreaLocation(cache map[string]string, dataset datasets.DataSet, datasource *ctdf.DataSourceReference, record fareRecordFactory, nlc string) (string, error) {
+func (format *Fares) cachedAreaLocation(cache map[string]string, dataset datasets.DataSet, record fareRecordFactory, nlc string) (string, error) {
 	if ref, ok := cache[nlc]; ok {
 		return ref, nil
 	}
-	ref, err := ensureAreaLocation(dataset, datasource, record, nlc)
-	if err == nil {
-		cache[nlc] = ref
-	}
-	return ref, err
-}
-
-func ensureAreaLocation(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, record fareRecordFactory, nlc string) (string, error) {
 	if nlc == "" {
 		return "", errors.New("flow endpoint is missing an NLC location")
 	}
 	ref := ctdf.FareLocationIdentifier(dataset.Identifier, ctdf.FareLocationTypeArea, "nlc-"+nlc)
 	location := &ctdf.FareLocation{FareRecord: setRecordPrimary(record("location", "nlc-"+nlc, time.Time{}, time.Time{}), ref), Name: nlc, Type: ctdf.FareLocationTypeArea}
-	if err := upsertFare("fare_locations", ref, location); err != nil {
+	if err := format.writers.Add("fare_locations", ref, location); err != nil {
 		return "", err
 	}
+	cache[nlc] = ref
 	return ref, nil
 }
 
@@ -2207,40 +2159,6 @@ func safeID(value string) string {
 	return value
 }
 
-func upsertFare(collectionName, identifier string, value any) error {
-	versioned, ok := value.(interface {
-		GetFareDatasetID() string
-		GetFareVersionID() string
-	})
-	if !ok || versioned.GetFareDatasetID() == "" || versioned.GetFareVersionID() == "" {
-		return fmt.Errorf("fare record %s has no dataset or version identity", identifier)
-	}
-	ctx := context.Background()
-	if withRecord, ok := value.(interface{ GetFareRecord() ctdf.FareRecord }); ok {
-		record := withRecord.GetFareRecord()
-		if record.DataSource != nil {
-			ctx = record.DataSource.GetImportContext()
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if withRecord, ok := value.(interface{ GetFareRecord() ctdf.FareRecord }); ok {
-		if err := ensureFareImportLease(ctx, withRecord.GetFareRecord().DataSource); err != nil {
-			return err
-		}
-	}
-	_, err := database.GetCollection(collectionName).ReplaceOne(ctx, bson.M{
-		"primaryidentifier": identifier,
-		"datasetid":         versioned.GetFareDatasetID(),
-		"fareversionid":     versioned.GetFareVersionID(),
-	}, value, options.Replace().SetUpsert(true))
-	if err != nil {
-		return fmt.Errorf("store RSPS5045 fare record %s: %w", identifier, err)
-	}
-	return nil
-}
-
 func ensureFareImportLease(ctx context.Context, datasource *ctdf.DataSourceReference) error {
-	return fareversionlease.EnsureImportLease(ctx, datasource)
+	return fareversion.EnsureImportLease(ctx, datasource)
 }

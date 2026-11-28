@@ -1,7 +1,6 @@
 package netex
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -12,11 +11,8 @@ import (
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
-	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
-	fareversionlease "github.com/travigo/travigo/pkg/dataimporter/fareversion"
-	"go.mongodb.org/mongo-driver/bson"
-	mongooptions "go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/travigo/travigo/pkg/dataimporter/fareversion"
 	"golang.org/x/net/html/charset"
 )
 
@@ -125,6 +121,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		}
 	}
 	report := datasets.DataImportReport{FareDataPresent: true}
+	writers := fareversion.NewWriter(datasource)
 	frames := findNodes(format.root, "FareFrame")
 	serviceFrames := findNodes(format.root, "ServiceFrame")
 	operatorGroups := map[string][]string{}
@@ -191,7 +188,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				StopRefs:   uniqueStrings(stopRefs),
 			}
 			location.PrimaryIdentifier = locationRef
-			if err := upsertFareRecord("fare_locations", locationRef, location); err != nil {
+			if err := writers.Add("fare_locations", locationRef, location); err != nil {
 				return report, err
 			}
 			locations[scopedSourceID] = locationRef
@@ -221,7 +218,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 					StopRefs:  uniqueStrings(stopRefs),
 					ParentRef: locationRef,
 				}
-				if err := upsertFareRecord("fare_locations", stageRef, stage); err != nil {
+				if err := writers.Add("fare_locations", stageRef, stage); err != nil {
 					return report, err
 				}
 				report.ImportedFareLocations++
@@ -261,7 +258,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				IsDefault:      strings.EqualFold(nodeText(profile, "UserType"), "adult"),
 			}
 			rider.PrimaryIdentifier = riderRef
-			if err := upsertFareRecord("fare_rider_categories", riderRef, rider); err != nil {
+			if err := writers.Add("fare_rider_categories", riderRef, rider); err != nil {
 				return report, err
 			}
 			riderRefs[scopedSourceID] = riderRef
@@ -291,7 +288,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 					EligibilityURL: cardDetails.EligibilityURL,
 				}
 				card.PrimaryIdentifier = riderRef
-				if err := upsertFareRecord("fare_rider_categories", riderRef, card); err != nil {
+				if err := writers.Add("fare_rider_categories", riderRef, card); err != nil {
 					return report, err
 				}
 				riderRefs[cardSourceID] = riderRef
@@ -336,7 +333,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 					Type:       fareMediaType(documentID),
 				}
 				media.PrimaryIdentifier = mediaRef
-				if err := upsertFareRecord("fare_media", mediaRef, media); err != nil {
+				if err := writers.Add("fare_media", mediaRef, media); err != nil {
 					return report, err
 				}
 				mediaRefs[scopedPackageID] = append(mediaRefs[scopedPackageID], mediaRef)
@@ -363,7 +360,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			}
 			product.PrimaryIdentifier = productRef
 			products[productSourceID] = product
-			if err := upsertFareRecord("fare_products", productRef, product); err != nil {
+			if err := writers.Add("fare_products", productRef, product); err != nil {
 				return report, err
 			}
 			report.ImportedFareProducts++
@@ -402,7 +399,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			tariff.PrimaryIdentifier = netexID(dataset.Identifier, "tariff", scopedSourceID)
 			tariffs[scopedSourceID] = tariff
 			tariffNodes[scopedSourceID] = tariffNode
-			if err := upsertFareRecord("fare_tariffs", tariff.PrimaryIdentifier, tariff); err != nil {
+			if err := writers.Add("fare_tariffs", tariff.PrimaryIdentifier, tariff); err != nil {
 				return report, err
 			}
 			report.ImportedFareTariffs++
@@ -544,7 +541,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 						SalesValidToExclusive: tariffDateExclusive(tariff),
 					}
 					offer.PrimaryIdentifier = offerRef
-					if err := upsertFareRecord("fare_offers", offerRef, offer); err != nil {
+					if err := writers.Add("fare_offers", offerRef, offer); err != nil {
 						return report, err
 					}
 					report.ImportedFareOffers++
@@ -556,7 +553,6 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 									continue
 								}
 								seenRules[ruleKey] = true
-								ruleRef := netexID(dataset.Identifier, "rule", ruleKey)
 								rule := &ctdf.FareLegRule{
 									FareRecord:     baseRecord("rule", ruleKey),
 									LegGroupRef:    netexID(dataset.Identifier, "leg-group", product.PrimaryIdentifier),
@@ -569,7 +565,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 									RiderRef:       riderRef,
 									MediaRef:       mediaRef,
 								}
-								if err := upsertFareRecord("fare_leg_rules", ruleRef, rule); err != nil {
+								if err := writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
 									return report, err
 								}
 								report.ImportedFareRules++
@@ -585,6 +581,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			unmatchedProductTables = append(unmatchedProductTables[:5], "...")
 		}
 		return report, fmt.Errorf("NeTEx fare frames contain no supported priced fare rules (products=%d, tables=%d, tablesWithSupportedProducts=%d, tablesWithoutPrices=%d, unmatchedTableTargets=%v)", len(products), tableCount, matchedProductTableCount, unpricedTableCount, unmatchedProductTables)
+	}
+	if err := writers.Flush(); err != nil {
+		return report, err
 	}
 	return report, nil
 }
@@ -1114,34 +1113,4 @@ func tariffOperatorRefs(tariff *xmlNode, operatorGroups map[string][]string) []s
 		}
 	}
 	return uniqueStrings(refs)
-}
-
-func upsertFareRecord(collectionName, identifier string, value any) error {
-	versioned, ok := value.(interface {
-		GetFareDatasetID() string
-		GetFareVersionID() string
-	})
-	if !ok || versioned.GetFareDatasetID() == "" || versioned.GetFareVersionID() == "" {
-		return fmt.Errorf("fare record %s has no dataset or version identity", identifier)
-	}
-	ctx := context.Background()
-	var datasource *ctdf.DataSourceReference
-	if withRecord, ok := value.(interface{ GetFareRecord() ctdf.FareRecord }); ok {
-		if record := withRecord.GetFareRecord(); record.DataSource != nil {
-			datasource = record.DataSource
-			ctx = datasource.GetImportContext()
-		}
-	}
-	if err := fareversionlease.EnsureImportLease(ctx, datasource); err != nil {
-		return err
-	}
-	_, err := database.GetCollection(collectionName).ReplaceOne(ctx, bson.M{
-		"primaryidentifier": identifier,
-		"datasetid":         versioned.GetFareDatasetID(),
-		"fareversionid":     versioned.GetFareVersionID(),
-	}, value, mongooptions.Replace().SetUpsert(true))
-	if err != nil {
-		return fmt.Errorf("store fare record %s: %w", identifier, err)
-	}
-	return nil
 }

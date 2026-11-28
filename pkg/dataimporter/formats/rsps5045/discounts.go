@@ -42,7 +42,7 @@ func (format *Fares) importRailStatusDiscounts(dataset datasets.DataSet, record 
 		if err := discount.Validate(); err != nil {
 			return fmt.Errorf("DIS status discount %s: %w", sourceID, err)
 		}
-		if err := upsertFare("fare_rail_status_discounts", identifier, discount); err != nil {
+		if err := format.writers.Add("fare_rail_status_discounts", identifier, discount); err != nil {
 			return err
 		}
 		count++
@@ -116,7 +116,7 @@ func (format *Fares) importRailcardMinimumFares(dataset datasets.DataSet, record
 		if err := minimum.Validate(); err != nil {
 			return fmt.Errorf("RCM minimum fare %s: %w", sourceID, err)
 		}
-		if err := upsertFare("fare_railcard_minimum_fares", identifier, minimum); err != nil {
+		if err := format.writers.Add("fare_railcard_minimum_fares", identifier, minimum); err != nil {
 			return err
 		}
 		count++

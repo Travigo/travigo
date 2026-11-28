@@ -2,7 +2,6 @@ package gtfs
 
 import (
 	"bufio"
-	"context"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
@@ -17,12 +16,23 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
-	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
-	fareversionlease "github.com/travigo/travigo/pkg/dataimporter/fareversion"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/travigo/travigo/pkg/dataimporter/fareversion"
 )
+
+func importFareObject[T any](writers *fareversion.Writer, g *Schedule, fileName, tableName string, toProcess bool, parser func(T) (any, string)) error {
+	err := readGTFSRows(g.fileMap[fileName], fileName, func(row T) error {
+		value, identifier := parser(row)
+		if toProcess && value != nil && identifier != "" {
+			return writers.Add(tableName, identifier, value)
+		}
+		return nil
+	})
+	if err == nil {
+		_ = os.Remove(g.fileMap[fileName])
+	}
+	return err
+}
 
 type gtfsFareAttribute struct {
 	FareID           string `csv:"fare_id"`
@@ -310,13 +320,23 @@ func (g *Schedule) importFareData(dataset datasets.DataSet, datasource *ctdf.Dat
 		return summary, nil
 	}
 	summary.Present = true
+	writers := fareversion.NewWriter(datasource)
+	var err error
 	if hasV2 {
 		if hasV1Attributes || hasV1Rules {
 			log.Warn().Str("dataset", dataset.Identifier).Msg("GTFS feed contains Fares v1 and v2 tables; importing v2 and ignoring v1")
 		}
-		return g.importGTFSFaresV2(dataset, datasource, summary)
+		summary, err = g.importGTFSFaresV2(dataset, datasource, writers, summary)
+	} else {
+		summary, err = g.importGTFSFaresV1(dataset, datasource, writers, summary, hasV1Attributes, hasV1Rules)
 	}
-	return g.importGTFSFaresV1(dataset, datasource, summary, hasV1Attributes, hasV1Rules)
+	if err != nil {
+		return fareImportSummary{}, err
+	}
+	if err := writers.Flush(); err != nil {
+		return fareImportSummary{}, err
+	}
+	return summary, nil
 }
 
 func (g *Schedule) importFareDataBestEffort(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) fareImportSummary {
@@ -374,12 +394,12 @@ func (g *Schedule) fareURLForAgency(agencyID string) string {
 	return ""
 }
 
-func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, summary fareImportSummary, hasAttributes, hasRules bool) (fareImportSummary, error) {
+func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer, summary fareImportSummary, hasAttributes, hasRules bool) (fareImportSummary, error) {
 	if !hasAttributes {
 		return summary, fmt.Errorf("GTFS fare_rules.txt is present without fare_attributes.txt")
 	}
 	tariffRef := fareID(dataset.Identifier, "tariff", "gtfs-v1")
-	if err := upsertFareRecord("fare_tariffs", tariffRef, &ctdf.FareTariff{
+	if err := writers.Add("fare_tariffs", tariffRef, &ctdf.FareTariff{
 		FareRecord: g.fareRecord(dataset, datasource, tariffRef, "gtfs-v1"),
 		Name:       dataset.Provider.Name,
 	}); err != nil {
@@ -389,7 +409,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 	productIDs := map[string]string{}
 	operatorRefs := map[string]string{}
 	var parseErr error
-	if err := importObject[gtfsFareAttribute](g, "fare_attributes.txt", "fare_products", true, func(row gtfsFareAttribute) (any, string) {
+	if err := importFareObject[gtfsFareAttribute](writers, g, "fare_attributes.txt", "fare_products", true, func(row gtfsFareAttribute) (any, string) {
 		if row.FareID == "" {
 			parseErr = fmt.Errorf("GTFS fare_attributes.txt has an empty fare_id")
 			return nil, ""
@@ -460,7 +480,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 		}
 		// Product and offer use distinct collections; the catalogue price is
 		// written alongside the product candidate.
-		if err := upsertFareRecord("fare_offers", offerRef, offer); err != nil {
+		if err := writers.Add("fare_offers", offerRef, offer); err != nil {
 			parseErr = err
 			return nil, ""
 		}
@@ -484,7 +504,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 			Type:       ctdf.FareLocationTypeZone,
 			StopRefs:   stopRefs,
 		}
-		if err := upsertFareRecord("fare_locations", locationRef, location); err != nil {
+		if err := writers.Add("fare_locations", locationRef, location); err != nil {
 			return fareImportSummary{}, err
 		}
 		summary.Locations++
@@ -493,7 +513,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 		matchedFareIDs := map[string]bool{}
 		ruleGroups := map[gtfsFareRuleGroupKey]*gtfsFareRuleGroup{}
 		sequence := 0
-		if err := importObject[gtfsFareRule](g, "fare_rules.txt", "fare_leg_rules", true, func(row gtfsFareRule) (any, string) {
+		if err := importFareObject[gtfsFareRule](writers, g, "fare_rules.txt", "fare_leg_rules", true, func(row gtfsFareRule) (any, string) {
 			if _, exists := productIDs[row.FareID]; !exists {
 				parseErr = fmt.Errorf("GTFS fare_rules.txt references unknown fare_id %q", row.FareID)
 				return nil, ""
@@ -561,7 +581,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 			if operatorRef := operatorRefs[row.FareID]; operatorRef != "" {
 				rule.OperatorRef = operatorRef
 			}
-			if err := upsertFareRecord("fare_leg_rules", ruleRef, rule); err != nil {
+			if err := writers.Add("fare_leg_rules", ruleRef, rule); err != nil {
 				return fareImportSummary{}, err
 			}
 			summary.Rules++
@@ -571,7 +591,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 			if matchedFareIDs[fareIDValue] {
 				continue
 			}
-			if err := g.insertV1DefaultFareRule(dataset, datasource, fareIDValue, productRef, operatorRefs[fareIDValue], sequence); err != nil {
+			if err := g.insertV1DefaultFareRule(dataset, datasource, writers, fareIDValue, productRef, operatorRefs[fareIDValue], sequence); err != nil {
 				return fareImportSummary{}, err
 			}
 			sequence++
@@ -579,7 +599,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 		}
 	} else {
 		for fareIDValue, productRef := range productIDs {
-			if err := g.insertV1DefaultFareRule(dataset, datasource, fareIDValue, productRef, operatorRefs[fareIDValue], 0); err != nil {
+			if err := g.insertV1DefaultFareRule(dataset, datasource, writers, fareIDValue, productRef, operatorRefs[fareIDValue], 0); err != nil {
 				return fareImportSummary{}, err
 			}
 			summary.Rules++
@@ -588,7 +608,7 @@ func (g *Schedule) importGTFSFaresV1(dataset datasets.DataSet, datasource *ctdf.
 	return summary, nil
 }
 
-func (g *Schedule) insertV1DefaultFareRule(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, sourceID, productRef, operatorRef string, sequence int) error {
+func (g *Schedule) insertV1DefaultFareRule(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer, sourceID, productRef, operatorRef string, sequence int) error {
 	ruleRef := fareID(dataset.Identifier, "rule-v1-flat", fmt.Sprintf("%s-%d", sourceID, sequence))
 	rule := &ctdf.FareLegRule{
 		FareRecord:   g.fareRecord(dataset, datasource, ruleRef, sourceID),
@@ -597,10 +617,10 @@ func (g *Schedule) insertV1DefaultFareRule(dataset datasets.DataSet, datasource 
 		OperatorRef:  operatorRef,
 		JourneyScope: true,
 	}
-	return upsertFareRecord("fare_leg_rules", ruleRef, rule)
+	return writers.Add("fare_leg_rules", ruleRef, rule)
 }
 
-func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, summary fareImportSummary) (fareImportSummary, error) {
+func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer, summary fareImportSummary) (fareImportSummary, error) {
 	if _, exists := g.fileMap["fare_products.txt"]; !exists {
 		return fareImportSummary{}, fmt.Errorf("GTFS Fares v2 rules are present without fare_products.txt")
 	}
@@ -613,7 +633,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 	}
 	tariffRef := fareID(dataset.Identifier, "tariff", "gtfs-v2")
-	if err := upsertFareRecord("fare_tariffs", tariffRef, &ctdf.FareTariff{
+	if err := writers.Add("fare_tariffs", tariffRef, &ctdf.FareTariff{
 		FareRecord: g.fareRecord(dataset, datasource, tariffRef, "gtfs-v2"),
 		Name:       dataset.Provider.Name,
 	}); err != nil {
@@ -624,7 +644,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	riderRefs := map[string]string{}
 	mediaRefs := map[string]string{}
 	if _, exists := g.fileMap["rider_categories.txt"]; exists {
-		if err := importObject[gtfsRiderCategoryV2](g, "rider_categories.txt", "fare_rider_categories", true, func(row gtfsRiderCategoryV2) (any, string) {
+		if err := importFareObject[gtfsRiderCategoryV2](writers, g, "rider_categories.txt", "fare_rider_categories", true, func(row gtfsRiderCategoryV2) (any, string) {
 			if row.ID == "" {
 				parseErr = fmt.Errorf("GTFS rider_categories.txt has an empty rider_category_id")
 				return nil, ""
@@ -659,7 +679,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 	}
 	if _, exists := g.fileMap["fare_media.txt"]; exists {
-		if err := importObject[gtfsFareMediaV2](g, "fare_media.txt", "fare_media", true, func(row gtfsFareMediaV2) (any, string) {
+		if err := importFareObject[gtfsFareMediaV2](writers, g, "fare_media.txt", "fare_media", true, func(row gtfsFareMediaV2) (any, string) {
 			if row.ID == "" {
 				parseErr = fmt.Errorf("GTFS fare_media.txt has an empty fare_media_id")
 				return nil, ""
@@ -702,7 +722,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	productRefs := map[string][]string{}
 	offerRefs := map[string][]string{}
 	seenProductVariants := map[string]bool{}
-	if err := importObject[gtfsFareProductV2](g, "fare_products.txt", "fare_products", true, func(row gtfsFareProductV2) (any, string) {
+	if err := importFareObject[gtfsFareProductV2](writers, g, "fare_products.txt", "fare_products", true, func(row gtfsFareProductV2) (any, string) {
 		if row.ID == "" {
 			parseErr = fmt.Errorf("GTFS fare_products.txt has an empty fare_product_id")
 			return nil, ""
@@ -753,7 +773,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 			Availability: ctdf.FareAvailabilityUnknown,
 			SalesURL:     g.fareURLForAgency(""),
 		}
-		if err := upsertFareRecord("fare_offers", offerRef, offer); err != nil {
+		if err := writers.Add("fare_offers", offerRef, offer); err != nil {
 			parseErr = err
 			return nil, ""
 		}
@@ -776,7 +796,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	areaNames := map[string]string{}
 	if _, exists := g.fileMap["areas.txt"]; exists {
 		seenAreaIDs := map[string]bool{}
-		if err := importObject[gtfsArea](g, "areas.txt", "fare_locations", false, func(row gtfsArea) (any, string) {
+		if err := importFareObject[gtfsArea](writers, g, "areas.txt", "fare_locations", false, func(row gtfsArea) (any, string) {
 			if row.ID == "" {
 				parseErr = fmt.Errorf("GTFS areas.txt has an empty area_id")
 				return nil, ""
@@ -796,7 +816,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 	}
 	if _, exists := g.fileMap["stop_areas.txt"]; exists {
-		if err := importObject[gtfsStopArea](g, "stop_areas.txt", "fare_locations", false, func(row gtfsStopArea) (any, string) {
+		if err := importFareObject[gtfsStopArea](writers, g, "stop_areas.txt", "fare_locations", false, func(row gtfsStopArea) (any, string) {
 			if _, exists := areaNames[row.AreaID]; row.AreaID == "" || !exists {
 				parseErr = fmt.Errorf("GTFS stop_areas.txt references unknown area_id %q", row.AreaID)
 				return nil, ""
@@ -844,7 +864,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 			Type:       ctdf.FareLocationTypeArea,
 			StopRefs:   areaStops[areaID],
 		}
-		if err := upsertFareRecord("fare_locations", locationRef, location); err != nil {
+		if err := writers.Add("fare_locations", locationRef, location); err != nil {
 			return fareImportSummary{}, err
 		}
 		summary.Locations++
@@ -857,7 +877,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 				return fareImportSummary{}, fmt.Errorf("GTFS networks.txt is forbidden when routes.txt contains network_id")
 			}
 		}
-		if err := importObject[gtfsNetworkV2](g, "networks.txt", "fare_networks", true, func(row gtfsNetworkV2) (any, string) {
+		if err := importFareObject[gtfsNetworkV2](writers, g, "networks.txt", "fare_networks", true, func(row gtfsNetworkV2) (any, string) {
 			if row.ID == "" {
 				parseErr = fmt.Errorf("GTFS networks.txt has an empty network_id")
 				return nil, ""
@@ -889,7 +909,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		if _, exists := knownNetworks[route.NetworkID]; !exists {
 			networkRef := gtfsNetworkReference(dataset.Identifier, route.NetworkID)
 			knownNetworks[route.NetworkID] = networkRef
-			if err := upsertFareRecord("fare_networks", networkRef, &ctdf.FareNetwork{
+			if err := writers.Add("fare_networks", networkRef, &ctdf.FareNetwork{
 				FareRecord: g.fareRecord(dataset, datasource, networkRef, route.NetworkID),
 			}); err != nil {
 				return fareImportSummary{}, err
@@ -901,7 +921,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		// are intentionally omitted from this dataset's imported objects.
 		routeNetworkID := fareCompositeID(dataset.Identifier, "route-network", route.ID, route.NetworkID)
 		serviceRef := fmt.Sprintf("%s-service-%s", dataset.Identifier, route.ID)
-		if err := upsertFareRecord("fare_route_networks", routeNetworkID, &ctdf.FareRouteNetwork{
+		if err := writers.Add("fare_route_networks", routeNetworkID, &ctdf.FareRouteNetwork{
 			FareRecord: g.fareRecord(dataset, datasource, routeNetworkID, route.ID+"/"+route.NetworkID),
 			RouteRef:   serviceRef,
 			NetworkRef: knownNetworks[route.NetworkID],
@@ -917,7 +937,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 			}
 		}
 		seenRouteNetwork := map[string]bool{}
-		if err := importObject[gtfsRouteNetworkV2](g, "route_networks.txt", "fare_route_networks", true, func(row gtfsRouteNetworkV2) (any, string) {
+		if err := importFareObject[gtfsRouteNetworkV2](writers, g, "route_networks.txt", "fare_route_networks", true, func(row gtfsRouteNetworkV2) (any, string) {
 			if _, exists := g.routeMap[row.RouteID]; row.RouteID == "" || !exists {
 				parseErr = fmt.Errorf("GTFS route_networks.txt references unknown route_id %q", row.RouteID)
 				return nil, ""
@@ -951,7 +971,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	timeframeRefs := map[string]string{}
 	if _, exists := g.fileMap["timeframes.txt"]; exists {
 		sequence := 0
-		if err := importObject[gtfsTimeframeV2](g, "timeframes.txt", "fare_timeframes", true, func(row gtfsTimeframeV2) (any, string) {
+		if err := importFareObject[gtfsTimeframeV2](writers, g, "timeframes.txt", "fare_timeframes", true, func(row gtfsTimeframeV2) (any, string) {
 			if row.GroupID == "" {
 				parseErr = fmt.Errorf("GTFS timeframes.txt has an empty timeframe_group_id")
 				return nil, ""
@@ -1024,7 +1044,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 		sequence := 0
 		legGroupRefs := map[string]string{}
-		if err := importObject[gtfsFareLegRuleV2](g, "fare_leg_rules.txt", "fare_leg_rules", true, func(row gtfsFareLegRuleV2) (any, string) {
+		if err := importFareObject[gtfsFareLegRuleV2](writers, g, "fare_leg_rules.txt", "fare_leg_rules", true, func(row gtfsFareLegRuleV2) (any, string) {
 			productVariants := productRefs[row.FareProductID]
 			productOfferVariants := offerRefs[row.FareProductID]
 			if len(productVariants) == 0 || len(productOfferVariants) != len(productVariants) {
@@ -1100,7 +1120,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 		if _, exists := g.fileMap["fare_leg_join_rules.txt"]; exists {
 			sequence := 0
-			if err := importObject[gtfsFareLegJoinRuleV2](g, "fare_leg_join_rules.txt", "fare_effective_leg_joins", true, func(row gtfsFareLegJoinRuleV2) (any, string) {
+			if err := importFareObject[gtfsFareLegJoinRuleV2](writers, g, "fare_leg_join_rules.txt", "fare_effective_leg_joins", true, func(row gtfsFareLegJoinRuleV2) (any, string) {
 				if (row.FromNetworkID == "") != (row.ToNetworkID == "") {
 					parseErr = fmt.Errorf("GTFS fare_leg_join_rules.txt requires from_network_id and to_network_id together")
 					return nil, ""
@@ -1151,7 +1171,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 		if _, exists := g.fileMap["fare_transfer_rules.txt"]; exists {
 			sequence := 0
-			if err := importObject[gtfsFareTransferRuleV2](g, "fare_transfer_rules.txt", "fare_transfer_rules", true, func(row gtfsFareTransferRuleV2) (any, string) {
+			if err := importFareObject[gtfsFareTransferRuleV2](writers, g, "fare_transfer_rules.txt", "fare_transfer_rules", true, func(row gtfsFareTransferRuleV2) (any, string) {
 				fromGroup := ""
 				toGroup := ""
 				if row.FromLegGroupID != "" {
@@ -1246,35 +1266,4 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 	}
 	return summary, nil
-}
-
-func upsertFareRecord(collectionName, identifier string, value any) error {
-	versioned, ok := value.(interface {
-		GetFareDatasetID() string
-		GetFareVersionID() string
-	})
-	if !ok || versioned.GetFareDatasetID() == "" || versioned.GetFareVersionID() == "" {
-		return fmt.Errorf("fare record %s has no dataset or version identity", identifier)
-	}
-	ctx := context.Background()
-	var datasource *ctdf.DataSourceReference
-	if withRecord, ok := value.(interface{ GetFareRecord() ctdf.FareRecord }); ok {
-		if record := withRecord.GetFareRecord(); record.DataSource != nil {
-			datasource = record.DataSource
-			ctx = datasource.GetImportContext()
-		}
-	}
-	if err := fareversionlease.EnsureImportLease(ctx, datasource); err != nil {
-		return err
-	}
-	filter := bson.M{
-		"primaryidentifier": identifier,
-		"datasetid":         versioned.GetFareDatasetID(),
-		"fareversionid":     versioned.GetFareVersionID(),
-	}
-	_, err := database.GetCollection(collectionName).ReplaceOne(ctx, filter, value, options.Replace().SetUpsert(true))
-	if err != nil {
-		return fmt.Errorf("store fare record %s: %w", identifier, err)
-	}
-	return nil
 }

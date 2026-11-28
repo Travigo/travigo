@@ -3,8 +3,11 @@ package journeyplanner
 import (
 	"context"
 	"fmt"
+	"iter"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,14 +16,11 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type fareCatalogue struct {
 	datasetID                string
-	linkedScheduleDatasetID  string
-	versionFilter            bson.M
 	rules                    []ctdf.FareLegRule
 	transferRules            []ctdf.FareTransferRule
 	effectiveJoins           []ctdf.FareEffectiveLegJoin
@@ -33,20 +33,19 @@ type fareCatalogue struct {
 	media                    map[string]ctdf.FareMedia
 	offers                   map[string]ctdf.FareOffer
 	timeframes               []ctdf.FareTimeframe
-	routeNetworks            []ctdf.FareRouteNetwork
+	services                 map[string]ctdf.Service
 	serviceNetworks          map[string][]string
 	explicitFareNetworks     map[string]bool
 	explicitFareOrigins      map[string]bool
 	explicitFareDestinations map[string]bool
 	stopTimezones            map[string]string
-	stopCRSCodes             map[string]map[string]bool
+	stopCodes                map[string]fareStopCodes
 	reason                   string
 }
 
 func addFareQuotes(ctx context.Context, plans []ctdf.JourneyPlan, rider, media string, age *int, cards []ctdf.FareCardSelection) {
 	catalogues := map[string]*fareCatalogue{}
-	datasetIDs := map[string]bool{}
-	var fareItems []ctdf.JourneyPlanRouteItem
+	scheduleItems := map[string][]ctdf.JourneyPlanRouteItem{}
 	for index := range plans {
 		for _, item := range planJourneyItems(plans[index]) {
 			if item.Journey == nil || item.Journey.DataSource == nil {
@@ -54,18 +53,36 @@ func addFareQuotes(ctx context.Context, plans []ctdf.JourneyPlan, rider, media s
 			}
 			datasetID := item.Journey.DataSource.DatasetID
 			if datasetID != "" {
-				datasetIDs[datasetID] = true
-				fareItems = append(fareItems, item)
+				scheduleItems[datasetID] = append(scheduleItems[datasetID], item)
 			}
 		}
 	}
-	// Different schedule datasets can share one fare catalogue. Include all
-	// itinerary endpoints so journey-scoped and joined fares can span them.
-	for datasetID := range datasetIDs {
-		catalogues[datasetID] = loadFareCatalogue(ctx, datasetID, fareItems, rider, media)
+	heads, headErrors := activeFareVersionHeads(ctx, slices.Collect(maps.Keys(scheduleItems)))
+	schedulesByHead := make(map[*ctdf.FareVersionHead][]string)
+	for schedule := range scheduleItems {
+		if head := heads[schedule]; head != nil {
+			schedulesByHead[head] = append(schedulesByHead[head], schedule)
+			continue
+		}
+		reason := "No active fare catalogue is available for this schedule."
+		if headErrors[schedule] != nil {
+			reason = "The active fare catalogue could not be found."
+		}
+		catalogues[schedule] = &fareCatalogue{reason: reason}
+	}
+	// A through fare can use endpoints from multiple schedules linked to one version.
+	for head, schedules := range schedulesByHead {
+		var items []ctdf.JourneyPlanRouteItem
+		for _, schedule := range schedules {
+			items = append(items, scheduleItems[schedule]...)
+		}
+		catalogue := loadFareCatalogueForHead(ctx, head, items, rider, media)
+		for _, schedule := range schedules {
+			catalogues[schedule] = catalogue
+		}
 	}
 	for index := range plans {
-		plans[index].Fare = calculatePlanFare(ctx, plans[index], catalogues, rider, media, age, cards)
+		plans[index].Fare = calculatePlanFare(plans[index], catalogues, rider, media, age, cards)
 	}
 }
 
@@ -80,17 +97,21 @@ func planJourneyItems(plan ctdf.JourneyPlan) []ctdf.JourneyPlanRouteItem {
 }
 
 type effectiveFareSegment struct {
-	item          ctdf.JourneyPlanRouteItem
-	originalItems []ctdf.JourneyPlanRouteItem
+	item              ctdf.JourneyPlanRouteItem
+	originalItems     []ctdf.JourneyPlanRouteItem
+	coveredCalls      []*ctdf.JourneyCall
+	operatorRefs      []string
+	changeCallIndexes []int
+	commonNetworks    []string
 }
 
-func buildEffectiveFareSegments(ctx context.Context, items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) ([]effectiveFareSegment, string) {
+func buildEffectiveFareSegments(items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) ([]effectiveFareSegment, string) {
 	if len(items) == 0 {
 		return nil, "The itinerary has no fareable transit legs."
 	}
 	groups := [][]ctdf.JourneyPlanRouteItem{{items[0]}}
 	for index := 1; index < len(items); index++ {
-		joined, reason := fareLegsJoin(ctx, items[index-1], items[index], catalogues)
+		joined, reason := fareLegsJoin(items[index-1], items[index], catalogues)
 		if reason != "" {
 			return nil, reason
 		}
@@ -103,23 +124,22 @@ func buildEffectiveFareSegments(ctx context.Context, items []ctdf.JourneyPlanRou
 
 	segments := make([]effectiveFareSegment, 0, len(groups))
 	for index, group := range groups {
-		item, reason := makeEffectiveFareItem(ctx, group, index, catalogues)
+		segment, reason := makeEffectiveFareSegment(group, index, catalogues)
 		if reason != "" {
 			return nil, reason
 		}
-		segments = append(segments, effectiveFareSegment{item: item, originalItems: group})
+		segments = append(segments, segment)
 	}
 	return segments, ""
 }
 
-func fareLegsJoin(ctx context.Context, from, to ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) (bool, string) {
+func fareLegsJoin(from, to ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) (bool, string) {
 	if from.Journey == nil || to.Journey == nil || from.Journey.DataSource == nil || to.Journey.DataSource == nil {
 		return false, ""
 	}
 	fromCatalogue := catalogues[from.Journey.DataSource.DatasetID]
 	toCatalogue := catalogues[to.Journey.DataSource.DatasetID]
-	if fromCatalogue == nil || toCatalogue == nil || fromCatalogue.datasetID != toCatalogue.datasetID ||
-		fromCatalogue.versionFilter["fareversionid"] != toCatalogue.versionFilter["fareversionid"] {
+	if fromCatalogue == nil || fromCatalogue != toCatalogue {
 		if fromCatalogue != nil && len(fromCatalogue.effectiveJoins) > 0 {
 			return false, "A fare join rule spans separate fare catalogues and cannot be resolved safely."
 		}
@@ -129,8 +149,8 @@ func fareLegsJoin(ctx context.Context, from, to ctdf.JourneyPlanRouteItem, catal
 	if len(catalogue.effectiveJoins) == 0 {
 		return false, ""
 	}
-	fromNetworks := catalogue.serviceNetworksFor(ctx, from.Journey.ServiceRef)
-	toNetworks := catalogue.serviceNetworksFor(ctx, to.Journey.ServiceRef)
+	fromNetworks := catalogue.serviceNetworks[from.Journey.ServiceRef]
+	toNetworks := catalogue.serviceNetworks[to.Journey.ServiceRef]
 	_, fromCall, _, _, fromOK := fareItemEndpointCalls(from)
 	toCall, _, _, _, toOK := fareItemEndpointCalls(to)
 	if !fromOK || !toOK || fromCall == nil || toCall == nil {
@@ -187,50 +207,32 @@ func fareLegsJoin(ctx context.Context, from, to ctdf.JourneyPlanRouteItem, catal
 	return false, ""
 }
 
-func makeEffectiveFareItem(ctx context.Context, items []ctdf.JourneyPlanRouteItem, segmentIndex int, catalogues map[string]*fareCatalogue) (ctdf.JourneyPlanRouteItem, string) {
+func makeEffectiveFareSegment(items []ctdf.JourneyPlanRouteItem, segmentIndex int, catalogues map[string]*fareCatalogue) (effectiveFareSegment, string) {
+	segment := effectiveFareSegment{originalItems: append([]ctdf.JourneyPlanRouteItem(nil), items...)}
 	if len(items) == 1 {
-		return items[0], ""
+		segment.item = items[0]
+		segment.coveredCalls = fareItemCoveredCalls(items[0])
+		segment.operatorRefs = fareOperatorRefsForItems(items)
+		return segment, ""
 	}
 	first, last := items[0], items[len(items)-1]
 	if first.Journey == nil || last.Journey == nil {
-		return ctdf.JourneyPlanRouteItem{}, "An effective fare leg is missing its source journey."
+		return effectiveFareSegment{}, "An effective fare leg is missing its source journey."
 	}
 	origin, _, _, _, originOK := fareItemEndpointCalls(first)
 	_, destination, _, _, destinationOK := fareItemEndpointCalls(last)
 	if !originOK || !destinationOK || origin == nil || destination == nil {
-		return ctdf.JourneyPlanRouteItem{}, "An effective fare leg could not resolve its endpoint stop occurrences."
+		return effectiveFareSegment{}, "An effective fare leg could not resolve its endpoint stop occurrences."
 	}
 	calls, changeCallIndexes, reason := joinedFareJourneyCalls(items)
 	if reason != "" {
-		return ctdf.JourneyPlanRouteItem{}, reason
+		return effectiveFareSegment{}, reason
 	}
 
 	journey := *first.Journey
-	if first.Journey.OtherIdentifiers != nil {
-		journey.OtherIdentifiers = make(map[string]string, len(first.Journey.OtherIdentifiers))
-		for key, value := range first.Journey.OtherIdentifiers {
-			journey.OtherIdentifiers[key] = value
-		}
-	}
 	journey.Calls = calls
 	journey.PrimaryIdentifier = fmt.Sprintf("fare-effective-%d-%s-%s", segmentIndex, first.Journey.PrimaryIdentifier, last.Journey.PrimaryIdentifier)
-	delete(journey.OtherIdentifiers, "FareChangeCallIndexes")
-	if len(changeCallIndexes) > 0 {
-		if journey.OtherIdentifiers == nil {
-			journey.OtherIdentifiers = map[string]string{}
-		}
-		journey.OtherIdentifiers["FareChangeCallIndexes"] = joinFareIndexes(changeCallIndexes)
-	}
-	if journey.OtherIdentifiers == nil {
-		journey.OtherIdentifiers = map[string]string{}
-	}
-	operatorRefs := make([]string, 0, len(items))
-	for _, routeItem := range items {
-		if routeItem.Journey != nil && routeItem.Journey.OperatorRef != "" && !containsFareRef(operatorRefs, routeItem.Journey.OperatorRef) {
-			operatorRefs = append(operatorRefs, routeItem.Journey.OperatorRef)
-		}
-	}
-	journey.OtherIdentifiers["FareOperatorRefs"] = strings.Join(operatorRefs, ",")
+	operatorRefs := fareOperatorRefsForItems(items)
 	journey.ServiceRef = first.Journey.ServiceRef
 	journey.OperatorRef = first.Journey.OperatorRef
 	journey.DepartureTime = first.StartTime
@@ -242,16 +244,16 @@ func makeEffectiveFareItem(ctx context.Context, items []ctdf.JourneyPlanRouteIte
 	operatorsDiffer := false
 	for _, routeItem := range items[1:] {
 		if routeItem.Journey == nil {
-			return ctdf.JourneyPlanRouteItem{}, "A joined fare leg is missing one of its source journeys."
+			return effectiveFareSegment{}, "A joined fare leg is missing one of its source journeys."
 		}
 		servicesDiffer = servicesDiffer || routeItem.Journey.ServiceRef != first.Journey.ServiceRef
 		operatorsDiffer = operatorsDiffer || routeItem.Journey.OperatorRef != first.Journey.OperatorRef
 	}
 	if servicesDiffer && effectiveFareHasRouteRules(items, catalogues) {
-		return ctdf.JourneyPlanRouteItem{}, "A joined fare leg uses multiple routes, but the catalogue has route-specific rules."
+		return effectiveFareSegment{}, "A joined fare leg uses multiple routes, but the catalogue has route-specific rules."
 	}
 	if operatorsDiffer && effectiveFareHasOperatorRules(items, catalogues) {
-		return ctdf.JourneyPlanRouteItem{}, "A joined fare leg uses multiple operators, but the catalogue has operator-specific rules."
+		return effectiveFareSegment{}, "A joined fare leg uses multiple operators, but the catalogue has operator-specific rules."
 	}
 
 	if servicesDiffer {
@@ -264,14 +266,13 @@ func makeEffectiveFareItem(ctx context.Context, items []ctdf.JourneyPlanRouteIte
 	if firstCatalogue != nil {
 		if effectiveFareHasNetworkRules(items, catalogues) {
 			for _, routeItem := range items {
-				if len(firstCatalogue.serviceNetworksFor(ctx, routeItem.Journey.ServiceRef)) == 0 {
-					return ctdf.JourneyPlanRouteItem{}, "A joined fare leg could not resolve the route networks required by fare rules."
+				if len(firstCatalogue.serviceNetworks[routeItem.Journey.ServiceRef]) == 0 {
+					return effectiveFareSegment{}, "A joined fare leg could not resolve the route networks required by fare rules."
 				}
 			}
 		}
-		commonNetworks := catalogueCommonNetworks(ctx, firstCatalogue, items)
-		if journey.ServiceRef != first.Journey.ServiceRef {
-			firstCatalogue.serviceNetworks[journey.ServiceRef] = commonNetworks
+		if servicesDiffer {
+			segment.commonNetworks = catalogueCommonNetworks(firstCatalogue, items)
 		}
 	}
 
@@ -285,7 +286,21 @@ func makeEffectiveFareItem(ctx context.Context, items []ctdf.JourneyPlanRouteIte
 	item.ArrivalTime = last.ArrivalTime
 	item.ScheduledStartTime, _ = fareItemValidationTimes(first)
 	_, item.ScheduledArrivalTime = fareItemValidationTimes(last)
-	return item, ""
+	segment.item = item
+	segment.coveredCalls = fareItemCoveredCalls(item)
+	segment.operatorRefs = operatorRefs
+	segment.changeCallIndexes = changeCallIndexes
+	return segment, ""
+}
+
+func fareOperatorRefsForItems(items []ctdf.JourneyPlanRouteItem) []string {
+	refs := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Journey != nil && item.Journey.OperatorRef != "" && !containsFareRef(refs, item.Journey.OperatorRef) {
+			refs = append(refs, item.Journey.OperatorRef)
+		}
+	}
+	return refs
 }
 
 func joinedFareJourneyCalls(items []ctdf.JourneyPlanRouteItem) ([]ctdf.JourneyCall, []int, string) {
@@ -300,11 +315,7 @@ func joinedFareJourneyCalls(items []ctdf.JourneyPlanRouteItem) ([]ctdf.JourneyCa
 			return nil, nil, "A joined fare leg could not resolve its covered path."
 		}
 		firstCallInItem := true
-		for legIndex := start; legIndex < end; legIndex++ {
-			origin, destination := item.Journey.LegEndpoints(legIndex)
-			if origin == nil || destination == nil {
-				return nil, nil, "A joined fare leg could not resolve one of its covered stop occurrences."
-			}
+		for origin, destination := range fareLegCalls(item.Journey, start, end) {
 			if len(calls) == 0 || calls[len(calls)-1].StopRef != origin.StopRef {
 				current := *origin
 				current.Start = false
@@ -340,21 +351,13 @@ func joinedFareJourneyCalls(items []ctdf.JourneyPlanRouteItem) ([]ctdf.JourneyCa
 	return calls, changeCallIndexes, ""
 }
 
-func joinFareIndexes(indexes []int) string {
-	values := make([]string, len(indexes))
-	for index, value := range indexes {
-		values[index] = strconv.Itoa(value)
-	}
-	return strings.Join(values, ",")
-}
-
-func catalogueCommonNetworks(ctx context.Context, catalogue *fareCatalogue, items []ctdf.JourneyPlanRouteItem) []string {
+func catalogueCommonNetworks(catalogue *fareCatalogue, items []ctdf.JourneyPlanRouteItem) []string {
 	if catalogue == nil || len(items) == 0 {
 		return nil
 	}
-	common := catalogue.serviceNetworksFor(ctx, items[0].Journey.ServiceRef)
+	common := catalogue.serviceNetworks[items[0].Journey.ServiceRef]
 	for _, item := range items[1:] {
-		networks := catalogue.serviceNetworksFor(ctx, item.Journey.ServiceRef)
+		networks := catalogue.serviceNetworks[item.Journey.ServiceRef]
 		filtered := make([]string, 0, len(common))
 		for _, network := range common {
 			if containsFareRef(networks, network) {
@@ -363,7 +366,7 @@ func catalogueCommonNetworks(ctx context.Context, catalogue *fareCatalogue, item
 		}
 		common = filtered
 	}
-	return append([]string(nil), common...)
+	return common
 }
 
 func effectiveFareHasRouteRules(items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) bool {
@@ -394,27 +397,17 @@ func effectiveFareHasRule(items []ctdf.JourneyPlanRouteItem, catalogues map[stri
 	return false
 }
 
-func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.JourneyPlanRouteItem, rider, media string) *fareCatalogue {
+func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, items []ctdf.JourneyPlanRouteItem, rider, media string) *fareCatalogue {
 	catalogue := &fareCatalogue{
-		linkedScheduleDatasetID:  datasetID,
 		serviceNetworks:          map[string][]string{},
+		services:                 map[string]ctdf.Service{},
 		explicitFareNetworks:     map[string]bool{},
 		explicitFareOrigins:      map[string]bool{},
 		explicitFareDestinations: map[string]bool{},
-		stopCRSCodes:             map[string]map[string]bool{},
 	}
-	catalogue.routeNetworks = make([]ctdf.FareRouteNetwork, 0)
-	head, err := activeFareVersionHead(ctx, datasetID)
-	if err != nil {
-		catalogue.reason = "The active fare catalogue could not be found."
-		return catalogue
-	}
-	if head == nil {
-		catalogue.reason = "No active fare catalogue is available for this schedule."
-		return catalogue
-	}
+	var routeNetworks []ctdf.FareRouteNetwork
 	catalogue.datasetID = head.DatasetID
-	catalogue.versionFilter = bson.M{"datasetid": head.DatasetID, "fareversionid": head.ActiveVersionID}
+	versionFilter := bson.M{"datasetid": head.DatasetID, "fareversionid": head.ActiveVersionID}
 
 	stopRefs := map[string]bool{}
 	locationRefs := map[string]bool{}
@@ -431,8 +424,7 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 		if !ok {
 			continue
 		}
-		for legIndex := start; legIndex < end; legIndex++ {
-			origin, destination := item.Journey.LegEndpoints(legIndex)
+		for origin, destination := range fareLegCalls(item.Journey, start, end) {
 			for _, call := range []*ctdf.JourneyCall{origin, destination} {
 				if call == nil {
 					continue
@@ -448,14 +440,14 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 			}
 		}
 	}
-	catalogue.stopTimezones = readFareStopTimezones(ctx, sortedFareRefs(stopRefs))
-	locationFilter := fareLocationLookupFilter(catalogue.versionFilter, sortedFareRefs(locationRefs), sortedFareRefs(stopRefs), sortedFareRefs(stageNumbers))
+	catalogue.stopTimezones, catalogue.stopCodes = readFareStopIdentifiers(ctx, sortedFareRefs(stopRefs))
+	locationFilter := fareLocationLookupFilter(versionFilter, sortedFareRefs(locationRefs), sortedFareRefs(stopRefs), sortedFareRefs(stageNumbers))
 	catalogue.locations = readFareLocations(ctx, locationFilter)
 	if catalogue.locations == nil {
 		catalogue.reason = "The active fare locations could not be read."
 		return catalogue
 	}
-	if !loadFareLocationParents(ctx, catalogue.versionFilter, catalogue.locations) {
+	if !loadFareLocationParents(ctx, versionFilter, catalogue.locations) {
 		catalogue.reason = "The active fare location groups could not be read."
 		return catalogue
 	}
@@ -480,7 +472,7 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 	_ = cursor.Close(ctx)
 	var emptySemanticsRules []ctdf.FareLegRule
 	cursor, err = database.GetCollection("fare_leg_rules").Find(ctx,
-		fareFilterAnd(catalogue.versionFilter, bson.M{"emptyfieldsarefallback": true}),
+		fareFilterAnd(versionFilter, bson.M{"emptyfieldsarefallback": true}),
 		options.Find().SetProjection(bson.M{"networkref": 1, "originref": 1, "destinationref": 1}),
 	)
 	if err != nil {
@@ -544,7 +536,7 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 		}
 	}
 	if len(missingLocationRefs) > 0 {
-		missing := readFareLocations(ctx, fareLocationLookupFilter(catalogue.versionFilter, sortedFareRefs(missingLocationRefs), nil, nil))
+		missing := readFareLocations(ctx, fareLocationLookupFilter(versionFilter, sortedFareRefs(missingLocationRefs), nil, nil))
 		if missing == nil {
 			catalogue.reason = "The active fare location references could not be read."
 			return catalogue
@@ -552,72 +544,16 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 		for ref, location := range missing {
 			catalogue.locations[ref] = location
 		}
-		if !loadFareLocationParents(ctx, catalogue.versionFilter, catalogue.locations) {
+		if !loadFareLocationParents(ctx, versionFilter, catalogue.locations) {
 			catalogue.reason = "The active fare location groups could not be read."
 			return catalogue
 		}
 	}
 
-	catalogue.products = readFareProducts(ctx, fareIdentifierFilter(catalogue.versionFilter, sortedFareRefs(productRefs)))
-	if catalogue.products == nil {
-		catalogue.reason = "The active fare products could not be read."
-		return catalogue
-	}
-	for _, product := range catalogue.products {
-		addFareRef(riderRefs, product.RiderRef)
-		addFareRef(mediaRefs, product.MediaRef)
-	}
-	catalogue.offers = readFareOffers(ctx, fareIdentifierFilter(catalogue.versionFilter, sortedFareRefs(offerRefs)))
-	catalogue.riders = readFareRiders(ctx, fareRiderFilter(catalogue.versionFilter, sortedFareRefs(riderRefs), rider))
-	catalogue.media = readFareMedia(ctx, fareMediaFilter(catalogue.versionFilter, sortedFareRefs(mediaRefs), media))
-	catalogue.caps = readFareCaps(ctx, catalogue.versionFilter)
-	catalogue.railStatusDiscounts = readFareRailStatusDiscounts(ctx, catalogue.versionFilter)
-	catalogue.railcardMinimumFares = readFareRailcardMinimumFares(ctx, catalogue.versionFilter)
-	if catalogue.offers == nil || catalogue.riders == nil || catalogue.media == nil || catalogue.caps == nil || catalogue.railStatusDiscounts == nil || catalogue.railcardMinimumFares == nil {
-		catalogue.reason = "The active fare product options could not be read."
-		return catalogue
-	}
-
-	serviceIDs := sortedFareRefs(serviceRefs)
-	if len(serviceIDs) > 0 {
-		var services []ctdf.Service
-		if err := readFareCollection(ctx, "services", bson.M{"primaryidentifier": bson.M{"$in": serviceIDs}}, &services); err != nil {
-			catalogue.reason = "The active fare service networks could not be read."
-			return catalogue
-		}
-		for _, service := range services {
-			if service.NetworkRef != "" {
-				catalogue.serviceNetworks[service.PrimaryIdentifier] = []string{service.NetworkRef}
-			}
-		}
-		catalogue.routeNetworks = readFareRouteNetworks(ctx, fareFilterAnd(catalogue.versionFilter,
-			bson.M{"routeref": bson.M{"$in": serviceIDs}},
-		))
-	}
-	if catalogue.routeNetworks == nil {
-		catalogue.reason = "The active fare route networks could not be read."
-		return catalogue
-	}
-	networkRefs := map[string]bool{}
-	for _, networks := range catalogue.serviceNetworks {
-		for _, ref := range networks {
-			addFareRef(networkRefs, ref)
-		}
-	}
-	for _, routeNetwork := range catalogue.routeNetworks {
-		addFareRef(networkRefs, routeNetwork.NetworkRef)
-		if !containsFareRef(catalogue.serviceNetworks[routeNetwork.RouteRef], routeNetwork.NetworkRef) {
-			catalogue.serviceNetworks[routeNetwork.RouteRef] = append(catalogue.serviceNetworks[routeNetwork.RouteRef], routeNetwork.NetworkRef)
-		}
-	}
-	catalogue.effectiveJoins = readFareEffectiveJoins(ctx, fareEffectiveJoinFilter(catalogue.versionFilter, sortedFareRefs(stopRefs), sortedFareRefs(networkRefs)))
-	for _, join := range catalogue.effectiveJoins {
-		addFareRef(timeframeRefs, join.FromTimeframeRef)
-		addFareRef(timeframeRefs, join.ToTimeframeRef)
-	}
-	catalogue.timeframes = readFareTimeframes(ctx, fareIdentifierFieldFilter(catalogue.versionFilter, "groupref", sortedFareRefs(timeframeRefs)))
+	// Resolve all rule dependencies before loading products and options so base
+	// and transfer fares share one product/offer/rider/media read each.
 	transferProductRefs := map[string]bool{}
-	catalogue.transferRules = readFareTransferRules(ctx, fareTransferFilter(catalogue.versionFilter, sortedFareRefs(legGroupRefs)))
+	catalogue.transferRules = readFareTransferRules(ctx, fareTransferFilter(versionFilter, sortedFareRefs(legGroupRefs)))
 	if catalogue.transferRules == nil {
 		catalogue.reason = "The active fare transfer rules could not be read."
 		return catalogue
@@ -628,48 +564,93 @@ func loadFareCatalogue(ctx context.Context, datasetID string, items []ctdf.Journ
 			addFareRef(transferProductRefs, ref)
 		}
 	}
-	if len(transferProductRefs) > 0 {
-		additionalProducts := readFareProducts(ctx, fareIdentifierFilter(catalogue.versionFilter, sortedFareRefs(transferProductRefs)))
-		if additionalProducts == nil {
-			catalogue.reason = "The active fare transfer products could not be read."
+	for ref := range transferProductRefs {
+		addFareRef(productRefs, ref)
+	}
+	catalogue.products = readFareProducts(ctx, fareIdentifierFilter(versionFilter, sortedFareRefs(productRefs)))
+	if catalogue.products == nil {
+		catalogue.reason = "The active fare products could not be read."
+		return catalogue
+	}
+	for _, product := range catalogue.products {
+		addFareRef(riderRefs, product.RiderRef)
+		addFareRef(mediaRefs, product.MediaRef)
+	}
+	offerClauses := bson.A{}
+	if refs := sortedFareRefs(offerRefs); len(refs) > 0 {
+		offerClauses = append(offerClauses, bson.M{"primaryidentifier": bson.M{"$in": refs}})
+	}
+	if refs := sortedFareRefs(transferProductRefs); len(refs) > 0 {
+		offerClauses = append(offerClauses, bson.M{"productref": bson.M{"$in": refs}})
+	}
+	offerFilter := fareFilterAnd(versionFilter, bson.M{"primaryidentifier": bson.M{"$in": []string{}}})
+	if len(offerClauses) > 0 {
+		offerFilter = fareFilterAnd(versionFilter, bson.M{"$or": offerClauses})
+	}
+	catalogue.offers = readFareOffers(ctx, offerFilter)
+	catalogue.riders = readFareRiders(ctx, fareRiderFilter(versionFilter, sortedFareRefs(riderRefs), rider))
+	catalogue.media = readFareMedia(ctx, fareMediaFilter(versionFilter, sortedFareRefs(mediaRefs), media))
+	catalogue.caps = readFareCaps(ctx, versionFilter)
+	catalogue.railStatusDiscounts = readFareRailStatusDiscounts(ctx, versionFilter)
+	catalogue.railcardMinimumFares = readFareRailcardMinimumFares(ctx, versionFilter)
+	if catalogue.offers == nil || catalogue.riders == nil || catalogue.media == nil || catalogue.caps == nil || catalogue.railStatusDiscounts == nil || catalogue.railcardMinimumFares == nil {
+		catalogue.reason = "The active fare product options could not be read."
+		return catalogue
+	}
+
+	serviceIDs := sortedFareRefs(serviceRefs)
+	if len(serviceIDs) > 0 {
+		var services []ctdf.Service
+		cursor, err := database.GetCollection("services").Find(ctx,
+			bson.M{"primaryidentifier": bson.M{"$in": serviceIDs}},
+			options.Find().SetProjection(bson.M{"primaryidentifier": 1, "networkref": 1, "servicename": 1, "otheridentifiers": 1}),
+		)
+		if err != nil {
+			catalogue.reason = "The active fare service networks could not be read."
 			return catalogue
 		}
-		for ref, product := range additionalProducts {
-			catalogue.products[ref] = product
-			addFareRef(riderRefs, product.RiderRef)
-			addFareRef(mediaRefs, product.MediaRef)
+		if err := cursor.All(ctx, &services); err != nil {
+			_ = cursor.Close(ctx)
+			catalogue.reason = "The active fare service networks could not be read."
+			return catalogue
 		}
-		additionalOffers := readFareOffers(ctx, fareFilterAnd(catalogue.versionFilter,
-			bson.M{"productref": bson.M{"$in": sortedFareRefs(transferProductRefs)}},
+		_ = cursor.Close(ctx)
+		for _, service := range services {
+			catalogue.services[service.PrimaryIdentifier] = service
+			if service.NetworkRef != "" {
+				catalogue.serviceNetworks[service.PrimaryIdentifier] = []string{service.NetworkRef}
+			}
+		}
+		routeNetworks = readFareRouteNetworks(ctx, fareFilterAnd(versionFilter,
+			bson.M{"routeref": bson.M{"$in": serviceIDs}},
 		))
-		if additionalOffers == nil {
-			catalogue.reason = "The active fare transfer offers could not be read."
+		if routeNetworks == nil {
+			catalogue.reason = "The active fare route networks could not be read."
 			return catalogue
-		}
-		for ref, offer := range additionalOffers {
-			catalogue.offers[ref] = offer
-		}
-		additionalRiders := readFareRiders(ctx, fareRiderFilter(catalogue.versionFilter, sortedFareRefs(riderRefs), rider))
-		additionalMedia := readFareMedia(ctx, fareMediaFilter(catalogue.versionFilter, sortedFareRefs(mediaRefs), media))
-		if additionalRiders == nil || additionalMedia == nil {
-			catalogue.reason = "The active fare transfer options could not be read."
-			return catalogue
-		}
-		for ref, value := range additionalRiders {
-			catalogue.riders[ref] = value
-		}
-		for ref, value := range additionalMedia {
-			catalogue.media[ref] = value
 		}
 	}
-	if catalogue.locations == nil || catalogue.transferRules == nil || catalogue.effectiveJoins == nil || catalogue.caps == nil || catalogue.products == nil || catalogue.riders == nil || catalogue.media == nil || catalogue.offers == nil || catalogue.timeframes == nil || catalogue.routeNetworks == nil {
+	networkRefs := map[string]bool{}
+	for _, networks := range catalogue.serviceNetworks {
+		for _, ref := range networks {
+			addFareRef(networkRefs, ref)
+		}
+	}
+	for _, routeNetwork := range routeNetworks {
+		addFareRef(networkRefs, routeNetwork.NetworkRef)
+		if !containsFareRef(catalogue.serviceNetworks[routeNetwork.RouteRef], routeNetwork.NetworkRef) {
+			catalogue.serviceNetworks[routeNetwork.RouteRef] = append(catalogue.serviceNetworks[routeNetwork.RouteRef], routeNetwork.NetworkRef)
+		}
+	}
+	catalogue.effectiveJoins = readFareEffectiveJoins(ctx, fareEffectiveJoinFilter(versionFilter, sortedFareRefs(stopRefs), sortedFareRefs(networkRefs)))
+	for _, join := range catalogue.effectiveJoins {
+		addFareRef(timeframeRefs, join.FromTimeframeRef)
+		addFareRef(timeframeRefs, join.ToTimeframeRef)
+	}
+	catalogue.timeframes = readFareTimeframes(ctx, fareIdentifierFieldFilter(versionFilter, "groupref", sortedFareRefs(timeframeRefs)))
+	if catalogue.locations == nil || catalogue.transferRules == nil || catalogue.effectiveJoins == nil || catalogue.caps == nil || catalogue.products == nil || catalogue.riders == nil || catalogue.media == nil || catalogue.offers == nil || catalogue.timeframes == nil {
 		catalogue.reason = "The active fare catalogue is incomplete."
 	}
 	return catalogue
-}
-
-func calculatePlanFare(ctx context.Context, plan ctdf.JourneyPlan, catalogues map[string]*fareCatalogue, rider, media string, age *int, cards []ctdf.FareCardSelection) *ctdf.FareQuote {
-	return calculatePlanFareWithMatches(ctx, plan, catalogues, rider, media, age, cards, nil)
 }
 
 type fareMatchedProduct struct {
@@ -696,17 +677,13 @@ func legacyFareTransferPolicyForProduct(product ctdf.FareProduct) *legacyFareTra
 	}
 }
 
-func calculatePlanFareWithMatches(ctx context.Context, plan ctdf.JourneyPlan, catalogues map[string]*fareCatalogue, rider, media string, age *int, cards []ctdf.FareCardSelection, matches *[]fareMatchedProduct) *ctdf.FareQuote {
-	return calculatePlanFareWithScope(ctx, plan, catalogues, rider, media, age, cards, matches, nil)
-}
-
-func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, catalogues map[string]*fareCatalogue, rider, media string, age *int, cards []ctdf.FareCardSelection, matches *[]fareMatchedProduct, itineraryScope []ctdf.JourneyPlanRouteItem) *ctdf.FareQuote {
+func calculatePlanFare(plan ctdf.JourneyPlan, catalogues map[string]*fareCatalogue, rider, media string, age *int, cards []ctdf.FareCardSelection) *ctdf.FareQuote {
 	journeyItems := planJourneyItems(plan)
 	if len(journeyItems) == 0 {
 		return unavailableFare("This itinerary has no fareable transit leg.")
 	}
 	if len(journeyItems) > 1 {
-		segments, reason := buildEffectiveFareSegments(ctx, journeyItems, catalogues)
+		segments, reason := buildEffectiveFareSegments(journeyItems, catalogues)
 		if reason != "" {
 			return partialFare(reason)
 		}
@@ -714,7 +691,7 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 		perLegMatches := make([][]fareMatchedProduct, len(segments))
 		segmentQuotes := make([]*ctdf.FareQuote, len(segments))
 		allSameCatalogue := true
-		firstCatalogueKey := ""
+		var firstCatalogue *fareCatalogue
 		for _, item := range journeyItems {
 			if item.Journey == nil || item.Journey.DataSource == nil {
 				continue
@@ -724,24 +701,23 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 				allSameCatalogue = false
 				continue
 			}
-			catalogueKey := catalogue.datasetID + "\x00" + fmt.Sprint(catalogue.versionFilter["fareversionid"])
-			if firstCatalogueKey == "" {
-				firstCatalogueKey = catalogueKey
-			} else if catalogueKey != firstCatalogueKey {
+			if firstCatalogue == nil {
+				firstCatalogue = catalogue
+			} else if catalogue != firstCatalogue {
 				allSameCatalogue = false
 			}
 		}
 		for index, segment := range segments {
 			item := segment.item
-			itemPlan := ctdf.JourneyPlan{RouteItems: []ctdf.JourneyPlanRouteItem{item}, StartTime: item.StartTime, ArrivalTime: item.ArrivalTime}
-			if itemPlan.StartTime.IsZero() {
-				itemPlan.StartTime = plan.StartTime
-			}
 			scope := []ctdf.JourneyPlanRouteItem(nil)
 			if allSameCatalogue {
 				scope = journeyItems
 			}
-			componentQuote := calculatePlanFareWithScope(ctx, itemPlan, catalogues, rider, media, age, cards, &perLegMatches[index], scope)
+			valuationTime := segment.item.StartTime
+			if valuationTime.IsZero() {
+				valuationTime = plan.StartTime
+			}
+			componentQuote := calculateFareSegment(valuationTime, segment, catalogues, rider, media, age, cards, &perLegMatches[index], scope)
 			segmentQuotes[index] = componentQuote
 			for _, assumption := range componentQuote.PassengerAssumptions {
 				if !containsFareRef(quote.PassengerAssumptions, assumption) {
@@ -787,9 +763,6 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 		if len(combined) == 0 && reason != "" {
 			quote.Certainty = ctdf.FareCertaintyPartial
 			quote.Reason = reason
-			if matches != nil {
-				*matches = nil
-			}
 			return quote
 		}
 		if len(combined) == 0 {
@@ -826,13 +799,19 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 		}
 		return quote
 	}
-	item := journeyItems[0]
+	segment := effectiveFareSegment{item: journeyItems[0], originalItems: journeyItems, coveredCalls: fareItemCoveredCalls(journeyItems[0]), operatorRefs: fareOperatorRefsForItems(journeyItems)}
+	return calculateFareSegment(plan.StartTime, segment, catalogues, rider, media, age, cards, nil, nil)
+}
+
+func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment, catalogues map[string]*fareCatalogue, rider, media string, age *int, cards []ctdf.FareCardSelection, matches *[]fareMatchedProduct, itineraryScope []ctdf.JourneyPlanRouteItem) *ctdf.FareQuote {
+
+	item := segment.item
 	journey := item.Journey
 	if journey.DataSource == nil || journey.DataSource.DatasetID == "" {
 		return unavailableFare("The transit schedule has no linked fare dataset.")
 	}
 	catalogue := catalogues[journey.DataSource.DatasetID]
-	if catalogue == nil || catalogue.linkedScheduleDatasetID != journey.DataSource.DatasetID {
+	if catalogue == nil {
 		return unavailableFare("No active fare catalogue is available for this schedule.")
 	}
 	if catalogue.reason != "" {
@@ -858,9 +837,11 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 		return partialFare("The fare catalogue could not resolve the boarded and alighted stop occurrences.")
 	}
 
-	serviceNetworks := catalogue.serviceNetworksFor(ctx, journey.ServiceRef)
-	var service ctdf.Service
-	serviceFound := database.GetCollection("services").FindOne(ctx, bson.M{"primaryidentifier": journey.ServiceRef}).Decode(&service) == nil
+	serviceNetworks := catalogue.serviceNetworks[journey.ServiceRef]
+	if segment.commonNetworks != nil {
+		serviceNetworks = segment.commonNetworks
+	}
+	service, serviceFound := catalogue.services[journey.ServiceRef]
 
 	quote := &ctdf.FareQuote{
 		Certainty:    ctdf.FareCertaintyComputed,
@@ -944,7 +925,7 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 			rulePartialReason = appendFareReason(rulePartialReason, "A matching fare has route, restriction or validity conditions that are not yet evaluated: "+strings.Join(rule.UnresolvedConstraints, "; "))
 		}
 		if rule.RailConditions != nil {
-			matches, reason := fareRailConditionsMatch(ctx, catalogue, rule.RailConditions, journey, item, &minimumFareApplies)
+			matches, reason := fareRailConditionsMatch(catalogue, rule.RailConditions, segment, &minimumFareApplies)
 			if !matches {
 				continue
 			}
@@ -1002,7 +983,7 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 				productEligible = true
 				break
 			}
-			if !fareOfferValidForProduct(offer, plan.StartTime, product, journey) || (product.RailTicket != nil && !product.RailTicket.LastValidDay.IsZero() && !fareTravelDateWithinLastValidDay(item.StartTime, product.RailTicket.LastValidDay, journey)) {
+			if !fareOfferValidForProduct(offer, valuationTime, product, journey) || (product.RailTicket != nil && !product.RailTicket.LastValidDay.IsZero() && !fareTravelDateWithinLastValidDay(item.StartTime, product.RailTicket.LastValidDay, journey)) {
 				dateFiltered = true
 				continue
 			}
@@ -1059,7 +1040,7 @@ func calculatePlanFareWithScope(ctx context.Context, plan ctdf.JourneyPlan, cata
 			if product.Type == ctdf.FareProductTypeReturn {
 				partialReason = appendFareReason(partialReason, "A return ticket includes a return leg, but this quote only evaluates the outbound journey.")
 			}
-			if !fareOfferValidForProduct(offer, plan.StartTime, product, journey) {
+			if !fareOfferValidForProduct(offer, valuationTime, product, journey) {
 				dateFiltered = true
 				continue
 			}
@@ -1656,6 +1637,24 @@ func fareItemEndpointCalls(item ctdf.JourneyPlanRouteItem) (origin, destination 
 	return origin, destination, startLeg, endLeg, true
 }
 
+// fareLegCalls walks a boarded interval in leg-index order, including across
+// gaps between call segments. LegEndpoints would restart at the first call for
+// every index in the interval.
+func fareLegCalls(journey *ctdf.Journey, start, end int) iter.Seq2[*ctdf.JourneyCall, *ctdf.JourneyCall] {
+	return func(yield func(*ctdf.JourneyCall, *ctdf.JourneyCall) bool) {
+		index := 0
+		for origin, destination := range journey.LegCalls() {
+			if index >= end {
+				return
+			}
+			if index >= start && !yield(origin, destination) {
+				return
+			}
+			index++
+		}
+	}
+}
+
 func fareItemLegRange(item ctdf.JourneyPlanRouteItem) (int, int, bool) {
 	_, _, startLeg, endLeg, ok := fareItemEndpointCalls(item)
 	return startLeg, endLeg, ok
@@ -1883,7 +1882,8 @@ func fareRailConditionDescriptions(conditions *ctdf.FareRailConditions) []string
 	return values
 }
 
-func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, conditions *ctdf.FareRailConditions, journey *ctdf.Journey, item ctdf.JourneyPlanRouteItem, minimumFareApplies *bool) (bool, string) {
+func fareRailConditionsMatch(catalogue *fareCatalogue, conditions *ctdf.FareRailConditions, segment effectiveFareSegment, minimumFareApplies *bool) (bool, string) {
+	journey, item := segment.item.Journey, segment.item
 	travelTime, _ := fareItemValidationTimes(item)
 	if travelTime.IsZero() {
 		return true, "Rail restrictions depend on a journey date or time that is unavailable."
@@ -1896,7 +1896,7 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 			continue
 		}
 		if condition.TOCCode != "" {
-			operatorMatches, operatorKnown := fareJourneyContainsTOC(journey, condition.TOCCode)
+			operatorMatches, operatorKnown := fareJourneyContainsTOC(segment, condition.TOCCode)
 			if !operatorKnown {
 				partialReasons = append(partialReasons, "An advance-purchase deadline depends on an operator code that is not linked to this journey.")
 				continue
@@ -1917,7 +1917,7 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 		}
 	}
 	if len(conditions.TOCSpecificTickets) > 0 {
-		eligible, known, stockUnresolved := fareTOCSpecificTicketMatches(journey, conditions.TOCSpecificTickets, dateOnly)
+		eligible, known, stockUnresolved := fareTOCSpecificTicketMatches(segment, conditions.TOCSpecificTickets, dateOnly)
 		if !known {
 			partialReasons = append(partialReasons, "TOC-specific ticket conditions could not be checked against all journey operators.")
 		} else if !eligible {
@@ -1936,13 +1936,13 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 			for _, routeLocation := range conditions.Route.Locations {
 				found := false
 				known := true
-				calls := fareItemCoveredCalls(item)
+				calls := segment.coveredCalls
 				for _, call := range calls {
 					var matches, resolved bool
 					if routeLocation.CRS != "" {
-						matches, resolved = fareJourneyCallMatchesCRS(ctx, catalogue, call, routeLocation.CRS)
+						matches, resolved = fareJourneyCallMatchesCRS(catalogue, call, routeLocation.CRS)
 					} else {
-						matches, resolved = fareJourneyCallMatchesNLC(ctx, call, routeLocation.NLC)
+						matches, resolved = fareJourneyCallMatchesNLC(catalogue, call, routeLocation.NLC)
 					}
 					known = known && resolved
 					found = found || matches
@@ -1982,17 +1982,16 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 		}
 	}
 	trainUID := ""
-	joinedFareLeg := false
+	joinedFareLeg := len(segment.originalItems) > 1
 	if journey != nil {
 		trainUID = strings.TrimSpace(journey.OtherIdentifiers["TrainUID"])
-		joinedFareLeg = strings.HasPrefix(journey.PrimaryIdentifier, "fare-effective-")
 	}
 	for _, restriction := range conditions.Restrictions {
 		if !fareDateWithinRange(dateOnly, restriction.ValidFrom, restriction.ValidTo) || !fareRailDateBandsMatch(date, restriction.DateBands) {
 			continue
 		}
 		if len(restriction.RouteLocations) > 0 {
-			applies, known := fareRestrictionRouteLocationsMatch(ctx, catalogue, journey, item, restriction.RouteLocations)
+			applies, known := fareRestrictionRouteLocationsMatch(catalogue, segment, restriction.RouteLocations)
 			if !known {
 				partialReasons = append(partialReasons, "A rail restriction location could not be resolved against the journey stops.")
 				continue
@@ -2006,7 +2005,7 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 				return false, ""
 			}
 			if len(restriction.AllowedChangeLocations) > 0 {
-				allowed, known := fareRestrictionAllowedChangesMatch(ctx, catalogue, journey, restriction.AllowedChangeLocations)
+				allowed, known := fareRestrictionAllowedChangesMatch(catalogue, segment, restriction.AllowedChangeLocations)
 				if !known {
 					partialReasons = append(partialReasons, "A transfer location could not be checked against the restriction's allowed change locations.")
 				} else if !allowed {
@@ -2072,7 +2071,7 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 					continue
 				}
 				if len(timeRestriction.TOCCodes) > 0 {
-					operatorMatches, operatorKnown := fareJourneyOperatorMatches(journey, timeRestriction.TOCCodes)
+					operatorMatches, operatorKnown := fareJourneyOperatorMatches(segment, timeRestriction.TOCCodes)
 					if !operatorKnown {
 						partialReasons = append(partialReasons, "A rail time restriction depends on an operator code that is not linked to this journey.")
 						continue
@@ -2081,7 +2080,7 @@ func fareRailConditionsMatch(ctx context.Context, catalogue *fareCatalogue, cond
 						continue
 					}
 				}
-				matched, known := fareTimeRestrictionMatches(ctx, catalogue, journey, item, timeRestriction)
+				matched, known := fareTimeRestrictionMatches(catalogue, segment, timeRestriction)
 				if !known {
 					partialReasons = append(partialReasons, "A station-specific rail time restriction could not be resolved to a fare location.")
 					continue
@@ -2142,7 +2141,8 @@ func fareAdvancePurchaseEligible(condition ctdf.FareRailAdvancePurchase, departu
 	return !now.After(deadline), true
 }
 
-func fareTOCSpecificTicketMatches(journey *ctdf.Journey, conditions []ctdf.FareRailTOCTicket, travelDate time.Time) (eligible, known, stockUnresolved bool) {
+func fareTOCSpecificTicketMatches(segment effectiveFareSegment, conditions []ctdf.FareRailTOCTicket, travelDate time.Time) (eligible, known, stockUnresolved bool) {
+	journey := segment.item.Journey
 	if journey == nil {
 		return false, false, false
 	}
@@ -2156,7 +2156,7 @@ func fareTOCSpecificTicketMatches(journey *ctdf.Journey, conditions []ctdf.FareR
 	if len(active) == 0 {
 		return true, true, false
 	}
-	operatorRefs := fareJourneyOperatorRefs(journey)
+	operatorRefs := segment.operatorRefs
 	tocCodes := make(map[string]bool, len(operatorRefs))
 	for _, operatorRef := range operatorRefs {
 		operatorRef = strings.ToUpper(strings.TrimSpace(operatorRef))
@@ -2213,21 +2213,8 @@ func fareTOCSpecificTicketMatches(journey *ctdf.Journey, conditions []ctdf.FareR
 	return true, true, stockUnresolved
 }
 
-func fareJourneyOperatorRefs(journey *ctdf.Journey) []string {
-	if journey == nil {
-		return nil
-	}
-	if refs := journey.OtherIdentifiers["FareOperatorRefs"]; refs != "" {
-		return strings.Split(refs, ",")
-	}
-	if journey.OperatorRef != "" {
-		return []string{journey.OperatorRef}
-	}
-	return nil
-}
-
-func fareJourneyContainsTOC(journey *ctdf.Journey, tocCode string) (bool, bool) {
-	operatorRefs := fareJourneyOperatorRefs(journey)
+func fareJourneyContainsTOC(segment effectiveFareSegment, tocCode string) (bool, bool) {
+	operatorRefs := segment.operatorRefs
 	if len(operatorRefs) == 0 {
 		return false, false
 	}
@@ -2245,7 +2232,8 @@ func fareJourneyContainsTOC(journey *ctdf.Journey, tocCode string) (bool, bool) 
 	return found, true
 }
 
-func fareRestrictionRouteLocationsMatch(ctx context.Context, catalogue *fareCatalogue, journey *ctdf.Journey, item ctdf.JourneyPlanRouteItem, locations []string) (bool, bool) {
+func fareRestrictionRouteLocationsMatch(catalogue *fareCatalogue, segment effectiveFareSegment, locations []string) (bool, bool) {
+	journey := segment.item.Journey
 	if len(locations) == 0 {
 		return true, true
 	}
@@ -2253,10 +2241,10 @@ func fareRestrictionRouteLocationsMatch(ctx context.Context, catalogue *fareCata
 		return false, false
 	}
 	known := true
-	calls := fareRestrictionRelevantCalls(journey, item)
+	calls := segment.coveredCalls
 	for _, location := range locations {
 		for _, call := range calls {
-			matches, resolved := fareJourneyCallMatchesCRS(ctx, catalogue, call, location)
+			matches, resolved := fareJourneyCallMatchesCRS(catalogue, call, location)
 			if !resolved {
 				known = false
 				continue
@@ -2269,32 +2257,13 @@ func fareRestrictionRouteLocationsMatch(ctx context.Context, catalogue *fareCata
 	return false, known
 }
 
-func fareRestrictionRelevantCalls(journey *ctdf.Journey, item ctdf.JourneyPlanRouteItem) []*ctdf.JourneyCall {
-	calls := fareItemCoveredCalls(item)
-	if journey != nil && journey.OtherIdentifiers["FareChangeCallIndexes"] != "" {
-		for _, value := range strings.Split(journey.OtherIdentifiers["FareChangeCallIndexes"], ",") {
-			index, err := strconv.Atoi(value)
-			if err == nil {
-				if call := journey.StopCall(index); call != nil {
-					calls = append(calls, call)
-				}
-			}
-		}
-	}
-	return calls
-}
-
 func fareItemCoveredCalls(item ctdf.JourneyPlanRouteItem) []*ctdf.JourneyCall {
 	start, end, ok := fareItemLegRange(item)
 	if !ok {
 		return nil
 	}
 	calls := make([]*ctdf.JourneyCall, 0, end-start+1)
-	for legIndex := start; legIndex < end; legIndex++ {
-		origin, destination := item.Journey.LegEndpoints(legIndex)
-		if origin == nil || destination == nil {
-			continue
-		}
+	for origin, destination := range fareLegCalls(item.Journey, start, end) {
 		if len(calls) == 0 || calls[len(calls)-1] != origin {
 			calls = append(calls, origin)
 		}
@@ -2303,19 +2272,12 @@ func fareItemCoveredCalls(item ctdf.JourneyPlanRouteItem) []*ctdf.JourneyCall {
 	return calls
 }
 
-func fareRestrictionAllowedChangesMatch(ctx context.Context, catalogue *fareCatalogue, journey *ctdf.Journey, allowedLocations []string) (bool, bool) {
-	if journey == nil || journey.OtherIdentifiers["FareChangeCallIndexes"] == "" {
+func fareRestrictionAllowedChangesMatch(catalogue *fareCatalogue, segment effectiveFareSegment, allowedLocations []string) (bool, bool) {
+	journey := segment.item.Journey
+	if journey == nil || len(segment.changeCallIndexes) == 0 {
 		return false, false
 	}
-	indexes := strings.Split(journey.OtherIdentifiers["FareChangeCallIndexes"], ",")
-	if len(indexes) == 0 {
-		return false, false
-	}
-	for _, value := range indexes {
-		index, err := strconv.Atoi(value)
-		if err != nil {
-			return false, false
-		}
+	for _, index := range segment.changeCallIndexes {
 		call := journey.StopCall(index)
 		if call == nil {
 			return false, false
@@ -2323,7 +2285,7 @@ func fareRestrictionAllowedChangesMatch(ctx context.Context, catalogue *fareCata
 		locationResolved := false
 		locationAllowed := false
 		for _, allowedLocation := range allowedLocations {
-			matches, resolved := fareJourneyCallMatchesCRS(ctx, catalogue, call, allowedLocation)
+			matches, resolved := fareJourneyCallMatchesCRS(catalogue, call, allowedLocation)
 			if !resolved {
 				continue
 			}
@@ -2394,8 +2356,8 @@ func fareRailDateBandsMatch(date time.Time, bands []ctdf.FareRailDateBand) bool 
 	return false
 }
 
-func fareJourneyOperatorMatches(journey *ctdf.Journey, codes []string) (bool, bool) {
-	operatorRefs := fareJourneyOperatorRefs(journey)
+func fareJourneyOperatorMatches(segment effectiveFareSegment, codes []string) (bool, bool) {
+	operatorRefs := segment.operatorRefs
 	if len(operatorRefs) == 0 {
 		return false, false
 	}
@@ -2427,13 +2389,14 @@ func fareJourneyOperatorMatches(journey *ctdf.Journey, codes []string) (bool, bo
 	return found, known
 }
 
-func fareTimeRestrictionMatches(ctx context.Context, catalogue *fareCatalogue, journey *ctdf.Journey, item ctdf.JourneyPlanRouteItem, restriction ctdf.FareRailTimeRestriction) (bool, bool) {
+func fareTimeRestrictionMatches(catalogue *fareCatalogue, segment effectiveFareSegment, restriction ctdf.FareRailTimeRestriction) (bool, bool) {
+	journey := segment.item.Journey
 	if journey == nil {
 		return false, false
 	}
 	calls := make([]*ctdf.JourneyCall, 0)
 	if restriction.Event == "V" {
-		changeIndexes, valid := fareJourneyChangeIndexes(journey)
+		changeIndexes, valid := fareJourneyChangeIndexes(segment)
 		if !valid {
 			return false, false
 		}
@@ -2446,7 +2409,7 @@ func fareTimeRestrictionMatches(ctx context.Context, catalogue *fareCatalogue, j
 			return false, true
 		}
 	} else if restriction.Event == "A" || restriction.Event == "D" {
-		calls = fareItemCoveredCalls(item)
+		calls = segment.coveredCalls
 	} else {
 		return false, false
 	}
@@ -2458,7 +2421,7 @@ func fareTimeRestrictionMatches(ctx context.Context, catalogue *fareCatalogue, j
 			continue
 		}
 		if restriction.LocationCRS != "" {
-			matches, locationKnown := fareJourneyCallMatchesCRS(ctx, catalogue, call, restriction.LocationCRS)
+			matches, locationKnown := fareJourneyCallMatchesCRS(catalogue, call, restriction.LocationCRS)
 			if !locationKnown {
 				continue
 			}
@@ -2504,87 +2467,45 @@ func fareTimeRestrictionMatches(ctx context.Context, catalogue *fareCatalogue, j
 	return false, known
 }
 
-func fareJourneyChangeIndexes(journey *ctdf.Journey) ([]int, bool) {
-	if journey == nil || journey.OtherIdentifiers["FareChangeCallIndexes"] == "" {
-		return nil, journey != nil
+func fareJourneyChangeIndexes(segment effectiveFareSegment) ([]int, bool) {
+	journey := segment.item.Journey
+	if journey == nil {
+		return nil, false
 	}
-	values := strings.Split(journey.OtherIdentifiers["FareChangeCallIndexes"], ",")
-	indexes := make([]int, 0, len(values))
-	for _, value := range values {
-		index, err := strconv.Atoi(value)
-		if err != nil || index < 0 || index >= len(journey.Calls) {
+	indexes := segment.changeCallIndexes
+	for _, index := range indexes {
+		if index < 0 || index >= len(journey.Calls) {
 			return nil, false
 		}
-		indexes = append(indexes, index)
 	}
 	return indexes, true
 }
 
-func fareJourneyCallMatchesCRS(ctx context.Context, catalogue *fareCatalogue, call *ctdf.JourneyCall, crs string) (bool, bool) {
-	if call == nil || call.StopRef == "" || crs == "" {
-		return false, false
+func (catalogue *fareCatalogue) callCodes(call *ctdf.JourneyCall) (fareStopCodes, bool) {
+	if call == nil || call.StopRef == "" {
+		return fareStopCodes{}, false
 	}
-	crs = strings.ToUpper(strings.TrimSpace(crs))
-	if values, exists := catalogue.stopCRSCodes[call.StopRef]; exists {
-		if len(values) == 0 {
-			return false, false
-		}
-		return values[crs], true
+	if call.Stop != nil {
+		return parseFareStopCodes(call.Stop.OtherIdentifiers), true
 	}
-	if call.Stop == nil {
-		var stop ctdf.Stop
-		if database.GetCollection("stops").FindOne(ctx, bson.M{"primaryidentifier": call.StopRef}).Decode(&stop) != nil {
-			return false, false
-		}
-		call.Stop = &stop
-	}
-	identifiers := make(map[string]bool, len(call.Stop.OtherIdentifiers))
-	for _, otherIdentifier := range call.Stop.OtherIdentifiers {
-		upper := strings.ToUpper(strings.TrimSpace(otherIdentifier))
-		if strings.HasPrefix(upper, "GB-CRS-") {
-			identifiers[strings.TrimPrefix(upper, "GB-CRS-")] = true
-		} else if separator := strings.LastIndex(upper, ":"); separator >= 0 {
-			code := strings.TrimSpace(upper[separator+1:])
-			isCRSCode := len(code) == 3
-			for _, character := range code {
-				if character < 'A' || character > 'Z' {
-					isCRSCode = false
-				}
-			}
-			if isCRSCode {
-				identifiers[code] = true
-			}
-		}
-	}
-	catalogue.stopCRSCodes[call.StopRef] = identifiers
-	if len(identifiers) == 0 {
-		return false, false
-	}
-	return identifiers[crs], true
+	codes, found := catalogue.stopCodes[call.StopRef]
+	return codes, found
 }
 
-func fareJourneyCallMatchesNLC(ctx context.Context, call *ctdf.JourneyCall, nlc string) (bool, bool) {
-	if call == nil || call.StopRef == "" || nlc == "" {
+func fareJourneyCallMatchesCRS(catalogue *fareCatalogue, call *ctdf.JourneyCall, crs string) (bool, bool) {
+	codes, _ := catalogue.callCodes(call)
+	if len(codes.crs) == 0 || crs == "" {
 		return false, false
 	}
-	if call.Stop == nil {
-		var stop ctdf.Stop
-		if database.GetCollection("stops").FindOne(ctx, bson.M{"primaryidentifier": call.StopRef}).Decode(&stop) != nil {
-			return false, false
-		}
-		call.Stop = &stop
+	return slices.Contains(codes.crs, strings.ToUpper(strings.TrimSpace(crs))), true
+}
+
+func fareJourneyCallMatchesNLC(catalogue *fareCatalogue, call *ctdf.JourneyCall, nlc string) (bool, bool) {
+	codes, known := catalogue.callCodes(call)
+	if !known || nlc == "" {
+		return false, false
 	}
-	needle := strings.ToUpper(strings.TrimSpace(nlc))
-	for _, identifier := range call.Stop.OtherIdentifiers {
-		identifier = strings.ToUpper(strings.TrimSpace(identifier))
-		if strings.HasPrefix(identifier, "GB-NLC-") && strings.TrimPrefix(identifier, "GB-NLC-") == needle {
-			return true, true
-		}
-		if strings.HasSuffix(identifier, ":"+needle) {
-			return true, true
-		}
-	}
-	return false, true
+	return slices.Contains(codes.nlc, strings.ToUpper(strings.TrimSpace(nlc))), true
 }
 
 func fareClockWithin(value time.Time, timezone string, from, to int) (bool, bool) {
@@ -2912,70 +2833,71 @@ func fareTimeframeDateListed(dates []time.Time, date time.Time) bool {
 	return false
 }
 
-func activeFareVersionHead(ctx context.Context, scheduleDatasetID string) (*ctdf.FareVersionHead, error) {
-	var direct ctdf.FareVersionHead
-	err := database.GetCollection("fare_versions").FindOne(ctx, bson.M{"datasetid": scheduleDatasetID}).Decode(&direct)
-	if err == nil && direct.ActiveVersionID != "" {
-		return &direct, nil
+func activeFareVersionHeads(ctx context.Context, schedules []string) (map[string]*ctdf.FareVersionHead, map[string]error) {
+	resolved := make(map[string]*ctdf.FareVersionHead)
+	failures := make(map[string]error)
+	if len(schedules) == 0 {
+		return resolved, failures
 	}
-	if err != nil && err != mongo.ErrNoDocuments {
-		return nil, err
-	}
-	cursor, err := database.GetCollection("fare_versions").Find(ctx, bson.M{"activeversionid": bson.M{"$exists": true, "$ne": ""}})
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(ctx)
-	var match *ctdf.FareVersionHead
-	for cursor.Next(ctx) {
-		var candidate ctdf.FareVersionHead
-		if err := cursor.Decode(&candidate); err != nil {
-			return nil, err
+	active := bson.M{"activeversionid": bson.M{"$exists": true, "$ne": ""}}
+	var direct []ctdf.FareVersionHead
+	if err := readFareCollection(ctx, "fare_versions", fareFilterAnd(active, bson.M{"datasetid": bson.M{"$in": schedules}}), &direct); err != nil {
+		for _, schedule := range schedules {
+			failures[schedule] = err
 		}
-		pattern := candidate.LinkedScheduleDatasetID
-		if pattern == "" {
+		return resolved, failures
+	}
+	for i := range direct {
+		resolved[direct[i].DatasetID] = &direct[i]
+	}
+	if len(resolved) == len(schedules) {
+		return resolved, failures
+	}
+	var linked []ctdf.FareVersionHead
+	err := readFareCollection(ctx, "fare_versions", fareFilterAnd(active, bson.M{"linkedscheduledatasetid": bson.M{"$exists": true, "$ne": ""}}), &linked)
+	for _, schedule := range schedules {
+		if resolved[schedule] != nil {
 			continue
 		}
-		matched, err := path.Match(pattern, scheduleDatasetID)
 		if err != nil {
-			return nil, fmt.Errorf("invalid linked schedule pattern %q: %w", pattern, err)
-		}
-		if !matched {
+			failures[schedule] = err
 			continue
 		}
-		if match != nil {
-			return nil, fmt.Errorf("multiple fare catalogues are linked to schedule %s", scheduleDatasetID)
+		head, matchErr := resolveLinkedFareHead(schedule, linked)
+		if matchErr != nil {
+			failures[schedule] = matchErr
+			continue
 		}
-		copy := candidate
-		match = &copy
+		if head != nil {
+			// Both queries may return the same active head.
+			for i := range direct {
+				if direct[i].DatasetID == head.DatasetID && direct[i].ActiveVersionID == head.ActiveVersionID {
+					head = &direct[i]
+					break
+				}
+			}
+			resolved[schedule] = head
+		}
 	}
-	if err := cursor.Err(); err != nil {
-		return nil, err
-	}
-	return match, nil
+	return resolved, failures
 }
 
-func (catalogue *fareCatalogue) serviceNetworksFor(ctx context.Context, serviceRef string) []string {
-	if serviceRef == "" {
-		return nil
-	}
-	if networks, exists := catalogue.serviceNetworks[serviceRef]; exists {
-		return networks
-	}
-	var networks []string
-	var service ctdf.Service
-	if database.GetCollection("services").FindOne(ctx, bson.M{"primaryidentifier": serviceRef}).Decode(&service) == nil {
-		if service.NetworkRef != "" {
-			networks = append(networks, service.NetworkRef)
+func resolveLinkedFareHead(schedule string, heads []ctdf.FareVersionHead) (*ctdf.FareVersionHead, error) {
+	var match *ctdf.FareVersionHead
+	for i := range heads {
+		candidate := &heads[i]
+		matches, err := path.Match(candidate.LinkedScheduleDatasetID, schedule)
+		if err != nil {
+			return nil, fmt.Errorf("invalid linked schedule pattern %q: %w", candidate.LinkedScheduleDatasetID, err)
+		}
+		if matches {
+			if match != nil {
+				return nil, fmt.Errorf("multiple fare catalogues are linked to schedule %s", schedule)
+			}
+			match = candidate
 		}
 	}
-	for _, routeNetwork := range catalogue.routeNetworks {
-		if routeNetwork.RouteRef == serviceRef && !containsFareRef(networks, routeNetwork.NetworkRef) {
-			networks = append(networks, routeNetwork.NetworkRef)
-		}
-	}
-	catalogue.serviceNetworks[serviceRef] = networks
-	return networks
+	return match, nil
 }
 
 func readFareRouteNetworks(ctx context.Context, filter bson.M) []ctdf.FareRouteNetwork {
@@ -3416,26 +3338,33 @@ func readFareTimeframes(ctx context.Context, filter bson.M) []ctdf.FareTimeframe
 	return values
 }
 
-func readFareStopTimezones(ctx context.Context, stopRefs []string) map[string]string {
-	result := make(map[string]string, len(stopRefs))
+type fareStopCodes struct{ crs, nlc []string }
+
+func readFareStopIdentifiers(ctx context.Context, stopRefs []string) (map[string]string, map[string]fareStopCodes) {
+	timezones := make(map[string]string, len(stopRefs))
+	codes := make(map[string]fareStopCodes, len(stopRefs))
 	if len(stopRefs) == 0 {
-		return result
+		return timezones, codes
 	}
 	var stops []ctdf.Stop
-	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{"primaryidentifier": bson.M{"$in": stopRefs}})
+	cursor, err := database.GetCollection("stops").Find(ctx,
+		bson.M{"primaryidentifier": bson.M{"$in": stopRefs}},
+		options.Find().SetProjection(bson.M{"primaryidentifier": 1, "timezone": 1, "otheridentifiers": 1, "associations": 1}),
+	)
 	if err != nil {
-		return result
+		return timezones, codes
 	}
 	if err := cursor.All(ctx, &stops); err != nil {
 		_ = cursor.Close(ctx)
-		return result
+		return timezones, codes
 	}
 	_ = cursor.Close(ctx)
 	groupIDs := map[string]bool{}
 	for _, stop := range stops {
 		if stop.Timezone != "" {
-			result[stop.PrimaryIdentifier] = stop.Timezone
+			timezones[stop.PrimaryIdentifier] = stop.Timezone
 		}
+		codes[stop.PrimaryIdentifier] = parseFareStopCodes(stop.OtherIdentifiers)
 		for _, association := range stop.Associations {
 			if association != nil && (association.Type == "" || association.Type == "stop_group") {
 				addFareRef(groupIDs, association.AssociatedIdentifier)
@@ -3443,16 +3372,19 @@ func readFareStopTimezones(ctx context.Context, stopRefs []string) map[string]st
 		}
 	}
 	if len(groupIDs) == 0 {
-		return result
+		return timezones, codes
 	}
-	parentCursor, err := database.GetCollection("stops").Find(ctx, bson.M{"associations.associatedidentifier": bson.M{"$in": sortedFareRefs(groupIDs)}})
+	parentCursor, err := database.GetCollection("stops").Find(ctx,
+		bson.M{"associations.associatedidentifier": bson.M{"$in": sortedFareRefs(groupIDs)}},
+		options.Find().SetProjection(bson.M{"primaryidentifier": 1, "locationtype": 1, "timezone": 1, "associations": 1}),
+	)
 	if err != nil {
-		return result
+		return timezones, codes
 	}
 	var parents []ctdf.Stop
 	if err := parentCursor.All(ctx, &parents); err != nil {
 		_ = parentCursor.Close(ctx)
-		return result
+		return timezones, codes
 	}
 	_ = parentCursor.Close(ctx)
 	groupTimezones := map[string]string{}
@@ -3474,7 +3406,7 @@ func readFareStopTimezones(ctx context.Context, stopRefs []string) map[string]st
 		}
 	}
 	for _, stop := range stops {
-		if result[stop.PrimaryIdentifier] != "" {
+		if timezones[stop.PrimaryIdentifier] != "" {
 			continue
 		}
 		for _, association := range stop.Associations {
@@ -3482,12 +3414,35 @@ func readFareStopTimezones(ctx context.Context, stopRefs []string) map[string]st
 				continue
 			}
 			if timezone := groupTimezones[association.AssociatedIdentifier]; timezone != "" {
-				result[stop.PrimaryIdentifier] = timezone
+				timezones[stop.PrimaryIdentifier] = timezone
 				break
 			}
 		}
 	}
-	return result
+	return timezones, codes
+}
+
+func parseFareStopCodes(identifiers []string) fareStopCodes {
+	var codes fareStopCodes
+	for _, value := range identifiers {
+		id := strings.ToUpper(strings.TrimSpace(value))
+		if code, ok := strings.CutPrefix(id, "GB-NLC-"); ok {
+			codes.nlc = append(codes.nlc, code)
+		}
+		separator := strings.LastIndexByte(id, ':')
+		if separator >= 0 {
+			codes.nlc = append(codes.nlc, id[separator+1:])
+		}
+		if code, ok := strings.CutPrefix(id, "GB-CRS-"); ok {
+			codes.crs = append(codes.crs, code)
+		} else if separator >= 0 {
+			code := strings.TrimSpace(id[separator+1:])
+			if len(code) == 3 && strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+				codes.crs = append(codes.crs, code)
+			}
+		}
+	}
+	return codes
 }
 
 func readFareCollection(ctx context.Context, collection string, filter bson.M, output any) error {
@@ -3589,11 +3544,7 @@ func journeyItemVisitsFareLocations(item ctdf.JourneyPlanRouteItem, refs []strin
 	}
 	for _, ref := range refs {
 		found := false
-		for legIndex := start; legIndex < end; legIndex++ {
-			origin, destination := item.Journey.LegEndpoints(legIndex)
-			if origin == nil || destination == nil {
-				continue
-			}
+		for origin, destination := range fareLegCalls(item.Journey, start, end) {
 			if fareLocationMatches(ref, origin.StopRef, "", locations) || fareLocationMatches(ref, destination.StopRef, "", locations) {
 				found = true
 				break

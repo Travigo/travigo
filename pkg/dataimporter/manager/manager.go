@@ -571,7 +571,7 @@ func activateFareVersionWithLease(dataset *datasets.DataSet, datasource *ctdf.Da
 	if lease == nil || lease.datasetID != dataset.Identifier || lease.ctx.Err() != nil {
 		return fmt.Errorf("cannot activate fare version without the live dataset lease")
 	}
-	if err := validateFareVersion(dataset.Identifier, datasource.FareVersionID); err != nil {
+	if err := validateFareVersion(lease.ctx, dataset.Identifier, datasource.FareVersionID); err != nil {
 		return fmt.Errorf("validate fare version for %s: %w", dataset.Identifier, err)
 	}
 	linkedScheduleDatasetID := dataset.Identifier
@@ -926,61 +926,59 @@ func deleteFareVersionRecords(ctx context.Context, datasetID string, fareVersion
 	return nil
 }
 
-func validateFareVersion(datasetID, fareVersionID string) error {
+func validateFareVersion(ctx context.Context, datasetID, fareVersionID string) error {
 	filter := bson.M{"datasetid": datasetID, "fareversionid": fareVersionID}
-	ctx := context.Background()
+	startedValidation := time.Now()
+	references := newFareReferenceChecker(ctx, datasetID, fareVersionID)
 	log.Info().Str("dataset", datasetID).Str("fare_version", fareVersionID).Msg("Validating candidate fare version")
 	for _, collection := range []struct {
 		name string
 		walk func() error
 	}{
 		{"fare_locations", func() error {
-			return walkFareVersionRecords[ctdf.FareLocation](ctx, "fare_locations", filter, datasetID, fareVersionID, func(value ctdf.FareLocation) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareLocation](ctx, "fare_locations", filter, datasetID, fareVersionID, func(value ctdf.FareLocation) error { return value.Validate() }, references)
 		}},
 		{"fare_tariffs", func() error {
-			return walkFareVersionRecords[ctdf.FareTariff](ctx, "fare_tariffs", filter, datasetID, fareVersionID, func(value ctdf.FareTariff) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareTariff](ctx, "fare_tariffs", filter, datasetID, fareVersionID, func(value ctdf.FareTariff) error { return value.Validate() }, references)
 		}},
 		{"fare_products", func() error {
-			return walkFareVersionRecords[ctdf.FareProduct](ctx, "fare_products", filter, datasetID, fareVersionID, func(value ctdf.FareProduct) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareProduct](ctx, "fare_products", filter, datasetID, fareVersionID, func(value ctdf.FareProduct) error { return value.Validate() }, references)
 		}},
 		{"fare_rider_categories", func() error {
-			return walkFareVersionRecords[ctdf.FareRiderCategory](ctx, "fare_rider_categories", filter, datasetID, fareVersionID, func(value ctdf.FareRiderCategory) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareRiderCategory](ctx, "fare_rider_categories", filter, datasetID, fareVersionID, func(value ctdf.FareRiderCategory) error { return value.Validate() }, references)
 		}},
 		{"fare_rail_status_discounts", func() error {
-			return walkFareVersionRecords[ctdf.FareRailStatusDiscount](ctx, "fare_rail_status_discounts", filter, datasetID, fareVersionID, func(value ctdf.FareRailStatusDiscount) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareRailStatusDiscount](ctx, "fare_rail_status_discounts", filter, datasetID, fareVersionID, func(value ctdf.FareRailStatusDiscount) error { return value.Validate() }, references)
 		}},
 		{"fare_railcard_minimum_fares", func() error {
-			return walkFareVersionRecords[ctdf.FareRailcardMinimumFare](ctx, "fare_railcard_minimum_fares", filter, datasetID, fareVersionID, func(value ctdf.FareRailcardMinimumFare) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareRailcardMinimumFare](ctx, "fare_railcard_minimum_fares", filter, datasetID, fareVersionID, func(value ctdf.FareRailcardMinimumFare) error { return value.Validate() }, references)
 		}},
 		{"fare_media", func() error {
-			return walkFareVersionRecords[ctdf.FareMedia](ctx, "fare_media", filter, datasetID, fareVersionID, validateFareMedia)
+			return walkFareVersionRecords[ctdf.FareMedia](ctx, "fare_media", filter, datasetID, fareVersionID, validateFareMedia, references)
 		}},
 		{"fare_networks", func() error {
-			return walkFareVersionRecords[ctdf.FareNetwork](ctx, "fare_networks", filter, datasetID, fareVersionID, nil)
+			return walkFareVersionRecords[ctdf.FareNetwork](ctx, "fare_networks", filter, datasetID, fareVersionID, nil, references)
 		}},
 		{"fare_route_networks", func() error {
-			return walkFareVersionRecords[ctdf.FareRouteNetwork](ctx, "fare_route_networks", filter, datasetID, fareVersionID, validateFareRouteNetwork)
+			return walkFareVersionRecords[ctdf.FareRouteNetwork](ctx, "fare_route_networks", filter, datasetID, fareVersionID, validateFareRouteNetwork, references)
 		}},
 		{"fare_timeframes", func() error {
-			return walkFareVersionRecords[ctdf.FareTimeframe](ctx, "fare_timeframes", filter, datasetID, fareVersionID, validateFareTimeframe)
+			return walkFareVersionRecords[ctdf.FareTimeframe](ctx, "fare_timeframes", filter, datasetID, fareVersionID, validateFareTimeframe, references)
 		}},
 		{"fare_offers", func() error {
-			return walkFareVersionRecords[ctdf.FareOffer](ctx, "fare_offers", filter, datasetID, fareVersionID, func(value ctdf.FareOffer) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareOffer](ctx, "fare_offers", filter, datasetID, fareVersionID, func(value ctdf.FareOffer) error { return value.Validate() }, references)
 		}},
 		{"fare_leg_rules", func() error {
-			if datasetID == "gb-nationalrail-fares" {
-				return validateRailFareLegRules(ctx, filter, datasetID, fareVersionID)
-			}
-			return walkFareVersionRecords[ctdf.FareLegRule](ctx, "fare_leg_rules", filter, datasetID, fareVersionID, func(value ctdf.FareLegRule) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareLegRule](ctx, "fare_leg_rules", filter, datasetID, fareVersionID, func(value ctdf.FareLegRule) error { return value.Validate() }, references)
 		}},
 		{"fare_transfer_rules", func() error {
-			return walkFareVersionRecords[ctdf.FareTransferRule](ctx, "fare_transfer_rules", filter, datasetID, fareVersionID, func(value ctdf.FareTransferRule) error { return value.Validate() })
+			return walkFareVersionRecords[ctdf.FareTransferRule](ctx, "fare_transfer_rules", filter, datasetID, fareVersionID, func(value ctdf.FareTransferRule) error { return value.Validate() }, references)
 		}},
 		{"fare_effective_leg_joins", func() error {
-			return walkFareVersionRecords[ctdf.FareEffectiveLegJoin](ctx, "fare_effective_leg_joins", filter, datasetID, fareVersionID, nil)
+			return walkFareVersionRecords[ctdf.FareEffectiveLegJoin](ctx, "fare_effective_leg_joins", filter, datasetID, fareVersionID, nil, references)
 		}},
 		{"fare_caps", func() error {
-			return walkFareVersionRecords[ctdf.FareCap](ctx, "fare_caps", filter, datasetID, fareVersionID, validateFareCap)
+			return walkFareVersionRecords[ctdf.FareCap](ctx, "fare_caps", filter, datasetID, fareVersionID, validateFareCap, references)
 		}},
 	} {
 		started := time.Now()
@@ -991,64 +989,10 @@ func validateFareVersion(datasetID, fareVersionID string) error {
 		log.Info().Str("dataset", datasetID).Str("collection", collection.name).Dur("elapsed", time.Since(started)).Msg("Validated fare records")
 	}
 
-	for _, ref := range []struct {
-		collection string
-		field      string
-		array      bool
-		target     string
-		targetKey  string
-	}{
-		{"fare_locations", "parentref", false, "fare_locations", "primaryidentifier"},
-		{"fare_products", "riderref", false, "fare_rider_categories", "primaryidentifier"},
-		{"fare_products", "mediaref", false, "fare_media", "primaryidentifier"},
-		{"fare_offers", "productref", false, "fare_products", "primaryidentifier"},
-		{"fare_offers", "tariffref", false, "fare_tariffs", "primaryidentifier"},
-		{"fare_leg_rules", "productref", false, "fare_products", "primaryidentifier"},
-		{"fare_leg_rules", "productrefs", true, "fare_products", "primaryidentifier"},
-		{"fare_leg_rules", "offerref", false, "fare_offers", "primaryidentifier"},
-		{"fare_leg_rules", "offerrefs", true, "fare_offers", "primaryidentifier"},
-		{"fare_leg_rules", "riderref", false, "fare_rider_categories", "primaryidentifier"},
-		{"fare_leg_rules", "mediaref", false, "fare_media", "primaryidentifier"},
-		{"fare_leg_rules", "originref", false, "fare_locations", "primaryidentifier"},
-		{"fare_leg_rules", "destinationref", false, "fare_locations", "primaryidentifier"},
-		{"fare_leg_rules", "viarefs", true, "fare_locations", "primaryidentifier"},
-		{"fare_leg_rules", "networkref", false, "fare_networks", "primaryidentifier"},
-		{"fare_leg_rules", "fromtimeframeref", false, "fare_timeframes", "groupref"},
-		{"fare_leg_rules", "totimeframeref", false, "fare_timeframes", "groupref"},
-		{"fare_route_networks", "networkref", false, "fare_networks", "primaryidentifier"},
-		{"fare_effective_leg_joins", "fromnetworkref", false, "fare_networks", "primaryidentifier"},
-		{"fare_effective_leg_joins", "tonetworkref", false, "fare_networks", "primaryidentifier"},
-		{"fare_effective_leg_joins", "fromtimeframeref", false, "fare_timeframes", "groupref"},
-		{"fare_effective_leg_joins", "totimeframeref", false, "fare_timeframes", "groupref"},
-		{"fare_transfer_rules", "fromleggroupref", false, "fare_leg_rules", "leggroupref"},
-		{"fare_transfer_rules", "toleggroupref", false, "fare_leg_rules", "leggroupref"},
-		{"fare_transfer_rules", "productref", false, "fare_products", "primaryidentifier"},
-		{"fare_transfer_rules", "productrefs", true, "fare_products", "primaryidentifier"},
-		{"fare_caps", "eligibleproductrefs", true, "fare_products", "primaryidentifier"},
-		{"fare_caps", "eligiblemediarefs", true, "fare_media", "primaryidentifier"},
-		{"fare_caps", "eligibleriderrefs", true, "fare_rider_categories", "primaryidentifier"},
-		{"fare_caps", "locationrefs", true, "fare_locations", "primaryidentifier"},
-	} {
-		if datasetID == "gb-nationalrail-fares" && ref.collection == "fare_leg_rules" && ref.field == "offerref" {
-			continue // Checked in batches while validating rail leg rules.
-		}
-		started := time.Now()
-		log.Info().
-			Str("dataset", datasetID).
-			Str("collection", ref.collection).
-			Str("field", ref.field).
-			Msg("Checking fare references")
-		if err := checkFareReference(ctx, ref.collection, filter, ref.field, ref.array, ref.target, ref.targetKey); err != nil {
-			return err
-		}
-		log.Info().
-			Str("dataset", datasetID).
-			Str("collection", ref.collection).
-			Str("field", ref.field).
-			Dur("elapsed", time.Since(started)).
-			Msg("Checked fare references")
+	if err := references.Flush(); err != nil {
+		return err
 	}
-	log.Info().Str("dataset", datasetID).Str("fare_version", fareVersionID).Msg("Validated candidate fare version")
+	log.Info().Str("dataset", datasetID).Str("fare_version", fareVersionID).Dur("elapsed", time.Since(startedValidation)).Msg("Validated candidate fare version")
 	return nil
 }
 
@@ -1058,7 +1002,7 @@ type fareVersionedRecord interface {
 	GetFareRecord() ctdf.FareRecord
 }
 
-func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collectionName string, filter bson.M, datasetID, fareVersionID string, validate func(T) error) error {
+func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collectionName string, filter bson.M, datasetID, fareVersionID string, validate func(T) error, references *fareReferenceChecker) error {
 	started := time.Now()
 	cursor, err := database.GetCollection(collectionName).Find(ctx, filter, options.Find().SetBatchSize(256))
 	if err != nil {
@@ -1083,6 +1027,9 @@ func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collecti
 			if err := validate(value); err != nil {
 				return fmt.Errorf("record %q: %w", record.PrimaryIdentifier, err)
 			}
+		}
+		if err := checkFareRecordReferences(references, record.PrimaryIdentifier, value); err != nil {
+			return fmt.Errorf("record %q: %w", record.PrimaryIdentifier, err)
 		}
 		checked++
 		if checked%250_000 == 0 || checked%10_000 == 0 && time.Since(lastProgress) >= 30*time.Second {
@@ -1128,141 +1075,213 @@ func validateFareCap(value ctdf.FareCap) error {
 	return value.Price.ValidateNonNegative()
 }
 
-// validateRailFareLegRules checks offer identifiers in batches while walking
-// rules for record validation, avoiding a separate scan over all rail rules.
-func validateRailFareLegRules(ctx context.Context, filter bson.M, datasetID, fareVersionID string) error {
-	const batchSize = 2000
-	pending := make(map[string]string, batchSize)
-	flush := func() error {
-		if len(pending) == 0 {
-			return nil
-		}
-		refs := make([]string, 0, len(pending))
-		for ref := range pending {
-			refs = append(refs, ref)
-		}
-		matches, err := database.GetCollection("fare_offers").Find(ctx, bson.M{
-			"datasetid": filter["datasetid"], "fareversionid": filter["fareversionid"], "primaryidentifier": bson.M{"$in": refs},
-		}, options.Find().SetProjection(bson.M{"_id": 0, "primaryidentifier": 1}).SetBatchSize(batchSize))
-		if err != nil {
-			return fmt.Errorf("check rail offer references: %w", err)
-		}
-		for matches.Next(ctx) {
-			var match struct {
-				PrimaryIdentifier string `bson:"primaryidentifier"`
-			}
-			if err := matches.Decode(&match); err != nil {
-				matches.Close(ctx)
-				return fmt.Errorf("decode rail offer reference: %w", err)
-			}
-			delete(pending, match.PrimaryIdentifier)
-		}
-		err = matches.Err()
-		matches.Close(ctx)
-		if err != nil {
-			return fmt.Errorf("iterate rail offer references: %w", err)
-		}
-		for ref, source := range pending {
-			return fmt.Errorf("fare_leg_rules %q references missing fare record through offerref: %s", source, ref)
-		}
-		return nil
-	}
-	err := walkFareVersionRecords[ctdf.FareLegRule](ctx, "fare_leg_rules", filter, datasetID, fareVersionID, func(rule ctdf.FareLegRule) error {
-		if err := rule.Validate(); err != nil {
-			return err
-		}
-		if rule.OfferRef == "" {
-			return nil
-		}
-		pending[rule.OfferRef] = rule.PrimaryIdentifier
-		if len(pending) >= batchSize {
-			return flush()
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return flush()
+const fareReferenceBatchSize = 2000
+
+type fareReferenceTarget struct {
+	collection string
+	key        string
 }
 
-func checkFareReference(ctx context.Context, collectionName string, filter bson.M, field string, array bool, targetCollection, targetKey string) error {
-	const foundField = "__fare_reference_matches"
-	pipeline := mongo.Pipeline{
-		bson.D{{Key: "$match", Value: filter}},
+type fareReferenceSource struct {
+	identifier string
+	field      string
+}
+
+type fareReferenceChecker struct {
+	ctx       context.Context
+	datasetID string
+	versionID string
+	pending   map[fareReferenceTarget]map[string]fareReferenceSource
+}
+
+func newFareReferenceChecker(ctx context.Context, datasetID, versionID string) *fareReferenceChecker {
+	return &fareReferenceChecker{ctx: ctx, datasetID: datasetID, versionID: versionID, pending: make(map[fareReferenceTarget]map[string]fareReferenceSource)}
+}
+
+func (checker *fareReferenceChecker) Add(sourceID, field, targetCollection, targetKey, reference string) error {
+	if reference == "" {
+		return nil
 	}
-	if array {
-		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{
-			"$expr": bson.M{"$gt": bson.A{
-				bson.M{"$size": bson.M{"$ifNull": bson.A{"$" + field, bson.A{}}}},
-				0,
-			}},
-		}}})
+	target := fareReferenceTarget{collection: targetCollection, key: targetKey}
+	pending := checker.pending[target]
+	if pending == nil {
+		pending = make(map[string]fareReferenceSource, fareReferenceBatchSize)
+		checker.pending[target] = pending
+	}
+	if _, exists := pending[reference]; !exists {
+		pending[reference] = fareReferenceSource{identifier: sourceID, field: field}
+	}
+	if len(pending) >= fareReferenceBatchSize {
+		return checker.flushTarget(target)
+	}
+	return nil
+}
+
+func (checker *fareReferenceChecker) Flush() error {
+	for target := range checker.pending {
+		if err := checker.flushTarget(target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (checker *fareReferenceChecker) flushTarget(target fareReferenceTarget) error {
+	pending := checker.pending[target]
+	if len(pending) == 0 {
+		return nil
+	}
+	refs := make([]string, 0, len(pending))
+	for reference := range pending {
+		refs = append(refs, reference)
+	}
+	filter := bson.M{
+		"datasetid": checker.datasetID, "fareversionid": checker.versionID, target.key: bson.M{"$in": refs},
+	}
+	collection := database.GetCollection(target.collection)
+	matchKey := target.key
+	var cursor *mongo.Cursor
+	var err error
+	if target.key == "groupref" || target.key == "leggroupref" {
+		matchKey = "_id"
+		cursor, err = collection.Aggregate(checker.ctx, mongo.Pipeline{
+			bson.D{{Key: "$match", Value: filter}},
+			bson.D{{Key: "$group", Value: bson.M{"_id": "$" + target.key}}},
+		}, options.Aggregate().SetAllowDiskUse(true).SetBatchSize(fareReferenceBatchSize))
 	} else {
-		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{
-			field: bson.M{"$exists": true, "$nin": bson.A{"", nil}},
-		}}})
+		cursor, err = collection.Find(checker.ctx, filter, options.Find().SetProjection(bson.M{"_id": 0, target.key: 1}).SetBatchSize(fareReferenceBatchSize))
 	}
-	// Rail fares repeat a small set of products, riders and locations across
-	// millions of rules. Check each distinct reference once, retaining one
-	// source identifier so a dangling reference can still be diagnosed.
-	if filter["datasetid"] == "gb-nationalrail-fares" && !array &&
-		(field == "productref" || field == "riderref" || field == "originref" || field == "destinationref") {
-		pipeline = append(pipeline,
-			bson.D{{Key: "$group", Value: bson.M{"_id": "$" + field, "primaryidentifier": bson.M{"$first": "$primaryidentifier"}}}},
-			bson.D{{Key: "$set", Value: bson.M{field: "$_id"}}},
-		)
-	}
-	lookupPipeline := mongo.Pipeline{
-		bson.D{{Key: "$match", Value: bson.M{"datasetid": filter["datasetid"], "fareversionid": filter["fareversionid"]}}},
-	}
-	if !array {
-		lookupPipeline = append(lookupPipeline, bson.D{{Key: "$limit", Value: 1}})
-	}
-	pipeline = append(pipeline, bson.D{{Key: "$lookup", Value: bson.D{
-		{Key: "from", Value: targetCollection},
-		{Key: "localField", Value: field},
-		{Key: "foreignField", Value: targetKey},
-		{Key: "pipeline", Value: lookupPipeline},
-		{Key: "as", Value: foundField},
-	}}})
-	if array {
-		pipeline = append(pipeline, bson.D{{Key: "$set", Value: bson.M{
-			"__fare_missing_references": bson.M{"$setDifference": bson.A{
-				bson.M{"$ifNull": bson.A{"$" + field, bson.A{}}},
-				bson.M{"$map": bson.M{"input": "$" + foundField, "as": "fare_reference", "in": "$$fare_reference." + targetKey}},
-			}},
-		}}})
-		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{
-			"$expr": bson.M{"$gt": bson.A{bson.M{"$size": "$__fare_missing_references"}, 0}},
-		}}})
-	} else {
-		pipeline = append(pipeline, bson.D{{Key: "$match", Value: bson.M{
-			foundField + ".0": bson.M{"$exists": false},
-		}}})
-	}
-	pipeline = append(pipeline,
-		bson.D{{Key: "$project", Value: bson.M{"_id": 0, "primaryidentifier": 1, field: 1, "__fare_missing_references": 1}}},
-		bson.D{{Key: "$limit", Value: 1}},
-	)
-	cursor, err := database.GetCollection(collectionName).Aggregate(ctx, pipeline, options.Aggregate().SetAllowDiskUse(true))
 	if err != nil {
-		return fmt.Errorf("check %s.%s references: %w", collectionName, field, err)
+		return fmt.Errorf("check references in %s.%s: %w", target.collection, target.key, err)
 	}
-	defer cursor.Close(ctx)
-	if cursor.Next(ctx) {
-		var invalid bson.M
-		if err := cursor.Decode(&invalid); err != nil {
-			return fmt.Errorf("decode dangling %s.%s reference: %w", collectionName, field, err)
+	for cursor.Next(checker.ctx) {
+		if value, ok := cursor.Current.Lookup(matchKey).StringValueOK(); ok {
+			delete(pending, value)
 		}
-		missing := invalid[field]
-		if array {
-			missing = invalid["__fare_missing_references"]
+		if len(pending) == 0 {
+			break
 		}
-		return fmt.Errorf("%s %q references missing fare record through %s: %v", collectionName, invalid["primaryidentifier"], field, missing)
 	}
 	if err := cursor.Err(); err != nil {
-		return fmt.Errorf("iterate %s.%s references: %w", collectionName, field, err)
+		cursor.Close(checker.ctx)
+		return fmt.Errorf("iterate references in %s.%s: %w", target.collection, target.key, err)
+	}
+	if err := cursor.Close(checker.ctx); err != nil {
+		return fmt.Errorf("close references in %s.%s: %w", target.collection, target.key, err)
+	}
+	for reference, source := range pending {
+		return fmt.Errorf("fare record %q references missing fare record through %s: %s", source.identifier, source.field, reference)
+	}
+	return nil
+}
+
+func checkFareRecordReferences(checker *fareReferenceChecker, sourceID string, value any) error {
+	add := checker.Add
+	switch record := value.(type) {
+	case ctdf.FareLocation:
+		return add(sourceID, "parentref", "fare_locations", "primaryidentifier", record.ParentRef)
+	case ctdf.FareProduct:
+		if err := add(sourceID, "riderref", "fare_rider_categories", "primaryidentifier", record.RiderRef); err != nil {
+			return err
+		}
+		return add(sourceID, "mediaref", "fare_media", "primaryidentifier", record.MediaRef)
+	case ctdf.FareOffer:
+		if err := add(sourceID, "productref", "fare_products", "primaryidentifier", record.ProductRef); err != nil {
+			return err
+		}
+		return add(sourceID, "tariffref", "fare_tariffs", "primaryidentifier", record.TariffRef)
+	case ctdf.FareLegRule:
+		for _, ref := range []struct{ field, collection, key, value string }{
+			{"productref", "fare_products", "primaryidentifier", record.ProductRef},
+			{"offerref", "fare_offers", "primaryidentifier", record.OfferRef},
+			{"riderref", "fare_rider_categories", "primaryidentifier", record.RiderRef},
+			{"mediaref", "fare_media", "primaryidentifier", record.MediaRef},
+			{"originref", "fare_locations", "primaryidentifier", record.OriginRef},
+			{"destinationref", "fare_locations", "primaryidentifier", record.DestinationRef},
+			{"networkref", "fare_networks", "primaryidentifier", record.NetworkRef},
+			{"fromtimeframeref", "fare_timeframes", "groupref", record.FromTimeframeRef},
+			{"totimeframeref", "fare_timeframes", "groupref", record.ToTimeframeRef},
+		} {
+			if err := add(sourceID, ref.field, ref.collection, ref.key, ref.value); err != nil {
+				return err
+			}
+		}
+		for _, ref := range []struct {
+			field, collection string
+			values            []string
+		}{
+			{"productrefs", "fare_products", record.ProductRefs},
+			{"offerrefs", "fare_offers", record.OfferRefs},
+			{"viarefs", "fare_locations", record.ViaRefs},
+		} {
+			for _, value := range ref.values {
+				if value == "" {
+					return fmt.Errorf("empty fare reference through %s", ref.field)
+				}
+				if value == "" {
+					return fmt.Errorf("fare record %q contains an empty reference in %s", sourceID, ref.field)
+				}
+				if err := add(sourceID, ref.field, ref.collection, "primaryidentifier", value); err != nil {
+					return err
+				}
+			}
+		}
+	case ctdf.FareRouteNetwork:
+		return add(sourceID, "networkref", "fare_networks", "primaryidentifier", record.NetworkRef)
+	case ctdf.FareEffectiveLegJoin:
+		for _, ref := range []struct{ field, collection, key, value string }{
+			{"fromnetworkref", "fare_networks", "primaryidentifier", record.FromNetworkRef},
+			{"tonetworkref", "fare_networks", "primaryidentifier", record.ToNetworkRef},
+			{"fromtimeframeref", "fare_timeframes", "groupref", record.FromTimeframeRef},
+			{"totimeframeref", "fare_timeframes", "groupref", record.ToTimeframeRef},
+		} {
+			if err := add(sourceID, ref.field, ref.collection, ref.key, ref.value); err != nil {
+				return err
+			}
+		}
+	case ctdf.FareTransferRule:
+		for _, ref := range []struct{ field, collection, key, value string }{
+			{"fromleggroupref", "fare_leg_rules", "leggroupref", record.FromLegGroupRef},
+			{"toleggroupref", "fare_leg_rules", "leggroupref", record.ToLegGroupRef},
+			{"productref", "fare_products", "primaryidentifier", record.ProductRef},
+		} {
+			if err := add(sourceID, ref.field, ref.collection, ref.key, ref.value); err != nil {
+				return err
+			}
+		}
+		for _, value := range record.ProductRefs {
+			if value == "" {
+				return errors.New("empty fare reference through productrefs")
+			}
+			if value == "" {
+				return fmt.Errorf("fare record %q contains an empty reference in productrefs", sourceID)
+			}
+			if err := add(sourceID, "productrefs", "fare_products", "primaryidentifier", value); err != nil {
+				return err
+			}
+		}
+	case ctdf.FareCap:
+		for _, ref := range []struct {
+			field, collection string
+			values            []string
+		}{
+			{"eligibleproductrefs", "fare_products", record.EligibleProductRefs},
+			{"eligiblemediarefs", "fare_media", record.EligibleMediaRefs},
+			{"eligibleriderrefs", "fare_rider_categories", record.EligibleRiderRefs},
+			{"locationrefs", "fare_locations", record.LocationRefs},
+		} {
+			for _, value := range ref.values {
+				if value == "" {
+					return fmt.Errorf("empty fare reference through %s", ref.field)
+				}
+				if value == "" {
+					return fmt.Errorf("fare record %q contains an empty reference in %s", sourceID, ref.field)
+				}
+				if err := add(sourceID, ref.field, ref.collection, "primaryidentifier", value); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

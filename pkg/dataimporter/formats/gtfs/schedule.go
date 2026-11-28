@@ -2,7 +2,6 @@ package gtfs
 
 import (
 	"archive/zip"
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -298,35 +297,7 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 		}()
 	}
 
-	file, err := os.Open(g.fileMap[fileName])
-	if err != nil {
-		return fmt.Errorf("open GTFS %s: %w", fileName, err)
-	}
-	defer file.Close()
-
-	// Check for UTF-8 BOM that messes up headers
-	reader := bufio.NewReader(file)
-
-	if bytes, _ := reader.Peek(3); len(bytes) == 3 &&
-		bytes[0] == 0xEF &&
-		bytes[1] == 0xBB &&
-		bytes[2] == 0xBF {
-		_, _ = reader.Discard(3)
-	}
-
-	decoder, err := newGTFSCSVDecoder[T](reader)
-	if err != nil {
-		return err
-	}
-
-	for {
-		v, err := decoder.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
+	err := readGTFSRows(g.fileMap[fileName], fileName, func(v T) error {
 		parsedObject, parsedObjectIdentifier := parser(v)
 
 		if toProcess && parsedObject != nil && parsedObjectIdentifier != "" {
@@ -340,18 +311,15 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 			bsonRep, _ := bson.Marshal(update)
 			updateModel := mongo.NewUpdateOneModel()
 			filter := bson.M{"primaryidentifier": parsedObjectIdentifier}
-			if fareRecord, ok := parsedObject.(interface {
-				GetFareDatasetID() string
-				GetFareVersionID() string
-			}); ok {
-				filter["datasetid"] = fareRecord.GetFareDatasetID()
-				filter["fareversionid"] = fareRecord.GetFareVersionID()
-			}
 			updateModel.SetFilter(filter)
 			updateModel.SetUpdate(bsonRep)
 			updateModel.SetUpsert(true)
 			processingQueue.Add(updateModel)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
 	if toProcess {

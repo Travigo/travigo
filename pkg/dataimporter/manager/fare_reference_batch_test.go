@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
 
-func TestValidateRailFareLegRulesBatchesOfferReferences(t *testing.T) {
+func TestFareLegRulesBatchOfferReferences(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	for _, missing := range []bool{false, true} {
 		mt.Run(fmt.Sprintf("missing final offer %t", missing), func(mt *mtest.T) {
@@ -25,7 +26,7 @@ func TestValidateRailFareLegRulesBatchesOfferReferences(t *testing.T) {
 				rule := bson.D{
 					{Key: "primaryidentifier", Value: fmt.Sprintf("rule-%d", i)},
 					{Key: "datasetid", Value: dataset}, {Key: "fareversionid", Value: version},
-					{Key: "productref", Value: "product"}, {Key: "offerref", Value: ref},
+					{Key: "offerref", Value: ref},
 				}
 				rules = append(rules, rule)
 				if i == 0 {
@@ -44,7 +45,12 @@ func TestValidateRailFareLegRulesBatchesOfferReferences(t *testing.T) {
 				mtest.CreateCursorResponse(0, mt.DB.Name()+".fare_offers", mtest.FirstBatch, firstMatches...),
 				mtest.CreateCursorResponse(0, mt.DB.Name()+".fare_offers", mtest.FirstBatch, lastMatch...),
 			)
-			err := validateRailFareLegRules(context.Background(), bson.M{"datasetid": dataset, "fareversionid": version}, dataset, version)
+			ctx := context.Background()
+			checker := newFareReferenceChecker(ctx, dataset, version)
+			err := walkFareVersionRecords[ctdf.FareLegRule](ctx, "fare_leg_rules", bson.M{"datasetid": dataset, "fareversionid": version}, dataset, version, nil, checker)
+			if err == nil {
+				err = checker.Flush()
+			}
 			if missing {
 				if err == nil || !strings.Contains(err.Error(), "offer-2000") || !strings.Contains(err.Error(), "rule-2000") {
 					mt.Fatalf("expected missing reference and source, got %v", err)
@@ -81,10 +87,14 @@ func TestCheckFareReferenceReportsMissingGroupedScalar(t *testing.T) {
 		old := database.Instance
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = old })
-		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".fare_leg_rules", mtest.FirstBatch,
-			bson.D{{Key: "primaryidentifier", Value: "rule-1"}, {Key: "productref", Value: "missing-product"}},
-		))
-		err := checkFareReference(context.Background(), "fare_leg_rules", bson.M{"datasetid": "gb-nationalrail-fares", "fareversionid": "v1"}, "productref", false, "fare_products", "primaryidentifier")
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".fare_products", mtest.FirstBatch))
+		checker := newFareReferenceChecker(context.Background(), "feed", "v1")
+		for _, id := range []string{"rule-1", "rule-2"} {
+			if err := checkFareRecordReferences(checker, id, ctdf.FareLegRule{ProductRef: "missing-product"}); err != nil {
+				mt.Fatal(err)
+			}
+		}
+		err := checker.Flush()
 		if err == nil || !strings.Contains(err.Error(), "rule-1") || !strings.Contains(err.Error(), "missing-product") {
 			mt.Fatalf("expected missing scalar and source, got %v", err)
 		}

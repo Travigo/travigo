@@ -104,9 +104,12 @@ func (format *Fares) prepareSourceArchive(ctx context.Context, datasetID, fareVe
 		if !isNextSequence(active.SourceSequence, format.seq) {
 			return nil, fmt.Errorf("RSPS5045 change feed sequence %s does not follow active sequence %s; request a full refresh", format.seq, active.SourceSequence)
 		}
+		phaseStarted := time.Now()
 		if err := cloneSourceSnapshot(ctx, active.ActiveVersionID, datasetID, fareVersionID, datasource); err != nil {
 			return nil, err
 		}
+		log.Info().Str("dataset", datasetID).Str("sequence", format.seq).Dur("elapsed", time.Since(phaseStarted)).Msg("Cloned active RSPS5045 source snapshot")
+		phaseStarted = time.Now()
 		for _, fileType := range snapshotFileTypes {
 			files := format.filesByExtension("." + fileType)
 			if len(files) > 1 {
@@ -118,6 +121,7 @@ func (format *Fares) prepareSourceArchive(ctx context.Context, datasetID, fareVe
 				}
 			}
 		}
+		log.Info().Str("dataset", datasetID).Str("sequence", format.seq).Dur("elapsed", time.Since(phaseStarted)).Msg("Applied changes to RSPS5045 source snapshot")
 	}
 
 	if err := validateRequiredRows(); err != nil {

@@ -212,7 +212,8 @@ func TestFareRailConditionsMarkMatchedMinimumFareRestriction(t *testing.T) {
 		}},
 	}}}
 	minimumFareApplies := false
-	matches, reason := fareRailConditionsMatch(nil, &fareCatalogue{}, conditions, journey, item, &minimumFareApplies)
+	segment := effectiveFareSegment{item: item, originalItems: []ctdf.JourneyPlanRouteItem{item}, coveredCalls: fareItemCoveredCalls(item)}
+	matches, reason := fareRailConditionsMatch(&fareCatalogue{}, conditions, segment, &minimumFareApplies)
 	if !matches || reason != "" || !minimumFareApplies {
 		t.Fatalf("fareRailConditionsMatch() = %t, %q, minimum %t; want true, empty, true", matches, reason, minimumFareApplies)
 	}
