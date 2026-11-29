@@ -33,7 +33,9 @@ func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
 	for i := range header {
 		header[i] = strings.TrimSpace(header[i])
 	}
-	reader.FieldsPerRecord = len(header)
+	// Some publishers omit trailing empty columns on individual records. Accept
+	// those as empty values, while still rejecting extra columns below.
+	reader.FieldsPerRecord = -1
 
 	recordType := reflect.TypeOf((*T)(nil)).Elem()
 	if recordType.Kind() != reflect.Struct {
@@ -76,13 +78,18 @@ func (decoder *gtfsCSVDecoder[T]) Read() (T, error) {
 	if err != nil {
 		return record, err
 	}
+	if len(values) > len(decoder.fields) {
+		line, _ := decoder.reader.FieldPos(len(values) - 1)
+		return record, fmt.Errorf("csv: line %d: got %d fields, expected at most %d", line, len(values), len(decoder.fields))
+	}
 
 	recordValue := reflect.ValueOf(&record).Elem()
-	for i, fieldIndex := range decoder.fields {
+	for i, value := range values {
+		fieldIndex := decoder.fields[i]
 		if fieldIndex < 0 {
 			continue
 		}
-		if err := setGTFSCSVField(recordValue.Field(fieldIndex), strings.TrimSpace(values[i])); err != nil {
+		if err := setGTFSCSVField(recordValue.Field(fieldIndex), strings.TrimSpace(value)); err != nil {
 			line, _ := decoder.reader.FieldPos(i)
 			return record, fmt.Errorf("csv: line %d field %q: %w", line, decoder.header[i], err)
 		}

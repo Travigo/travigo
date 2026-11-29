@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
@@ -250,13 +251,20 @@ func (gtfs *Schedule) ParseFile(reader io.Reader) error {
 	}
 
 	for _, zipFile := range archive.File {
+		if zipFile.FileInfo().IsDir() {
+			continue
+		}
+
 		file, err := zipFile.Open()
 		if err != nil {
 			log.Fatal().Err(err).Msg("Failed to open file")
 		}
 		defer file.Close()
 
-		fileName := zipFile.Name
+		fileName := path.Base(zipFile.Name)
+		if _, exists := gtfs.fileMap[fileName]; exists {
+			return fmt.Errorf("GTFS archive contains multiple files named %q", fileName)
+		}
 		fileReader, _ := zipFile.Open()
 		defer fileReader.Close()
 
