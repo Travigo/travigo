@@ -5,7 +5,7 @@
 # Airline SSIM feeds and records without a supported feed are excluded.
 # NeTEx alternatives to a GTFS schedule and the two overlapping Aérobus feeds remain disabled.
 # The Aérobus A01 and A04 routes are already included in IDFM GTFS (IDFM:C02179 and IDFM:C02723).
-# Unsupported SIRI profiles and SIRI Lite resources remain commented for review.
+# Unverified SIRI profiles and unsupported SIRI Lite services remain commented for review.
 # The Pybus GTFS-RT endpoint stays disabled until the publisher confirms it is correct.
 ---
 identifier: fr-horaires-ave-espagne-france
@@ -61,13 +61,18 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
   # Resource 83428: SIRI-LITE BlaBlaCar Bus - estimated-timetable [SIRI Lite]
   # Source: https://open-data.bus.blablacar.com/api/siri-lite/estimated-timetable
   # Catalogue resource: https://transport.data.gouv.fr/resources/83428
-  # - identifier: siri-lite-83428
-  #   format: eu-siri-lite
-  #   source: "https://open-data.bus.blablacar.com/api/siri-lite/estimated-timetable"
+  - identifier: siri-lite-83428
+    format: eu-siri-lite
+    source: "https://open-data.bus.blablacar.com/api/siri-lite/estimated-timetable"
+    linkeddataset: fr-blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen-gtfs-schedule-52605
+    customconfig:
+      siriservice: estimated-timetable
+    importdestination: realtime-queue
+    supportedobjects:
+      realtimejourneys: true
 ---
 identifier: fr-eurostar-gtfs-plan-de-transport-et-temps-reel
 region: fr
@@ -171,27 +176,51 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
   # Resource 80923: Messages affichés sur les écrans IDFM (plateforme Ile-de-France Mobilités) [SIRI Lite]
   # Source: https://prim.iledefrance-mobilites.fr/marketplace/general-message
   # Catalogue resource: https://transport.data.gouv.fr/resources/80923
-  # - identifier: siri-lite-80923
-  #   format: eu-siri-lite
-  #   source: "https://prim.iledefrance-mobilites.fr/marketplace/general-message"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  - identifier: siri-lite-80923
+    format: eu-siri-lite
+    source: "https://prim.iledefrance-mobilites.fr/marketplace/general-message"
+    linkeddataset: fr-ile-de-france-mobilites-gtfs-schedule-80921
+    customconfig:
+      siriservice: general-message
+    sourceauthentication:
+      header:
+        apikey: TRAVIGO_FR_IDFM_API_KEY
+    importdestination: realtime-queue
+    supportedobjects:
+      servicealerts: true
+  # TODO: This network-wide estimated-timetable response can be very large; keep disabled until it can be streamed.
   # Resource 80924: Prochains passages (plateforme Île-de-France Mobilités) - Requête globale [SIRI Lite]
   # Source: https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable
   # Catalogue resource: https://transport.data.gouv.fr/resources/80924
   # - identifier: siri-lite-80924
   #   format: eu-siri-lite
   #   source: "https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  #   customconfig:
+  #     siriservice: estimated-timetable
+  #   sourceauthentication:
+  #     header:
+  #       apikey: TRAVIGO_FR_IDFM_API_KEY
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # TODO: This stop-monitoring endpoint requires a MonitoringRef query parameter.
   # Resource 80925: Prochains passages (plateforme Île-de-France Mobilités) - Requête unitaire [SIRI Lite]
   # Source: https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring
   # Catalogue resource: https://transport.data.gouv.fr/resources/80925
   # - identifier: siri-lite-80925
   #   format: eu-siri-lite
   #   source: "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring"
+  #   customconfig:
+  #     siriservice: stop-monitoring
+  #   sourceauthentication:
+  #     header:
+  #       apikey: TRAVIGO_FR_IDFM_API_KEY
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # Catalogue record: https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-titus-rosny-sous-bois-gtfs-gtfs-rt
   # Horaires temps-réel du réseau Titus (GTFS)
   # Official resource: https://transport.data.gouv.fr/resources/8201
@@ -1924,27 +1953,42 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
   # Resource 84028: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
   # Source: https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json
   # Catalogue resource: https://transport.data.gouv.fr/resources/84028
-  # - identifier: siri-lite-84028
-  #   format: eu-siri-lite
-  #   source: "https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  - identifier: siri-lite-84028
+    format: eu-siri-lite
+    source: "https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json"
+    linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
+    customconfig:
+      siriservice: vehicle-monitoring
+    importdestination: realtime-queue
+    supportedobjects:
+      realtimejourneys: true
   # Resource 84026: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
   # Source: https://data.grandlyon.com/siri-lite/2.0/estimated-timetables.json
   # Catalogue resource: https://transport.data.gouv.fr/resources/84026
-  # - identifier: siri-lite-84026
-  #   format: eu-siri-lite
-  #   source: "https://data.grandlyon.com/siri-lite/2.0/estimated-timetables.json"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  - identifier: siri-lite-84026
+    format: eu-siri-lite
+    source: "https://data.grandlyon.com/siri-lite/2.0/estimated-timetables.json"
+    linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
+    customconfig:
+      siriservice: estimated-timetable
+    importdestination: realtime-queue
+    supportedobjects:
+      realtimejourneys: true
   # Resource 84027: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
   # Source: https://data.grandlyon.com/siri-lite/2.0/situation-exchange.json
   # Catalogue resource: https://transport.data.gouv.fr/resources/84027
-  # - identifier: siri-lite-84027
-  #   format: eu-siri-lite
-  #   source: "https://data.grandlyon.com/siri-lite/2.0/situation-exchange.json"
+  - identifier: siri-lite-84027
+    format: eu-siri-lite
+    source: "https://data.grandlyon.com/siri-lite/2.0/situation-exchange.json"
+    linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
+    customconfig:
+      siriservice: situation-exchange
+    importdestination: realtime-queue
+    supportedobjects:
+      servicealerts: true
 ---
 identifier: fr-nouvelle-aquitaine
 region: fr
@@ -2261,42 +2305,42 @@ datasets:
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
   # Resource 83031: SIRI-Lite stop-monitoring [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC
   # Catalogue resource: https://transport.data.gouv.fr/resources/83031
   # - identifier: siri-lite-83031
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 83029: SIRI-Lite lines-discovery [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/lines-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83029
   # - identifier: siri-lite-83029
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/lines-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
   # Resource 83030: SIRI-Lite general-message [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/general-message.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83030
   # - identifier: siri-lite-83030
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/general-message.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 83028: SIRI-Lite stoppoints-discovery [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stoppoints-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83028
   # - identifier: siri-lite-83028
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stoppoints-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
   # Resource 83032: SIRI-Lite estimated-timetable [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/estimated-timetable.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&LineRef=bordeaux:Line:01:LOC&DirectionRef=0
   # Catalogue resource: https://transport.data.gouv.fr/resources/83032
   # - identifier: siri-lite-83032
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/estimated-timetable.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&LineRef=bordeaux:Line:01:LOC&DirectionRef=0"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 83033: SIRI-Lite check-status [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/check-status.json
   # Catalogue resource: https://transport.data.gouv.fr/resources/83033
@@ -2357,7 +2401,7 @@ datasets:
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: This SIRI Lite service profile is not recognized; keep it commented until confirmed.
   # Resource 83920: Siri-lite [SIRI Lite]
   # Source: https://api.okina.fr/gateway/sem/realtime/siri?api-key=transportdatagouv
   # Catalogue resource: https://transport.data.gouv.fr/resources/83920
@@ -2516,41 +2560,56 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  # TODO: Requires a CTS API token and a MonitoringRef query parameter; keeping this SIRI Lite feed disabled.
   # Resource 81118: Horaires en temps réel : API SIRI-lite stop-monitoring [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/stop-monitoring
   # Catalogue resource: https://transport.data.gouv.fr/resources/81118
   # - identifier: siri-lite-81118
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/stop-monitoring"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  #   customconfig:
+  #     siriservice: stop-monitoring
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 81173: Liste des lignes : API SIRI-lite lines-discovery [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery
   # Catalogue resource: https://transport.data.gouv.fr/resources/81173
   # - identifier: siri-lite-81173
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
   # Resource 81170: Horaires en temps réel : API SIRI-lite estimated-timetable [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable
   # Catalogue resource: https://transport.data.gouv.fr/resources/81170
+  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
   # - identifier: siri-lite-81170
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
+  #   customconfig:
+  #     siriservice: estimated-timetable
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 81172: Liste des arrêts : API SIRI-lite stoppoints-discovery [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/stoppoints-discovery
   # Catalogue resource: https://transport.data.gouv.fr/resources/81172
   # - identifier: siri-lite-81172
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/stoppoints-discovery"
-  # TODO: Add a SIRI Lite importer before enabling these realtime resources.
   # Resource 81171: Infos trafic : API SIRI-lite general-message [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/general-message
   # Catalogue resource: https://transport.data.gouv.fr/resources/81171
+  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
   # - identifier: siri-lite-81171
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/general-message"
+  #   customconfig:
+  #     siriservice: general-message
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     servicealerts: true
 ---
 identifier: fr-offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain
 region: fr

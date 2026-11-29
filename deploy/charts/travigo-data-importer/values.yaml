@@ -46,6 +46,9 @@ wmata:
 trimet:
   appIDSecret: travigo-trimet-app-id
 
+fr_idfm:
+  apiKeySecret: travigo-fr-idfm-api-key
+
 nationalRail:
   credentialsSecret: travigo-nationalrail-credentials
   networkRailCredentialsSecret: travigo-networkrail-credentials

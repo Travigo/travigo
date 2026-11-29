@@ -89,6 +89,12 @@ spec:
                   name: {{ $.Values.trimet.appIDSecret }}
                   key: app_id
                   optional: true
+            - name: TRAVIGO_FR_IDFM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.fr_idfm.apiKeySecret }}
+                  key: api_key
+                  optional: true
             - name: TRAVIGO_MONGODB_CONNECTION
               valueFrom:
                 secretKeyRef:

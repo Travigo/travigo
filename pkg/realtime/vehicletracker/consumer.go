@@ -197,21 +197,31 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 
 			references := vehicleUpdateEvent.ServiceAlertUpdate.IdentifyingInformation
 			var tripMatches []string
-			if vehicleUpdateEvent.SourceType == "GTFS-RT" {
+			if vehicleUpdateEvent.SourceType == "GTFS-RT" || vehicleUpdateEvent.SourceType == "siri-lite" {
 				for _, ref := range references {
-					if ref["TripID"] != "" {
+					if ref["TripID"] != "" || ref["VehicleJourneyRef"] != "" || ref["DatedVehicleJourneyRef"] != "" {
 						telemetry.Add(telemetry.ServiceAlertJourneyLookups, 1)
 					}
 				}
-				var err error
-				tripMatches, err = identifiers.ResolveAlertTrips(references)
-				if err != nil {
-					// Leave the stored alert intact. The next feed refresh can
-					// resolve the failed trips without replacing it with a partial match.
-					log.Warn().Err(err).Msg("Failed to resolve service alert trips")
-					telemetry.Observe(telemetry.AlertProcessing, time.Since(alertStarted))
-					telemetry.HandledEvent(vehicleUpdateEvent.RecordedAt)
-					continue
+				if vehicleUpdateEvent.SourceType == "GTFS-RT" {
+					var err error
+					tripMatches, err = identifiers.ResolveAlertTrips(references)
+					if err != nil {
+						// Leave the stored alert intact. The next feed refresh can
+						// resolve the failed trips without replacing it with a partial match.
+						log.Warn().Err(err).Msg("Failed to resolve service alert trips")
+						telemetry.Observe(telemetry.AlertProcessing, time.Since(alertStarted))
+						telemetry.HandledEvent(vehicleUpdateEvent.RecordedAt)
+						continue
+					}
+				} else {
+					tripMatches = make([]string, len(references))
+					for i, identifyingInformation := range references {
+						if identifyingInformation["TripID"] == "" && identifyingInformation["VehicleJourneyRef"] == "" && identifyingInformation["DatedVehicleJourneyRef"] == "" {
+							continue
+						}
+						tripMatches[i], _ = (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyJourney()
+					}
 				}
 			}
 
@@ -288,6 +298,12 @@ func (consumer *BatchConsumer) identifyStop(sourceType string, identifyingInform
 		}
 
 		return stop
+	} else if sourceType == "siri-lite" {
+		stop, err := (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyStop()
+		if err != nil {
+			return ""
+		}
+		return stop
 	} else {
 		log.Error().Str("sourcetype", sourceType).Msg("Unknown sourcetype")
 		return ""
@@ -316,6 +332,12 @@ func (consumer *BatchConsumer) identifyService(sourceType string, identifyingInf
 			return ""
 		}
 
+		return service
+	} else if sourceType == "siri-lite" {
+		service, err := (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyService()
+		if err != nil {
+			return ""
+		}
 		return service
 	} else {
 		log.Error().Str("sourcetype", sourceType).Msg("Unknown sourcetype")
@@ -387,6 +409,8 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				IdentifyingInformation: identifyingInformation,
 			}
 			journey, err = journeyIdentifier.IdentifyJourney()
+		} else if sourceType == "siri-lite" {
+			journey, err = (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyJourney()
 		} else if sourceType == "siri-sx" {
 			return "" // TODO not now
 		} else {

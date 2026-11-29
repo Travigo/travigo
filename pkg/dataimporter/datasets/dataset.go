@@ -60,6 +60,7 @@ const (
 	DataSetFormatNetworkRailCorpus               = "gb-networkrailcorpus"
 	DataSetFormatSiriVM                          = "eu-siri-vm"
 	DataSetFormatSiriSX                          = "eu-siri-sx"
+	DataSetFormatSiriLite                        = "eu-siri-lite"
 	DataSetFormatGTFSSchedule                    = "gtfs-schedule"
 	DataSetFormatNetExSchedule                   = "netex"
 	DataSetFormatNetExFares                      = "gb-netex-fares"

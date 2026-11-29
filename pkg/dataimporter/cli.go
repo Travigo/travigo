@@ -210,7 +210,7 @@ func RegisterCLI() *cli.Command {
 								}
 
 								// A completed import releases the feed body before any queue wait.
-								if dataset.Format == datasets.DataSetFormatGTFSRealtime || dataset.Format == datasets.DataSetFormatSiriVM {
+								if dataset.Format == datasets.DataSetFormatGTFSRealtime || dataset.Format == datasets.DataSetFormatSiriVM || dataset.Format == datasets.DataSetFormatSiriLite {
 									if err := redis_client.WaitForRealtimeQueueDrain(c.Context); err != nil {
 										if c.Context.Err() != nil {
 											return

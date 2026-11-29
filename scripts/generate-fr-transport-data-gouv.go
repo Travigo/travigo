@@ -81,11 +81,12 @@ type existingSource struct {
 }
 
 type existingDataset struct {
-	Identifier    string `yaml:"identifier"`
-	Format        string `yaml:"format"`
-	Source        string `yaml:"source"`
-	DatasetSize   string `yaml:"datasetsize"`
-	LinkedDataset string `yaml:"linkeddataset"`
+	Identifier    string            `yaml:"identifier"`
+	Format        string            `yaml:"format"`
+	Source        string            `yaml:"source"`
+	DatasetSize   string            `yaml:"datasetsize"`
+	LinkedDataset string            `yaml:"linkeddataset"`
+	CustomConfig  map[string]string `yaml:"customconfig"`
 	Supported     struct {
 		Realtime bool `yaml:"realtimejourneys"`
 		Alerts   bool `yaml:"servicealerts"`
@@ -123,15 +124,17 @@ type outputRecord struct {
 }
 
 type outputFeed struct {
-	resource catalogResource
-	format   string
-	id       string
-	source   string
-	size     string
-	link     string
-	realtime bool
-	alerts   bool
-	order    int
+	resource      catalogResource
+	format        string
+	id            string
+	source        string
+	size          string
+	link          string
+	realtime      bool
+	alerts        bool
+	customConfig  map[string]string
+	apiKeyHeader  string
+	order         int
 }
 
 func main() {
@@ -371,6 +374,13 @@ func generate(datasets []catalogDataset, curated curation) ([]byte, generationSt
 					record.notes = append(record.notes, resource)
 					continue
 				}
+				if feedFormat == "eu-siri-lite" {
+					service, _ := siriLiteService(resource)
+					if isLargeGlobalSiriLite(resource) || hasGTFSRTCoverage(dataset.Resources, service) {
+						record.notes = append(record.notes, resource)
+						continue
+					}
+				}
 				if feedFormat == "netex" && hasGTFS {
 					continue
 				}
@@ -510,7 +520,7 @@ func generate(datasets []catalogDataset, curated curation) ([]byte, generationSt
 	builder.WriteString("# Airline SSIM feeds and records without a supported feed are excluded.\n")
 	builder.WriteString("# NeTEx alternatives to a GTFS schedule and the two overlapping Aérobus feeds remain disabled.\n")
 	builder.WriteString("# The Aérobus A01 and A04 routes are already included in IDFM GTFS (IDFM:C02179 and IDFM:C02723).\n")
-	builder.WriteString("# Unsupported SIRI profiles and SIRI Lite resources remain commented for review.\n")
+	builder.WriteString("# Unverified SIRI profiles and unsupported SIRI Lite services remain commented for review.\n")
 	builder.WriteString("# The Pybus GTFS-RT endpoint stays disabled until the publisher confirms it is correct.\n")
 	for _, group := range orderedGroups {
 		stats.groups++
@@ -607,13 +617,17 @@ func supportedFormat(resource catalogResource) (string, bool) {
 		case strings.Contains(title, "siri sx"), strings.Contains(title, "siri-sx"), strings.Contains(title, "situation exchange"):
 			return "eu-siri-sx", true
 		}
+	case "siri lite", "siri-lite", "siri_lite":
+		if _, ok := siriLiteService(resource); ok && siriLiteResourceIsUsable(resource) {
+			return "eu-siri-lite", true
+		}
 	}
 	return "", false
 }
 
 func isCatalogNote(resource catalogResource) bool {
 	format := strings.ToLower(strings.TrimSpace(resource.Format))
-	return format == "siri lite" || format == "siri"
+	return format == "siri lite" || format == "siri-lite" || format == "siri_lite" || format == "siri"
 }
 
 func isAlternativeResource(resource catalogResource) bool {
@@ -634,8 +648,9 @@ func isWrongPybusNote(group *outputGroup, resource catalogResource) bool {
 }
 
 func buildFeed(resource catalogResource, format string, old existingDataset, hadOld bool) *outputFeed {
-	id := format + "-" + strconv.FormatInt(resource.ID, 10)
-	if hadOld && (old.Identifier == format || strings.HasPrefix(old.Identifier, format+"-")) {
+	identifierFormat := feedIdentifierFormat(format)
+	id := identifierFormat + "-" + strconv.FormatInt(resource.ID, 10)
+	if hadOld && (old.Identifier == identifierFormat || strings.HasPrefix(old.Identifier, identifierFormat+"-")) {
 		id = old.Identifier
 	}
 	source := firstNonEmpty(resource.OriginalURL, resource.URL)
@@ -643,6 +658,15 @@ func buildFeed(resource catalogResource, format string, old existingDataset, had
 		source = refreshedSource(old.Source, resource)
 	}
 	feed := &outputFeed{resource: resource, format: format, id: id, source: source, order: int(resource.ID)}
+	if hadOld && len(old.CustomConfig) > 0 {
+		feed.customConfig = old.CustomConfig
+	}
+	if format == "eu-siri-lite" {
+		if service, ok := siriLiteService(resource); ok {
+			feed.customConfig = map[string]string{"siriservice": service}
+		}
+		feed.apiKeyHeader = siriLiteAPIKeyHeader(resource)
+	}
 	if format == "gtfs-schedule" || format == "netex" {
 		feed.size = "small"
 		if hadOld {
@@ -662,12 +686,27 @@ func buildFeed(resource catalogResource, format string, old existingDataset, had
 	return feed
 }
 
+func feedIdentifierFormat(format string) string {
+	if format == "eu-siri-lite" {
+		return "siri-lite"
+	}
+	return format
+}
+
 func realtimeFeatures(resource catalogResource, format string) (bool, bool) {
 	if format == "eu-siri-vm" {
 		return true, false
 	}
 	if format == "eu-siri-sx" {
 		return false, true
+	}
+	if format == "eu-siri-lite" {
+		switch service, _ := siriLiteService(resource); service {
+		case "estimated-timetable", "vehicle-monitoring", "stop-monitoring":
+			return true, false
+		case "general-message", "situation-exchange":
+			return false, true
+		}
 	}
 	journeys, alerts := false, false
 	for _, feature := range resource.Features {
@@ -728,7 +767,7 @@ func linkedSchedule(group *outputGroup, record *outputRecord) *outputFeed {
 }
 
 func isRealtime(format string) bool {
-	return format == "gtfs-realtime" || format == "eu-siri-vm" || format == "eu-siri-sx"
+	return format == "gtfs-realtime" || format == "eu-siri-vm" || format == "eu-siri-sx" || format == "eu-siri-lite"
 }
 
 func writeActiveFeed(builder *strings.Builder, feed *outputFeed) {
@@ -746,6 +785,17 @@ func writeActiveFeed(builder *strings.Builder, feed *outputFeed) {
 	}
 	if feed.link != "" {
 		builder.WriteString("    linkeddataset: " + feed.link + "\n")
+	}
+	if len(feed.customConfig) > 0 {
+		builder.WriteString("    customconfig:\n")
+		for key, value := range feed.customConfig {
+			builder.WriteString("      " + key + ": " + yamlString(value) + "\n")
+		}
+	}
+	if feed.apiKeyHeader != "" {
+		builder.WriteString("    sourceauthentication:\n")
+		builder.WriteString("      header:\n")
+		builder.WriteString("        apikey: " + feed.apiKeyHeader + "\n")
 	}
 	if isRealtime(feed.format) {
 		builder.WriteString("    importdestination: realtime-queue\n")
@@ -783,9 +833,26 @@ func writeCatalogNote(builder *strings.Builder, group *outputGroup, record *outp
 	}
 	label := "SIRI"
 	todo := "TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only."
-	if format == "siri lite" {
+	if format == "siri lite" || format == "siri-lite" || format == "siri_lite" {
 		label = "SIRI Lite"
-		todo = "TODO: Add a SIRI Lite importer before enabling these realtime resources."
+		todo = "TODO: SIRI Lite is supported for selected services; confirm auth, query scope, and duplicate coverage before enabling."
+		service, _ := siriLiteService(resource)
+		if siriLiteRequiresCTSToken(resource) {
+			todo = "TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled."
+			if service == "stop-monitoring" {
+				todo = "TODO: Requires a CTS API token and a MonitoringRef query parameter; keeping this SIRI Lite feed disabled."
+			}
+		} else if isLargeGlobalSiriLite(resource) {
+			todo = "TODO: This network-wide estimated-timetable response can be very large; keep disabled until it can be streamed."
+		} else if service == "stop-monitoring" && !siriLiteResourceIsUsable(resource) {
+			todo = "TODO: This stop-monitoring endpoint requires a MonitoringRef query parameter."
+		} else if service == "" && siriLiteIsDiscovery(resource) {
+			todo = "TODO: Discovery and health endpoints do not provide realtime journey or alert updates."
+		} else if service == "" {
+			todo = "TODO: This SIRI Lite service profile is not recognized; keep it commented until confirmed."
+		} else if hasGTFSRTCoverage(record.dataset.Resources, service) {
+			todo = "TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record."
+		}
 	} else if strings.Contains(strings.ToLower(resource.Title+" "+resource.OriginalURL), "siri sm") || strings.Contains(strings.ToLower(resource.Title+" "+resource.OriginalURL), "siri-sm") {
 		todo = "TODO: SIRI Stop Monitoring is not supported; current SIRI importers handle VM and SX."
 	} else if format == "netex" {
@@ -812,7 +879,27 @@ func writeCatalogNote(builder *strings.Builder, group *outputGroup, record *outp
 		formatValue := "eu-siri-lite"
 		identifierFormat := "siri-lite"
 		resourceSource := resource.OriginalURL
-		if label == "NeTEx" {
+		if label == "SIRI Lite" {
+			if service, ok := siriLiteService(resource); ok {
+				builder.WriteString("  #   customconfig:\n")
+				builder.WriteString("  #     siriservice: " + service + "\n")
+			}
+			if header := siriLiteAPIKeyHeader(resource); header != "" {
+				builder.WriteString("  #   sourceauthentication:\n")
+				builder.WriteString("  #     header:\n")
+				builder.WriteString("  #       apikey: " + header + "\n")
+			}
+			if realtime, alerts := realtimeFeatures(resource, "eu-siri-lite"); realtime || alerts {
+				builder.WriteString("  #   importdestination: realtime-queue\n")
+				builder.WriteString("  #   supportedobjects:\n")
+				if realtime {
+					builder.WriteString("  #     realtimejourneys: true\n")
+				}
+				if alerts {
+					builder.WriteString("  #     servicealerts: true\n")
+				}
+			}
+		} else if label == "NeTEx" {
 			formatValue = "netex"
 			identifierFormat = "netex"
 			resourceSource = firstNonEmpty(resource.URL, resource.OriginalURL)
@@ -834,6 +921,78 @@ func writeCatalogNote(builder *strings.Builder, group *outputGroup, record *outp
 			builder.WriteString("  #     journeys: true\n")
 		}
 	}
+}
+
+func siriLiteAPIKeyHeader(resource catalogResource) string {
+	if strings.Contains(strings.ToLower(resource.OriginalURL+" "+resource.URL), "prim.iledefrance-mobilites.fr") {
+		return "TRAVIGO_FR_IDFM_API_KEY"
+	}
+	return ""
+}
+
+func siriLiteService(resource catalogResource) (string, bool) {
+	value := strings.ToLower(resource.Title + " " + resource.OriginalURL + " " + resource.URL)
+	switch {
+	case strings.Contains(value, "vehicle-monitoring"), strings.Contains(value, "vehicle monitoring"):
+		return "vehicle-monitoring", true
+	case strings.Contains(value, "estimated-timetable"), strings.Contains(value, "estimated timetable"):
+		return "estimated-timetable", true
+	case strings.Contains(value, "stop-monitoring"), strings.Contains(value, "stop monitoring"):
+		return "stop-monitoring", true
+	case strings.Contains(value, "general-message"), strings.Contains(value, "general message"):
+		return "general-message", true
+	case strings.Contains(value, "situation-exchange"), strings.Contains(value, "situation exchange"):
+		return "situation-exchange", true
+	default:
+		return "", false
+	}
+}
+
+func siriLiteResourceIsUsable(resource catalogResource) bool {
+	service, ok := siriLiteService(resource)
+	if !ok || siriLiteRequiresCTSToken(resource) {
+		return false
+	}
+	if service == "stop-monitoring" {
+		endpoint, err := url.Parse(firstNonEmpty(resource.OriginalURL, resource.URL))
+		if err != nil || endpoint.Query().Get("MonitoringRef") == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func siriLiteRequiresCTSToken(resource catalogResource) bool {
+	return strings.Contains(strings.ToLower(resource.OriginalURL+" "+resource.URL), "api.cts-strasbourg.eu")
+}
+
+func siriLiteIsDiscovery(resource catalogResource) bool {
+	value := strings.ToLower(resource.Title + " " + resource.OriginalURL + " " + resource.URL)
+	return strings.Contains(value, "discovery") || strings.Contains(value, "check-status")
+}
+
+func isLargeGlobalSiriLite(resource catalogResource) bool {
+	if service, _ := siriLiteService(resource); service != "estimated-timetable" {
+		return false
+	}
+	endpoint, err := url.Parse(firstNonEmpty(resource.OriginalURL, resource.URL))
+	return err == nil && strings.EqualFold(endpoint.Host, "prim.iledefrance-mobilites.fr")
+}
+
+func hasGTFSRTCoverage(resources []catalogResource, siriLiteService string) bool {
+	for _, resource := range resources {
+		if !strings.EqualFold(strings.TrimSpace(resource.Format), "gtfs-rt") {
+			continue
+		}
+		realtime, alerts := realtimeFeatures(resource, "gtfs-realtime")
+		if (siriLiteService == "general-message" || siriLiteService == "situation-exchange") && alerts {
+			return true
+		}
+		if siriLiteService != "general-message" && siriLiteService != "situation-exchange" && realtime {
+			return true
+		}
+	}
+	return false
 }
 
 func catalogueContainsWebsite(records []*outputRecord, website string) bool {

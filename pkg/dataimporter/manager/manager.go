@@ -26,6 +26,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/formats/netex"
 	networkrailcorpus "github.com/travigo/travigo/pkg/dataimporter/formats/networkrail-corpus"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/rsps5045"
+	"github.com/travigo/travigo/pkg/dataimporter/formats/siri_lite"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/siri_sx"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/siri_vm"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/transxchange"
@@ -87,6 +88,8 @@ func createDatasetFormat(dataset *datasets.DataSet) (formats.Format, error) {
 		format = &siri_vm.SiriVM{}
 	case datasets.DataSetFormatSiriSX:
 		format = &siri_sx.SiriSX{}
+	case datasets.DataSetFormatSiriLite:
+		format = &siri_lite.SiriLite{}
 	case datasets.DataSetFormatGTFSSchedule:
 		format = &gtfs.Schedule{}
 	case datasets.DataSetFormatNetExSchedule:
