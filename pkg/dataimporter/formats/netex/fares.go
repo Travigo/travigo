@@ -21,15 +21,24 @@ import (
 // are not represented by a published NeTEx price.
 type Fares struct {
 	root            *xmlNode
+	xmlNames        map[string]string
+	fareFrameCount  int
 	SourceNamespace string
 	SourceOperators []string
 }
 
 type xmlNode struct {
-	Name     xml.Name
-	Attrs    []xml.Attr
-	Text     string
-	Children []*xmlNode
+	Name  string
+	Attrs []xmlAttribute
+	Text  string
+	// Store children by value to avoid one heap object per XML element in large
+	// BODS archives.
+	Children []xmlNode
+}
+
+type xmlAttribute struct {
+	Name  string
+	Value string
 }
 
 type netexDistanceMatrixElement struct {
@@ -46,8 +55,20 @@ type netexFareTablePrice struct {
 }
 
 func (node *xmlNode) UnmarshalXML(decoder *xml.Decoder, start xml.StartElement) error {
-	node.Name = start.Name
-	node.Attrs = append(node.Attrs[:0], start.Attr...)
+	return node.unmarshalXML(decoder, start, nil, nil)
+}
+
+func (node *xmlNode) unmarshalXML(decoder *xml.Decoder, start xml.StartElement, names map[string]string, fareFrameCount *int) error {
+	node.Name = internXMLName(start.Name.Local, names)
+	if fareFrameCount != nil && node.Name == "FareFrame" {
+		(*fareFrameCount)++
+	}
+	node.Attrs = node.Attrs[:0]
+	for _, attr := range start.Attr {
+		node.Attrs = append(node.Attrs, xmlAttribute{Name: internXMLName(attr.Name.Local, names), Value: attr.Value})
+	}
+	var textBuilder strings.Builder
+	textFragments := 0
 	for {
 		token, err := decoder.Token()
 		if err != nil {
@@ -55,46 +76,106 @@ func (node *xmlNode) UnmarshalXML(decoder *xml.Decoder, start xml.StartElement) 
 		}
 		switch value := token.(type) {
 		case xml.StartElement:
-			child := &xmlNode{}
-			if err := child.UnmarshalXML(decoder, value); err != nil {
+			if node.Name == "ServiceFrame" && value.Name.Local == "scheduledStopPoints" {
+				// Fare import uses ServiceFrame lines and groups, not its duplicate stop catalogue.
+				if err := decoder.Skip(); err != nil {
+					return err
+				}
+				continue
+			}
+			var child xmlNode
+			if err := child.unmarshalXML(decoder, value, names, fareFrameCount); err != nil {
 				return err
 			}
 			node.Children = append(node.Children, child)
 		case xml.CharData:
-			node.Text += string(value)
+			if len(value) == 0 {
+				continue
+			}
+			if textFragments == 0 {
+				node.Text = string(value)
+			} else {
+				if textFragments == 1 {
+					textBuilder.Grow(len(node.Text) + len(value))
+					textBuilder.WriteString(node.Text)
+				}
+				_, _ = textBuilder.Write(value)
+			}
+			textFragments++
 		case xml.EndElement:
 			if value.Name == start.Name {
+				if textFragments > 1 {
+					node.Text = textBuilder.String()
+				}
 				return nil
 			}
 		}
 	}
 }
 
+func internXMLName(name string, names map[string]string) string {
+	if names == nil {
+		return name
+	}
+	if canonical := names[name]; canonical != "" {
+		return canonical
+	}
+	names[name] = name
+	return name
+}
+
 func (format *Fares) ParseFile(reader io.Reader) error {
 	decoder := xml.NewDecoder(reader)
 	decoder.CharsetReader = charset.NewReaderLabel
 	var root xmlNode
-	if err := decoder.Decode(&root); err != nil {
+	if format.xmlNames == nil {
+		format.xmlNames = make(map[string]string)
+	}
+	initialFareFrameCount := format.fareFrameCount
+	if err := format.decodeXMLRoot(decoder, &root); err != nil {
 		return fmt.Errorf("parse NeTEx XML: %w", err)
 	}
-	if root.Name.Local == "" {
+	if root.Name == "" {
 		return fmt.Errorf("NeTEx document has no root element")
 	}
-	if strings.EqualFold(root.Name.Local, "html") {
+	if strings.EqualFold(root.Name, "html") {
 		return fmt.Errorf("BODS returned an HTML page instead of NeTEx fare data")
 	}
-	switch root.Name.Local {
+	switch root.Name {
 	case "PublicationDelivery", "CompositeFrame", "FareFrame", "ServiceFrame", "ResourceFrame":
 	default:
-		if len(findNodes(&root, "FareFrame")) == 0 {
+		if format.fareFrameCount == initialFareFrameCount {
 			return fmt.Errorf("XML document does not contain NeTEx fare data")
 		}
 	}
 	if format.root == nil {
-		format.root = &xmlNode{Name: xml.Name{Local: "NeTExDocuments"}}
+		format.root = &xmlNode{Name: "NeTExDocuments"}
 	}
-	format.root.Children = append(format.root.Children, &root)
+	format.root.Children = append(format.root.Children, root)
 	return nil
+}
+
+func (format *Fares) decodeXMLRoot(decoder *xml.Decoder, root *xmlNode) error {
+	firstToken := true
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		switch value := token.(type) {
+		case xml.StartElement:
+			return root.unmarshalXML(decoder, value, format.xmlNames, &format.fareFrameCount)
+		case xml.CharData:
+			text := string(value)
+			if firstToken {
+				text = strings.TrimPrefix(text, "\uFEFF")
+			}
+			if strings.TrimSpace(text) != "" {
+				return fmt.Errorf("unexpected character data before NeTEx document root")
+			}
+		}
+		firstToken = false
+	}
 }
 
 func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
@@ -104,7 +185,8 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	if datasource == nil || datasource.FareVersionID == "" {
 		return datasets.DataImportReport{}, fmt.Errorf("NeTEx fare import requires a candidate fare version")
 	}
-	if len(findNodes(format.root, "FareFrame")) == 0 {
+	frames, serviceFrames, resourceFrames := findFareImportFrames(format.root)
+	if len(frames) == 0 {
 		return datasets.DataImportReport{}, fmt.Errorf("NeTEx document set contains no FareFrame")
 	}
 	datasource.OriginalFormat = string(datasets.DataSetFormatNetExFares)
@@ -122,10 +204,8 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 	report := datasets.DataImportReport{FareDataPresent: true}
 	writers := fareversion.NewWriter(datasource)
-	frames := findNodes(format.root, "FareFrame")
-	serviceFrames := findNodes(format.root, "ServiceFrame")
 	operatorGroups := map[string][]string{}
-	for _, resourceFrame := range findNodes(format.root, "ResourceFrame") {
+	for _, resourceFrame := range resourceFrames {
 		for _, group := range findNodes(resourceFrame, "GroupOfOperators") {
 			id := nodeAttr(group, "id")
 			if id == "" {
@@ -599,9 +679,9 @@ type netexSaleDiscountRightDetails struct {
 func fareDiscountRightDetails(node *xmlNode) netexSaleDiscountRightDetails {
 	productType := nodeAttr(node, "productType")
 	if productType == "" {
-		productType = node.Name.Local
+		productType = node.Name
 	} else {
-		productType = node.Name.Local + ": " + productType
+		productType = node.Name + ": " + productType
 	}
 	return netexSaleDiscountRightDetails{
 		SourceID:       nodeAttr(node, "id"),
@@ -679,12 +759,12 @@ func findFareTables(root *xmlNode) []*xmlNode {
 	tables := make([]*xmlNode, 0)
 	var visit func(*xmlNode)
 	visit = func(node *xmlNode) {
-		if node.Name.Local == "FareTable" {
+		if node.Name == "FareTable" {
 			tables = append(tables, node)
 			return
 		}
-		for _, child := range node.Children {
-			visit(child)
+		for index := range node.Children {
+			visit(&node.Children[index])
 		}
 	}
 	visit(root)
@@ -698,23 +778,10 @@ func fareTablePrices(table *xmlNode, matrix map[string]netexDistanceMatrixElemen
 	}
 	prices := make([]netexFareTablePrice, 0)
 	for _, cell := range cells {
-		matrixID := nodeAttr(firstRef(cell, "DistanceMatrixElementRef"), "ref")
-		priceIDs := make([]string, 0)
-		matrixPriceRefs := make(map[string]string)
-		for _, matrixPrice := range findNodes(cell, "DistanceMatrixElementPrice") {
-			priceID := nodeAttr(matrixPrice, "id")
-			matrixRef := nodeAttr(firstRef(matrixPrice, "DistanceMatrixElementRef"), "ref")
-			if priceID != "" && matrixRef != "" {
-				matrixPriceRefs[priceID] = matrixRef
-			}
-		}
-		groupIDs := make([]string, 0)
-		priceIDs = append(priceIDs, farePriceIDs(cell)...)
-		for _, groupRef := range findNodes(cell, "PriceGroupRef") {
-			if id := nodeAttr(groupRef, "ref"); id != "" {
-				groupIDs = append(groupIDs, id)
-			}
-		}
+		cellData := fareTableCellData(cell)
+		matrixID := cellData.matrixID
+		priceIDs := cellData.priceIDs
+		groupIDs := cellData.groupIDs
 		var matrixElement netexDistanceMatrixElement
 		if matrixID != "" {
 			var exists bool
@@ -740,7 +807,7 @@ func fareTablePrices(table *xmlNode, matrix map[string]netexDistanceMatrixElemen
 			// reference, so using the first reference in the table for every price
 			// collapses all of its origin/destination pairs onto one pair.
 			priceMatrixID := matrixID
-			if ref := matrixPriceRefs[priceID]; ref != "" {
+			if ref := cellData.matrixPriceRefs[priceID]; ref != "" {
 				priceMatrixID = ref
 			}
 			priceMatrixElement := matrixElement
@@ -765,33 +832,116 @@ func fareTablePrices(table *xmlNode, matrix map[string]netexDistanceMatrixElemen
 	return prices, nil
 }
 
+type netexFareTableCellData struct {
+	matrixID        string
+	priceIDs        []string
+	groupIDs        []string
+	matrixPriceRefs map[string]string
+}
+
+func fareTableCellData(root *xmlNode) netexFareTableCellData {
+	var data netexFareTableCellData
+	var farePriceRefs, geographicalPriceRefs, matrixPriceRefIDs, timeIntervalPriceRefs []string
+	var farePrices, geographicalPrices, timeIntervalPrices, distanceMatrixPrices []string
+	type matrixPriceContext struct {
+		priceIDs  []string
+		matrixIDs []string
+	}
+	var visit func(*xmlNode, *matrixPriceContext)
+	visit = func(node *xmlNode, matrixContext *matrixPriceContext) {
+		if node.Name == "DistanceMatrixElementPrice" {
+			context := &matrixPriceContext{}
+			if id := nodeAttr(node, "id"); id != "" {
+				context.priceIDs = append(context.priceIDs, id)
+				if nodeText(node, "Amount") != "" {
+					distanceMatrixPrices = append(distanceMatrixPrices, id)
+				}
+			}
+			for index := range node.Children {
+				visit(&node.Children[index], context)
+			}
+			for _, priceID := range context.priceIDs {
+				for _, matrixID := range context.matrixIDs {
+					if matrixID != "" {
+						// Match duplicate IDs to the last inline amount, as fareFrameAmounts does.
+						data.matrixPriceRefs[priceID] = matrixID
+					}
+				}
+			}
+			return
+		}
+		switch node.Name {
+		case "FarePriceRef":
+			ref := nodeAttr(node, "ref")
+			farePriceRefs = append(farePriceRefs, ref)
+			if matrixContext != nil && ref != "" {
+				matrixContext.priceIDs = append(matrixContext.priceIDs, ref)
+			}
+		case "GeographicalIntervalPriceRef":
+			ref := nodeAttr(node, "ref")
+			geographicalPriceRefs = append(geographicalPriceRefs, ref)
+			if matrixContext != nil && ref != "" {
+				matrixContext.priceIDs = append(matrixContext.priceIDs, ref)
+			}
+		case "DistanceMatrixElementPriceRef":
+			ref := nodeAttr(node, "ref")
+			matrixPriceRefIDs = append(matrixPriceRefIDs, ref)
+			if matrixContext != nil && ref != "" {
+				matrixContext.priceIDs = append(matrixContext.priceIDs, ref)
+			}
+		case "TimeIntervalPriceRef":
+			ref := nodeAttr(node, "ref")
+			timeIntervalPriceRefs = append(timeIntervalPriceRefs, ref)
+			if matrixContext != nil && ref != "" {
+				matrixContext.priceIDs = append(matrixContext.priceIDs, ref)
+			}
+		case "FarePrice":
+			farePrices = append(farePrices, nodeAttr(node, "id"))
+		case "GeographicalIntervalPrice":
+			geographicalPrices = append(geographicalPrices, nodeAttr(node, "id"))
+		case "TimeIntervalPrice":
+			timeIntervalPrices = append(timeIntervalPrices, nodeAttr(node, "id"))
+		case "PriceGroupRef":
+			data.groupIDs = append(data.groupIDs, nodeAttr(node, "ref"))
+		case "DistanceMatrixElementRef":
+			ref := nodeAttr(node, "ref")
+			if ref != "" {
+				if data.matrixID == "" {
+					data.matrixID = ref
+				}
+				if matrixContext != nil {
+					if data.matrixPriceRefs == nil {
+						data.matrixPriceRefs = make(map[string]string)
+					}
+					matrixContext.matrixIDs = append(matrixContext.matrixIDs, ref)
+				}
+			}
+		}
+		for index := range node.Children {
+			visit(&node.Children[index], matrixContext)
+		}
+	}
+	visit(root, nil)
+	priceIDCount := len(farePriceRefs) + len(geographicalPriceRefs) + len(matrixPriceRefIDs) + len(timeIntervalPriceRefs)
+	priceIDCount += len(farePrices) + len(geographicalPrices) + len(timeIntervalPrices) + len(distanceMatrixPrices)
+	priceIDs := make([]string, 0, priceIDCount)
+	priceIDs = append(priceIDs, farePriceRefs...)
+	priceIDs = append(priceIDs, geographicalPriceRefs...)
+	priceIDs = append(priceIDs, matrixPriceRefIDs...)
+	priceIDs = append(priceIDs, timeIntervalPriceRefs...)
+	priceIDs = append(priceIDs, farePrices...)
+	priceIDs = append(priceIDs, geographicalPrices...)
+	priceIDs = append(priceIDs, timeIntervalPrices...)
+	priceIDs = append(priceIDs, distanceMatrixPrices...)
+	data.priceIDs = uniqueStrings(priceIDs)
+	data.groupIDs = uniqueStrings(data.groupIDs)
+	return data
+}
+
 // farePriceIDs collects NeTEx price references and inline prices. FarePrice
 // represents a flat fare; other price types can include an interval selector.
 func farePriceIDs(root *xmlNode) []string {
-	ids := make([]string, 0)
-	for _, name := range []string{"FarePriceRef", "GeographicalIntervalPriceRef", "DistanceMatrixElementPriceRef", "TimeIntervalPriceRef"} {
-		for _, ref := range findNodes(root, name) {
-			if id := nodeAttr(ref, "ref"); id != "" {
-				ids = append(ids, id)
-			}
-		}
-	}
-	for _, name := range []string{"FarePrice", "GeographicalIntervalPrice", "TimeIntervalPrice"} {
-		for _, price := range findNodes(root, name) {
-			if id := nodeAttr(price, "id"); id != "" {
-				ids = append(ids, id)
-			}
-		}
-	}
-	for _, price := range findNodes(root, "DistanceMatrixElementPrice") {
-		if nodeText(price, "Amount") == "" {
-			continue
-		}
-		if id := nodeAttr(price, "id"); id != "" {
-			ids = append(ids, id)
-		}
-	}
-	return uniqueStrings(ids)
+	return fareTableCellData(root).priceIDs
 }
 
 func findNodes(root *xmlNode, name string) []*xmlNode {
@@ -801,21 +951,40 @@ func findNodes(root *xmlNode, name string) []*xmlNode {
 	result := make([]*xmlNode, 0)
 	var visit func(*xmlNode)
 	visit = func(node *xmlNode) {
-		if node.Name.Local == name {
+		if node.Name == name {
 			result = append(result, node)
 		}
-		for _, child := range node.Children {
-			visit(child)
+		for index := range node.Children {
+			visit(&node.Children[index])
 		}
 	}
 	visit(root)
 	return result
 }
 
+func findFareImportFrames(root *xmlNode) (fareFrames, serviceFrames, resourceFrames []*xmlNode) {
+	var visit func(*xmlNode)
+	visit = func(node *xmlNode) {
+		switch node.Name {
+		case "FareFrame":
+			fareFrames = append(fareFrames, node)
+		case "ServiceFrame":
+			serviceFrames = append(serviceFrames, node)
+		case "ResourceFrame":
+			resourceFrames = append(resourceFrames, node)
+		}
+		for index := range node.Children {
+			visit(&node.Children[index])
+		}
+	}
+	visit(root)
+	return fareFrames, serviceFrames, resourceFrames
+}
+
 func firstNode(root *xmlNode, name string) *xmlNode {
-	for _, child := range root.Children {
-		if child.Name.Local == name {
-			return child
+	for index := range root.Children {
+		if root.Children[index].Name == name {
+			return &root.Children[index]
 		}
 	}
 	return nil
@@ -845,7 +1014,7 @@ func nodeAttr(node *xmlNode, name string) string {
 		return ""
 	}
 	for _, attr := range node.Attrs {
-		if attr.Name.Local == name {
+		if attr.Name == name {
 			return strings.TrimSpace(attr.Value)
 		}
 	}
@@ -856,9 +1025,9 @@ func nodeText(root *xmlNode, name string) string {
 	if root == nil {
 		return ""
 	}
-	for _, child := range root.Children {
-		if child.Name.Local == name {
-			return strings.TrimSpace(child.Text)
+	for index := range root.Children {
+		if root.Children[index].Name == name {
+			return strings.TrimSpace(root.Children[index].Text)
 		}
 	}
 	return ""

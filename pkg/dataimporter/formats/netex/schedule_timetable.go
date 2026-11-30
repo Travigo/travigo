@@ -622,12 +622,14 @@ func (d *scheduleData) patternDestination(pattern *xmlNode) string {
 
 func orderedPatternPoints(pattern *xmlNode) []*xmlNode {
 	points := make([]*xmlNode, 0)
-	for _, container := range pattern.Children {
-		if container.Name.Local != "pointsInSequence" && container.Name.Local != "PointsInSequence" {
+	for containerIndex := range pattern.Children {
+		container := &pattern.Children[containerIndex]
+		if container.Name != "pointsInSequence" && container.Name != "PointsInSequence" {
 			continue
 		}
-		for _, point := range container.Children {
-			switch point.Name.Local {
+		for pointIndex := range container.Children {
+			point := &container.Children[pointIndex]
+			switch point.Name {
 			case "StopPointInJourneyPattern", "ScheduledStopPointInJourneyPattern", "PointInJourneyPattern":
 				points = append(points, point)
 			}
@@ -772,7 +774,7 @@ func netexTransportMode(line *xmlNode) (ctdf.TransportType, error) {
 		if len(node.Children) > 0 {
 			mode = strings.ToLower(node.Children[0].Text)
 			if mode == "" {
-				mode = strings.ToLower(node.Children[0].Name.Local)
+				mode = strings.ToLower(node.Children[0].Name)
 			}
 			break
 		}

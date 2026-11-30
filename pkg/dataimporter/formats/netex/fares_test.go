@@ -107,6 +107,131 @@ func TestFareTablePricesInlineMatrixPricesKeepTheirOwnPairs(t *testing.T) {
 	}
 }
 
+func TestFareTablePricesReferenceBackedMatrixPricesKeepTheirOwnPairs(t *testing.T) {
+	format := &Fares{}
+	input := `<FareFrame><FareTable id="stagecoach-table"><prices>
+		<DistanceMatrixElementPrice>
+			<GeographicalIntervalPriceRef ref="cambridge-to-park-price"/>
+			<DistanceMatrixElementRef ref="cambridge-to-park"/>
+		</DistanceMatrixElementPrice>
+		<DistanceMatrixElementPrice>
+			<GeographicalIntervalPriceRef ref="park-to-cambridge-price"/>
+			<DistanceMatrixElementRef ref="park-to-cambridge"/>
+		</DistanceMatrixElementPrice>
+	</prices></FareTable></FareFrame>`
+	if err := format.ParseFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("ParseFile() error = %v", err)
+	}
+
+	table := findNodes(format.root, "FareTable")[0]
+	scope := func(id string) string { return "feed:" + id }
+	prices, err := fareTablePrices(
+		table,
+		map[string]netexDistanceMatrixElement{
+			"feed:cambridge-to-park": {from: "cambridge", to: "park"},
+			"feed:park-to-cambridge": {from: "park", to: "cambridge"},
+		},
+		nil,
+		map[string]string{
+			"feed:cambridge": "fare-location-cambridge",
+			"feed:park":      "fare-location-park",
+		},
+		scope,
+	)
+	if err != nil {
+		t.Fatalf("fareTablePrices() error = %v", err)
+	}
+	want := []netexFareTablePrice{
+		{matrixID: "cambridge-to-park", priceID: "cambridge-to-park-price", originRef: "fare-location-cambridge", destinationRef: "fare-location-park"},
+		{matrixID: "park-to-cambridge", priceID: "park-to-cambridge-price", originRef: "fare-location-park", destinationRef: "fare-location-cambridge"},
+	}
+	if len(prices) != len(want) {
+		t.Fatalf("fareTablePrices() returned %d prices, want %d: %#v", len(prices), len(want), prices)
+	}
+	for index := range want {
+		if prices[index] != want[index] {
+			t.Errorf("fareTablePrices()[%d] = %#v, want %#v", index, prices[index], want[index])
+		}
+	}
+}
+
+func TestFareTablePricesDuplicateInlineMatrixPriceIDUsesLastPair(t *testing.T) {
+	format := &Fares{}
+	input := `<FareFrame><FrameDefaults><DefaultCurrency>GBP</DefaultCurrency></FrameDefaults><FareTable id="stagecoach-table"><prices>
+		<DistanceMatrixElementPrice id="reused-price">
+			<Amount>1.25</Amount><DistanceMatrixElementRef ref="first-pair"/>
+		</DistanceMatrixElementPrice>
+		<DistanceMatrixElementPrice id="reused-price">
+			<Amount>2.50</Amount><DistanceMatrixElementRef ref="second-pair"/>
+		</DistanceMatrixElementPrice>
+	</prices></FareTable></FareFrame>`
+	if err := format.ParseFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("ParseFile() error = %v", err)
+	}
+
+	table := findNodes(format.root, "FareTable")[0]
+	scope := func(id string) string { return "feed:" + id }
+	prices, err := fareTablePrices(
+		table,
+		map[string]netexDistanceMatrixElement{
+			"feed:first-pair":  {from: "first-origin", to: "first-destination"},
+			"feed:second-pair": {from: "second-origin", to: "second-destination"},
+		},
+		nil,
+		map[string]string{
+			"feed:second-origin":      "fare-location-second-origin",
+			"feed:second-destination": "fare-location-second-destination",
+		},
+		scope,
+	)
+	if err != nil {
+		t.Fatalf("fareTablePrices() error = %v", err)
+	}
+	want := netexFareTablePrice{
+		matrixID:       "second-pair",
+		priceID:        "reused-price",
+		originRef:      "fare-location-second-origin",
+		destinationRef: "fare-location-second-destination",
+	}
+	if len(prices) != 1 || prices[0] != want {
+		t.Fatalf("fareTablePrices() = %#v, want [%#v]", prices, want)
+	}
+	amounts, err := fareFrameAmounts(findNodes(format.root, "FareFrame")[0], scope)
+	if err != nil {
+		t.Fatalf("fareFrameAmounts() error = %v", err)
+	}
+	if got := amounts["feed:reused-price"]; got.AmountMinor != 250 || got.Currency != "GBP" || got.Exponent != 2 {
+		t.Errorf("fareFrameAmounts()[reused-price] = %#v, want 250 GBP minor units", got)
+	}
+}
+
+func TestFareParsingSkipsUnusedServiceFrameStops(t *testing.T) {
+	var format Fares
+	input := `<PublicationDelivery><CompositeFrame><frames>
+		<ServiceFrame>
+			<lines><Line id="line-1"><PublicCode>PR1</PublicCode></Line></lines>
+			<groupsOfLines><GroupOfLines id="group-1"><LineRef ref="line-1"/></GroupOfLines></groupsOfLines>
+			<scheduledStopPoints><ScheduledStopPoint id="schedule-stop"><Name>Unused schedule stop</Name></ScheduledStopPoint></scheduledStopPoints>
+		</ServiceFrame>
+		<FareFrame><fareZones><FareZone id="fare-zone"><ScheduledStopPointRef ref="atco:0500CCITY492"/></FareZone></fareZones></FareFrame>
+	</frames></CompositeFrame></PublicationDelivery>`
+	if err := format.ParseFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("ParseFile() error = %v", err)
+	}
+	if got := len(findNodes(format.root, "ScheduledStopPoint")); got != 0 {
+		t.Errorf("retained %d unused ServiceFrame ScheduledStopPoint nodes, want 0", got)
+	}
+	if got := len(findNodes(format.root, "ScheduledStopPointRef")); got != 1 {
+		t.Errorf("retained %d FareZone ScheduledStopPointRef nodes, want 1", got)
+	}
+	if got := len(findNodes(format.root, "Line")); got != 1 {
+		t.Errorf("retained %d ServiceFrame Line nodes, want 1", got)
+	}
+	if got := len(findNodes(format.root, "GroupOfLines")); got != 1 {
+		t.Errorf("retained %d ServiceFrame GroupOfLines nodes, want 1", got)
+	}
+}
+
 func TestDiscountRightDetailsPreserveNeTExTypes(t *testing.T) {
 	format := &Fares{}
 	input := `<FareFrame>

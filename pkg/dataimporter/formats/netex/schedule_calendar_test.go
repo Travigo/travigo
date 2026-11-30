@@ -1,32 +1,31 @@
 package netex
 
 import (
-	"encoding/xml"
 	"testing"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
-func xmlName(local string) xml.Name        { return xml.Name{Local: local} }
-func xmlAttr(local, value string) xml.Attr { return xml.Attr{Name: xmlName(local), Value: value} }
+func xmlName(local string) string              { return local }
+func xmlAttr(local, value string) xmlAttribute { return xmlAttribute{Name: local, Value: value} }
 
 func TestScheduleAvailabilityConstrainsWeekdaysAndExclusionsPerDayType(t *testing.T) {
 	data := &scheduleData{
 		dayTypes: map[string]*xmlNode{
 			"weekend": {
 				Name:     xmlName("DayType"),
-				Children: []*xmlNode{{Name: xmlName("properties"), Children: []*xmlNode{{Name: xmlName("PropertyOfDay"), Children: []*xmlNode{{Name: xmlName("DaysOfWeek"), Text: "Saturday"}}}}}},
+				Children: []xmlNode{{Name: xmlName("properties"), Children: []xmlNode{{Name: xmlName("PropertyOfDay"), Children: []xmlNode{{Name: xmlName("DaysOfWeek"), Text: "Saturday"}}}}}},
 			},
 			"special": {Name: xmlName("DayType")},
 		},
 		operatingPeriods: map[string]*xmlNode{
-			"weekend-period": {Name: xmlName("OperatingPeriod"), Children: []*xmlNode{{Name: xmlName("FromDate"), Text: "2026-06-01"}, {Name: xmlName("ToDate"), Text: "2026-06-30"}}},
+			"weekend-period": {Name: xmlName("OperatingPeriod"), Children: []xmlNode{{Name: xmlName("FromDate"), Text: "2026-06-01"}, {Name: xmlName("ToDate"), Text: "2026-06-30"}}},
 		},
 		assignments: []*xmlNode{
-			{Name: xmlName("DayTypeAssignment"), Attrs: []xml.Attr{xmlAttr("id", "weekend-positive")}, Children: []*xmlNode{{Name: xmlName("OperatingPeriodRef"), Attrs: []xml.Attr{xmlAttr("ref", "weekend-period")}}, {Name: xmlName("DayTypeRef"), Attrs: []xml.Attr{xmlAttr("ref", "weekend")}}}},
-			{Name: xmlName("DayTypeAssignment"), Attrs: []xml.Attr{xmlAttr("id", "weekend-exception")}, Children: []*xmlNode{{Name: xmlName("Date"), Text: "2026-06-13"}, {Name: xmlName("DayTypeRef"), Attrs: []xml.Attr{xmlAttr("ref", "weekend")}}, {Name: xmlName("IsAvailable"), Text: "false"}}},
-			{Name: xmlName("DayTypeAssignment"), Attrs: []xml.Attr{xmlAttr("id", "special-positive")}, Children: []*xmlNode{{Name: xmlName("Date"), Text: "2026-06-13"}, {Name: xmlName("DayTypeRef"), Attrs: []xml.Attr{xmlAttr("ref", "special")}}}},
+			{Name: xmlName("DayTypeAssignment"), Attrs: []xmlAttribute{xmlAttr("id", "weekend-positive")}, Children: []xmlNode{{Name: xmlName("OperatingPeriodRef"), Attrs: []xmlAttribute{xmlAttr("ref", "weekend-period")}}, {Name: xmlName("DayTypeRef"), Attrs: []xmlAttribute{xmlAttr("ref", "weekend")}}}},
+			{Name: xmlName("DayTypeAssignment"), Attrs: []xmlAttribute{xmlAttr("id", "weekend-exception")}, Children: []xmlNode{{Name: xmlName("Date"), Text: "2026-06-13"}, {Name: xmlName("DayTypeRef"), Attrs: []xmlAttribute{xmlAttr("ref", "weekend")}}, {Name: xmlName("IsAvailable"), Text: "false"}}},
+			{Name: xmlName("DayTypeAssignment"), Attrs: []xmlAttribute{xmlAttr("id", "special-positive")}, Children: []xmlNode{{Name: xmlName("Date"), Text: "2026-06-13"}, {Name: xmlName("DayTypeRef"), Attrs: []xmlAttribute{xmlAttr("ref", "special")}}}},
 		},
 	}
 	data.assignmentsByDayType = map[string][]*xmlNode{
@@ -57,8 +56,8 @@ func TestScheduleAvailabilityConstrainsWeekdaysAndExclusionsPerDayType(t *testin
 func TestScheduleAvailabilityRejectsUnboundedOperatingPeriod(t *testing.T) {
 	data := &scheduleData{
 		dayTypes:         map[string]*xmlNode{"weekday": {Name: xmlName("DayType")}},
-		operatingPeriods: map[string]*xmlNode{"open": {Name: xmlName("OperatingPeriod"), Children: []*xmlNode{{Name: xmlName("FromDate"), Text: "2026-01-01"}}}},
-		assignments:      []*xmlNode{{Name: xmlName("DayTypeAssignment"), Children: []*xmlNode{{Name: xmlName("OperatingPeriodRef"), Attrs: []xml.Attr{xmlAttr("ref", "open")}}, {Name: xmlName("DayTypeRef"), Attrs: []xml.Attr{xmlAttr("ref", "weekday")}}}}},
+		operatingPeriods: map[string]*xmlNode{"open": {Name: xmlName("OperatingPeriod"), Children: []xmlNode{{Name: xmlName("FromDate"), Text: "2026-01-01"}}}},
+		assignments:      []*xmlNode{{Name: xmlName("DayTypeAssignment"), Children: []xmlNode{{Name: xmlName("OperatingPeriodRef"), Attrs: []xmlAttribute{xmlAttr("ref", "open")}}, {Name: xmlName("DayTypeRef"), Attrs: []xmlAttribute{xmlAttr("ref", "weekday")}}}}},
 	}
 	if _, err := data.availability([]string{"weekday"}); err == nil {
 		t.Fatal("expected open-ended schedule calendar to fail")
@@ -66,7 +65,7 @@ func TestScheduleAvailabilityRejectsUnboundedOperatingPeriod(t *testing.T) {
 }
 
 func TestNetexPassingTimePreservesDayOffsetAndUTCClock(t *testing.T) {
-	node := &xmlNode{Name: xmlName("TimetabledPassingTime"), Children: []*xmlNode{{Name: xmlName("ArrivalTime"), Text: "01:10:00"}, {Name: xmlName("ArrivalDayOffset"), Text: "1"}}}
+	node := &xmlNode{Name: xmlName("TimetabledPassingTime"), Children: []xmlNode{{Name: xmlName("ArrivalTime"), Text: "01:10:00"}, {Name: xmlName("ArrivalDayOffset"), Text: "1"}}}
 	parsed, err := netexPassingTime(node, "ArrivalTime", "ArrivalDayOffset", time.FixedZone("test", 3600))
 	if err != nil {
 		t.Fatal(err)

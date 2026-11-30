@@ -89,8 +89,9 @@ func (s *stopData) decodeStopElement(decoder *xml.Decoder, start xml.StartElemen
 }
 
 func indexNestedStopObjects(data *stopData, parent *xmlNode, parentRef string) {
-	for _, child := range parent.Children {
-		switch child.Name.Local {
+	for index := range parent.Children {
+		child := &parent.Children[index]
+		switch child.Name {
 		case "StopPlace":
 			if id := nodeAttr(child, "id"); id != "" {
 				data.stopPlaces[id] = child

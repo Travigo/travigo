@@ -176,7 +176,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 			recordDatasetFailure(entryID, err)
 			continue
 		}
-		entryLog.Info().Int("fare_frames", len(findNodes(feed.root, "FareFrame"))).Dur("stage_elapsed", time.Since(parseStarted)).Msg("Parsed BODS fare dataset")
+		entryLog.Info().Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(parseStarted)).Msg("Parsed BODS fare dataset")
 		feedImportStarted := time.Now()
 		entryLog.Info().Msg("Importing parsed BODS fare dataset")
 		feedReport, err := feed.Import(dataset, &importDatasource)
@@ -187,7 +187,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 				entryLog.Error().Err(cleanupErr).Str("stage", "cleanup").Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset cleanup failed")
 				return report, errors.Join(err, cleanupErr)
 			}
-			entryLog.Error().Err(err).Str("stage", "import").Int("download_bytes", len(body)).Int("fare_frames", len(findNodes(feed.root, "FareFrame"))).Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset failed")
+			entryLog.Error().Err(err).Str("stage", "import").Int("download_bytes", len(body)).Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset failed")
 			recordDatasetFailure(entryID, err)
 			continue
 		}
@@ -417,16 +417,28 @@ func (format *Fares) parseNeTExPayload(body []byte) error {
 		if err != nil {
 			return fmt.Errorf("open NeTEx archive: %w", err)
 		}
+		// Do not retain any member from an archive until every XML entry has
+		// passed parsing, size, and ZIP checksum validation.
+		parsedArchive := &Fares{
+			xmlNames:       cloneXMLNames(format.xmlNames),
+			fareFrameCount: format.fareFrameCount,
+		}
 		filesParsed := 0
 		for _, entry := range archive.File {
 			if entry.FileInfo().IsDir() || !strings.EqualFold(filepath.Ext(entry.Name), ".xml") {
 				continue
 			}
+			if entry.UncompressedSize64 > maximumFaresXML {
+				return fmt.Errorf("archive member %q exceeded %d bytes", entry.Name, maximumFaresXML)
+			}
 			file, err := entry.Open()
 			if err != nil {
 				return fmt.Errorf("open archive member %q: %w", entry.Name, err)
 			}
-			xmlBytes, readErr := io.ReadAll(io.LimitReader(file, maximumFaresXML+1))
+			limitedFile := &io.LimitedReader{R: file, N: maximumFaresXML + 1}
+			parseErr := parsedArchive.ParseFile(limitedFile)
+			_, readErr := io.Copy(io.Discard, limitedFile)
+			bytesRead := maximumFaresXML + 1 - limitedFile.N
 			closeErr := file.Close()
 			if readErr != nil {
 				return fmt.Errorf("read archive member %q: %w", entry.Name, readErr)
@@ -434,20 +446,39 @@ func (format *Fares) parseNeTExPayload(body []byte) error {
 			if closeErr != nil {
 				return fmt.Errorf("close archive member %q: %w", entry.Name, closeErr)
 			}
-			if int64(len(xmlBytes)) > maximumFaresXML {
+			if bytesRead > maximumFaresXML {
 				return fmt.Errorf("archive member %q exceeded %d bytes", entry.Name, maximumFaresXML)
 			}
-			if err := format.ParseFile(bytes.NewReader(xmlBytes)); err != nil {
-				return fmt.Errorf("archive member %q: %w", entry.Name, err)
+			if parseErr != nil {
+				return fmt.Errorf("archive member %q: %w", entry.Name, parseErr)
 			}
 			filesParsed++
 		}
 		if filesParsed == 0 {
 			return fmt.Errorf("NeTEx archive contains no XML documents")
 		}
+		if parsedArchive.root != nil {
+			if format.root == nil {
+				format.root = &xmlNode{Name: "NeTExDocuments"}
+			}
+			format.root.Children = append(format.root.Children, parsedArchive.root.Children...)
+		}
+		format.fareFrameCount = parsedArchive.fareFrameCount
+		format.xmlNames = parsedArchive.xmlNames
 		return nil
 	}
 	return format.ParseFile(bytes.NewReader(body))
+}
+
+func cloneXMLNames(names map[string]string) map[string]string {
+	if len(names) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(names))
+	for name, canonical := range names {
+		cloned[name] = canonical
+	}
+	return cloned
 }
 
 func (entry faresMetadataEntry) downloadURL() string {
