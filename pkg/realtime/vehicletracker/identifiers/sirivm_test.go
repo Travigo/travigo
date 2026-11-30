@@ -32,6 +32,43 @@ func TestSameServiceNameNormalizesCommonPresentationDifferences(t *testing.T) {
 	}
 }
 
+func TestSiriServicesIncludeMergedServiceAliases(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("source service refs", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".services", mtest.FirstBatch, bson.D{
+			{Key: "primaryidentifier", Value: "canonical-service"},
+			{Key: "otheridentifiers", Value: bson.A{"gb-dft-service-route-12", "gtfs-route-12"}},
+			{Key: "servicename", Value: "12"},
+			{Key: "operatorref", Value: "gb-noc-OP12"},
+		}))
+
+		operator := &ctdf.Operator{
+			PrimaryIdentifier: "operator-id",
+			OtherIdentifiers:  []string{"gb-noc-OP12"},
+		}
+		got, err := getSiriServices(operator, "12")
+		if err != nil {
+			mt.Fatalf("get SIRI services: %v", err)
+		}
+		want := []string{"canonical-service", "gb-dft-service-route-12", "gtfs-route-12"}
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			mt.Fatalf("service refs = %v, want canonical ID and merged aliases %v", got, want)
+		}
+		commands := mt.GetAllStartedEvents()
+		if len(commands) != 1 {
+			mt.Fatalf("sent %d Mongo commands, want 1", len(commands))
+		}
+		projection := commands[0].Command.Lookup("projection").Document()
+		if value := projection.Lookup("otheridentifiers"); value.Type == 0 {
+			mt.Fatal("service query did not project merged service aliases")
+		}
+	})
+}
+
 func TestSiriReportsCandidatesForEachAttemptedFallback(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("all fallbacks", func(mt *mtest.T) {

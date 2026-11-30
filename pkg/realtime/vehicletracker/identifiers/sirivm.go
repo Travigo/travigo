@@ -88,6 +88,7 @@ func getSiriServices(operator *ctdf.Operator, serviceName string) ([]string, err
 	servicesCollection := database.GetCollection("services")
 	opts := options.Find().SetProjection(bson.D{
 		bson.E{Key: "primaryidentifier", Value: 1},
+		bson.E{Key: "otheridentifiers", Value: 1},
 		bson.E{Key: "servicename", Value: 1},
 		bson.E{Key: "publisherservicename", Value: 1},
 	})
@@ -115,6 +116,10 @@ func getSiriServices(operator *ctdf.Operator, serviceName string) ([]string, err
 
 		if sameServiceName(service.LineName(), serviceName) {
 			services = append(services, service.PrimaryIdentifier)
+			// The service linker can merge several source services into one
+			// canonical record. Journeys keep their original ServiceRef, so SIRI
+			// candidate lookup must include the service aliases as well.
+			services = append(services, service.OtherIdentifiers...)
 		}
 	}
 	if err := cursor.Err(); err != nil {
