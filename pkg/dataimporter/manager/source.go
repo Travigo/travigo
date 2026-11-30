@@ -140,6 +140,9 @@ func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) err
 		req.URL.RawQuery = q.Encode()
 	}
 	auth := dataset.SourceAuthentication
+	for key, value := range auth.HeaderValues {
+		req.Header.Set(key, value)
+	}
 	if auth.Basic.Username != "" && auth.Basic.Password != "" {
 		if env[auth.Basic.Username] == "" {
 			return fmt.Errorf("%s must be set", auth.Basic.Username)

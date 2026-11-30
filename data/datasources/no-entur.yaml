@@ -1,0 +1,57 @@
+identifier: no-entur
+region: no
+provider:
+  name: Entur
+  website: "https://entur.no/"
+# Entur data is published under NLOD and requires attribution.
+sourceauthentication:
+  headervalues:
+    ET-Client-Name: travigo-data-importer
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Start with operator-filtered realtime slices; Entur's endpoints otherwise return the full national feed.
+- identifier: gtfs-realtime-trip-updates-atb
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=ATB"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-atb
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions?datasource=ATB"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-atb
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/alerts?datasource=ATB"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-realtime-trip-updates-rut
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=RUT"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-rut
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/alerts?datasource=RUT"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

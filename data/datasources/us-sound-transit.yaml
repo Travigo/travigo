@@ -1,0 +1,39 @@
+identifier: us-sound-transit
+region: us
+# Sound Transit's terms require downstream users to receive similar terms.
+provider:
+  name: Sound Transit
+  website: "https://www.soundtransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.soundtransit.org/GTFS-rail/40_gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://feeds.sound-transit.continuousgtfs.io/trip_updates.pb"
+  linkeddataset: us-sound-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://feeds.sound-transit.continuousgtfs.io/vehicle_positions.pb"
+  linkeddataset: us-sound-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://s3.amazonaws.com/st-service-alerts-prod/alerts.pb"
+  linkeddataset: us-sound-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

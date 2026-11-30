@@ -1,0 +1,71 @@
+identifier: us-septa
+region: us
+# SEPTA's current GTFS license is limited and revocable; review the published terms before redistribution.
+provider:
+  name: Southeastern Pennsylvania Transportation Authority
+  website: "https://www.septa.org/"
+datasets:
+- identifier: bus-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www3.septa.org/developer/google_bus.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: bus-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septa-pa-us/Trip/rtTripUpdates.pb"
+  linkeddataset: us-septa-bus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: bus-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septa-pa-us/Vehicle/rtVehiclePosition.pb"
+  linkeddataset: us-septa-bus-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: bus-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septa-pa-us/Service/rtServiceAlerts.pb"
+  linkeddataset: us-septa-bus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: rail-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www3.septa.org/developer/google_rail.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: rail-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septarail-pa-us/Trip/rtTripUpdates.pb"
+  linkeddataset: us-septa-rail-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: rail-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septarail-pa-us/Vehicle/rtVehiclePosition.pb"
+  linkeddataset: us-septa-rail-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: rail-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://www3.septa.org/gtfsrt/septarail-pa-us/Service/rtServiceAlerts.pb"
+  linkeddataset: us-septa-rail-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

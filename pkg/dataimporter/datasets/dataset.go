@@ -39,10 +39,12 @@ type DataSet struct {
 }
 
 type SourceAuthentication struct {
-	Query      map[string]string
-	Header     map[string]string
-	AuthHeader string
-	Basic      struct {
+	Query  map[string]string
+	Header map[string]string
+	// HeaderValues contains literal, non-secret request headers.
+	HeaderValues map[string]string `yaml:"headervalues"`
+	AuthHeader   string
+	Basic        struct {
 		Username string
 		Password string
 	}
