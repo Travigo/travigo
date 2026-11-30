@@ -1,0 +1,747 @@
+package journeyperformance
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/redis_client"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+)
+
+const (
+	CollectionName           = database.RealtimeJourneyPerformanceCollectionName
+	ObservationStream        = "realtime-journey:performance-observations"
+	consumerGroup            = "journey-performance"
+	consumerClaimIdle        = 20 * time.Second
+	observationTimeout       = 8 * time.Second
+	performanceRetentionDays = 7
+	enqueueRetryCount        = 3
+)
+
+const (
+	EventArrival   = "arrival"
+	EventDeparture = "departure"
+)
+
+const EvidenceProviderActual = "provider_actual"
+
+// Observation is a source-qualified actual stop event. ScheduledAt is frozen
+// into the record so timetable imports cannot rewrite the historic delay.
+type Observation struct {
+	RunID               string    `json:"runId"`
+	JourneyID           string    `json:"journeyId"`
+	ServiceID           string    `json:"serviceId,omitempty"`
+	OperatorID          string    `json:"operatorId,omitempty"`
+	DatasetID           string    `json:"datasetId,omitempty"`
+	ServiceDate         string    `json:"serviceDate"`
+	TransportType       string    `json:"transportType,omitempty"`
+	DepartureTimezone   string    `json:"departureTimezone,omitempty"`
+	StopRef             string    `json:"stopRef"`
+	CallIndex           int       `json:"callIndex"`
+	TerminalCallIndex   int       `json:"terminalCallIndex"`
+	TerminalStopRef     string    `json:"terminalStopRef"`
+	EventType           string    `json:"eventType"`
+	ScheduledAt         time.Time `json:"scheduledAt"`
+	ActualAt            time.Time `json:"actualAt"`
+	RecordedAt          time.Time `json:"recordedAt"`
+	RevisionAt          time.Time `json:"revisionAt,omitempty"`
+	ScheduleFingerprint string    `json:"scheduleFingerprint"`
+	TerminalEligible    bool      `json:"terminalEligible"`
+	Source              string    `json:"source"`
+	Confidence          string    `json:"confidence"`
+	EvidenceClass       string    `json:"evidenceClass"`
+	SourceRevision      string    `json:"sourceRevision,omitempty"`
+}
+
+// StopTime records one actual arrival or departure against its scheduled time.
+type StopTime struct {
+	ScheduledAt         time.Time `bson:"scheduledat" json:"scheduledAt"`
+	ActualAt            time.Time `bson:"actualat" json:"actualAt"`
+	DelaySeconds        float64   `bson:"delayseconds" json:"delaySeconds"`
+	RecordedAt          time.Time `bson:"recordedat" json:"recordedAt"`
+	RevisionAt          time.Time `bson:"revisionat,omitempty" json:"revisionAt,omitempty"`
+	ScheduleFingerprint string    `bson:"-" json:"scheduleFingerprint"`
+	Source              string    `bson:"source" json:"source"`
+	DatasetID           string    `bson:"datasetid" json:"datasetId,omitempty"`
+	Confidence          string    `bson:"confidence" json:"confidence"`
+	EvidenceClass       string    `bson:"evidenceclass" json:"evidenceClass"`
+	SourceRevision      string    `bson:"sourcerevision,omitempty" json:"sourceRevision,omitempty"`
+}
+
+// ObservedStop keeps actual event times keyed by the stop occurrence index.
+// Stop references alone are ambiguous on loop routes.
+type ObservedStop struct {
+	StopRef             string    `bson:"stopref" json:"stopRef"`
+	CallIndex           int       `bson:"callindex" json:"callIndex"`
+	ScheduleFingerprint string    `bson:"schedulefingerprint" json:"-"`
+	Arrival             *StopTime `bson:"arrival,omitempty" json:"arrival,omitempty"`
+	Departure           *StopTime `bson:"departure,omitempty" json:"departure,omitempty"`
+}
+
+// TerminalArrivalPointer keeps only the aggregate delay and a reference to the
+// selected full stop observation.
+type TerminalArrivalPointer struct {
+	ScheduledAt         time.Time `bson:"scheduledat,omitempty"`
+	ActualAt            time.Time `bson:"actualat,omitempty"`
+	RevisionAt          time.Time `bson:"revisionat,omitempty"`
+	DelaySeconds        float64   `bson:"delayseconds"`
+	RecordedAt          time.Time `bson:"recordedat,omitempty"`
+	ScheduleFingerprint string    `bson:"schedulefingerprint,omitempty"`
+	Source              string    `bson:"source,omitempty"`
+	DatasetID           string    `bson:"datasetid,omitempty"`
+	Confidence          string    `bson:"confidence,omitempty"`
+	EvidenceClass       string    `bson:"evidenceclass,omitempty"`
+	SourceRevision      string    `bson:"sourcerevision,omitempty"`
+	StopKey             string    `bson:"stopkey,omitempty"`
+}
+
+// RunPerformance stores one service run and its incrementally observed calls.
+type RunPerformance struct {
+	RunID                       string                  `bson:"_id" json:"runId"`
+	JourneyID                   string                  `bson:"journeyid" json:"journeyId"`
+	ServiceID                   string                  `bson:"serviceid" json:"serviceId"`
+	OperatorID                  string                  `bson:"operatorid,omitempty" json:"operatorId,omitempty"`
+	ServiceDate                 string                  `bson:"servicedate" json:"serviceDate"`
+	TransportType               string                  `bson:"transporttype,omitempty" json:"transportType,omitempty"`
+	DepartureTimezone           string                  `bson:"departuretimezone,omitempty" json:"departureTimezone,omitempty"`
+	TerminalCallIndex           int                     `bson:"terminalcallindex" json:"terminalCallIndex"`
+	TerminalStopRef             string                  `bson:"terminalstopref" json:"terminalStopRef"`
+	BaselineScheduleFingerprint string                  `bson:"baselineschedulefingerprint,omitempty" json:"-"`
+	ObservedStops               map[string]ObservedStop `bson:"observedstops" json:"observedStops"`
+	TerminalArrival             *StopTime               `bson:"-" json:"terminalArrival,omitempty"`
+	TerminalArrivalRef          *TerminalArrivalPointer `bson:"terminalarrival,omitempty" json:"-"`
+	UpdatedAt                   time.Time               `bson:"updatedat" json:"updatedAt"`
+	ExpiresAt                   time.Time               `bson:"expiresat" json:"-"`
+}
+
+// NewActualObservation normalizes a provider's actual stop time against the
+// matched scheduled journey. Feed adapters supply only verified actual times;
+// predicted ETAs remain on their existing realtime path.
+func NewActualObservation(
+	realtimeJourney *ctdf.RealtimeJourney,
+	callIndex int,
+	eventType string,
+	actualAt time.Time,
+	source string,
+	datasetID string,
+	confidence string,
+	sourceRevision string,
+	revisionAt time.Time,
+	recordedAt time.Time,
+) (Observation, bool) {
+	if realtimeJourney == nil || realtimeJourney.Journey == nil || realtimeJourney.Journey.PrimaryIdentifier == "" || callIndex < 0 || actualAt.IsZero() ||
+		(eventType != EventArrival && eventType != EventDeparture) {
+		return Observation{}, false
+	}
+	journey := realtimeJourney.Journey
+	call := journey.StopCall(callIndex)
+	if call == nil || call.StopRef == "" || realtimeJourney.JourneyRunDate.IsZero() {
+		return Observation{}, false
+	}
+
+	serviceID := journey.ServiceRef
+	operatorID := journey.OperatorRef
+	transportType := ""
+	if realtimeJourney.Service != nil {
+		if serviceID == "" {
+			serviceID = realtimeJourney.Service.PrimaryIdentifier
+		}
+		if operatorID == "" {
+			operatorID = realtimeJourney.Service.OperatorRef
+		}
+		transportType = string(realtimeJourney.Service.TransportType)
+	}
+	location := actualAt.Location()
+	if journey.DepartureTimezone != "" {
+		if loaded, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
+			location = loaded
+		}
+	}
+	serviceDate := time.Date(realtimeJourney.JourneyRunDate.Year(), realtimeJourney.JourneyRunDate.Month(), realtimeJourney.JourneyRunDate.Day(), 0, 0, 0, 0, location)
+	boardType := ctdf.BoardTypeArrival
+	if eventType == EventDeparture {
+		boardType = ctdf.BoardTypeDeparture
+	}
+	var scheduledAt time.Time
+	legIndex := 0
+	for origin, destination := range journey.LegCalls() {
+		if (eventType == EventArrival && destination == call) || (eventType == EventDeparture && origin == call) {
+			scheduledAt = ctdf.ScheduledTimeOnServiceDate(journey, legIndex, serviceDate, boardType)
+			break
+		}
+		legIndex++
+	}
+	if scheduledAt.IsZero() {
+		return Observation{}, false
+	}
+	delay := actualAt.Sub(scheduledAt)
+	if delay < -24*time.Hour || delay > 24*time.Hour {
+		return Observation{}, false
+	}
+	terminalCallIndex := -1
+	terminalStopRef := ""
+	for index, terminalCall := range journey.StopCalls() {
+		terminalCallIndex = index
+		if terminalCall != nil {
+			terminalStopRef = terminalCall.StopRef
+		}
+	}
+	if terminalCallIndex < callIndex {
+		return Observation{}, false
+	}
+	if recordedAt.IsZero() {
+		recordedAt = time.Now()
+	}
+	dateLabel := serviceDate.Format("2006-01-02")
+	return Observation{
+		RunID:     fmt.Sprintf("%s:%s", journey.PrimaryIdentifier, dateLabel),
+		JourneyID: journey.PrimaryIdentifier, ServiceID: serviceID, OperatorID: operatorID,
+		DatasetID: datasetID, ServiceDate: dateLabel, TransportType: transportType, DepartureTimezone: journey.DepartureTimezone,
+		StopRef: call.StopRef, CallIndex: callIndex, TerminalCallIndex: terminalCallIndex, TerminalStopRef: terminalStopRef,
+		EventType: eventType, ScheduledAt: scheduledAt.UTC(), ActualAt: actualAt.UTC(),
+		RecordedAt: recordedAt.UTC(), RevisionAt: revisionAt.UTC(), ScheduleFingerprint: scheduleFingerprint(journey),
+		TerminalEligible: journey.ScheduleAmendmentRef == "",
+		Source:           source, Confidence: confidence, EvidenceClass: EvidenceProviderActual,
+		SourceRevision: sourceRevision,
+	}, true
+}
+
+func scheduleFingerprint(journey *ctdf.Journey) string {
+	hash := sha256.New()
+	_, _ = fmt.Fprintf(hash, "%s\n%s\n", journey.PrimaryIdentifier, journey.DepartureTimezone)
+	for index, call := range journey.Calls {
+		_, _ = fmt.Fprintf(hash, "%d|%s|%s|%s|%t|%t\n", index, call.StopRef,
+			call.Arrival.Format(time.RFC3339Nano), call.Departure.Format(time.RFC3339Nano), call.Start, call.End)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// TerminalArrivalSummary contains the distribution of observed terminal
+// arrivals for one service and service-date range.
+type TerminalArrivalSummary struct {
+	SampleCount          int64   `bson:"samplecount" json:"sampleCount"`
+	Within2MinutesCount  int64   `bson:"within2minutescount" json:"within2MinutesCount"`
+	Within5MinutesCount  int64   `bson:"within5minutescount" json:"within5MinutesCount"`
+	Within10MinutesCount int64   `bson:"within10minutescount" json:"within10MinutesCount"`
+	AverageDelaySeconds  float64 `bson:"averagedelayseconds" json:"averageDelaySeconds"`
+}
+
+var acknowledgeObservationScript = redis.NewScript(`
+local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
+if #pending > 0 and pending[1][2] == ARGV[3] then
+	redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+	return redis.call('XDEL', KEYS[1], ARGV[2])
+end
+return 0
+`)
+
+// Enqueue persists a normalized source observation in Redis. The consumer
+// group retries Mongo writes without holding up live tracking.
+func Enqueue(ctx context.Context, observation Observation) error {
+	if err := validateObservation(observation); err != nil {
+		return err
+	}
+	if redis_client.Client == nil {
+		return errors.New("redis client is not initialized")
+	}
+	if observation.RecordedAt.IsZero() {
+		observation.RecordedAt = time.Now().UTC()
+	}
+	encoded, err := json.Marshal(observation)
+	if err != nil {
+		return err
+	}
+	args := &redis.XAddArgs{
+		Stream: ObservationStream,
+		Values: map[string]interface{}{"observation": encoded},
+	}
+	var err error
+	for attempt := 0; attempt < enqueueRetryCount; attempt++ {
+		if err = redis_client.Client.XAdd(ctx, args).Err(); err == nil {
+			return nil
+		}
+		if attempt+1 == enqueueRetryCount {
+			break
+		}
+		select {
+		case <-time.After(time.Duration(attempt+1) * 100 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return err
+}
+
+func validateObservation(observation Observation) error {
+	if observation.RunID == "" || observation.JourneyID == "" ||
+		observation.StopRef == "" || observation.CallIndex < 0 || observation.TerminalCallIndex < observation.CallIndex ||
+		observation.ServiceDate == "" || observation.TerminalStopRef == "" || observation.ScheduledAt.IsZero() || observation.ActualAt.IsZero() ||
+		len(observation.ScheduleFingerprint) != sha256.Size*2 || (observation.EventType != EventArrival && observation.EventType != EventDeparture) ||
+		observation.Source == "" || observation.Confidence == "" || observation.EvidenceClass == "" {
+		return errors.New("incomplete journey performance observation")
+	}
+	if _, err := hex.DecodeString(observation.ScheduleFingerprint); err != nil {
+		return errors.New("invalid journey performance schedule fingerprint")
+	}
+	if _, err := time.Parse("2006-01-02", observation.ServiceDate); err != nil {
+		return errors.New("invalid journey performance service date")
+	}
+	return nil
+}
+
+// Run consumes queued actuals until ctx is cancelled. Start it from any
+// realtime process that accepts performance observations.
+func Run(ctx context.Context) {
+	client := redis_client.Client
+	if client == nil {
+		return
+	}
+	host, _ := os.Hostname()
+	consumer := fmt.Sprintf("%s-%d", host, os.Getpid())
+	indexesReady := false
+	for ctx.Err() == nil {
+		if !indexesReady {
+			indexCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			err := database.EnsureRealtimeJourneyPerformanceIndexes(indexCtx)
+			cancel()
+			if err != nil {
+				log.Warn().Err(err).Msg("Journey performance indexes unavailable")
+				select {
+				case <-time.After(time.Second):
+				case <-ctx.Done():
+				}
+				continue
+			}
+			indexesReady = true
+		}
+		err := client.XGroupCreateMkStream(ctx, ObservationStream, consumerGroup, "0").Err()
+		if err == nil || strings.HasPrefix(err.Error(), "BUSYGROUP ") {
+			err = consume(ctx, consumer)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Warn().Err(err).Msg("Journey performance observation queue unavailable")
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+		}
+	}
+}
+
+func consume(ctx context.Context, consumer string) error {
+	client := redis_client.Client
+	cursor := "0-0"
+	var nextClaim time.Time
+	for ctx.Err() == nil {
+		if !time.Now().Before(nextClaim) {
+			messages, next, err := client.XAutoClaim(ctx, &redis.XAutoClaimArgs{
+				Stream: ObservationStream, Group: consumerGroup, Consumer: consumer,
+				MinIdle: consumerClaimIdle, Start: cursor, Count: 16,
+			}).Result()
+			if err != nil {
+				return err
+			}
+			cursor = next
+			if cursor == "0-0" {
+				nextClaim = time.Now().Add(time.Second)
+			}
+			for _, message := range messages {
+				if err := processMessage(ctx, consumer, message); err != nil {
+					return err
+				}
+			}
+			if len(messages) != 0 {
+				continue
+			}
+		}
+
+		streams, err := client.XReadGroup(ctx, &redis.XReadGroupArgs{
+			Group: consumerGroup, Consumer: consumer,
+			Streams: []string{ObservationStream, ">"}, Count: 32, Block: time.Second,
+		}).Result()
+		if errors.Is(err, redis.Nil) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		for _, stream := range streams {
+			for _, message := range stream.Messages {
+				if err := processMessage(ctx, consumer, message); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+func processMessage(ctx context.Context, consumer string, message redis.XMessage) error {
+	workCtx, cancel := context.WithTimeout(ctx, observationTimeout)
+	defer cancel()
+
+	encoded, ok := message.Values["observation"]
+	if !ok {
+		log.Warn().Str("message", message.ID).Msg("Dropping malformed journey performance message")
+		return acknowledgeObservation(ctx, consumer, message.ID)
+	}
+	data, ok := encoded.(string)
+	if !ok {
+		if bytes, bytesOK := encoded.([]byte); bytesOK {
+			data, ok = string(bytes), true
+		}
+	}
+	var observation Observation
+	if !ok || json.Unmarshal([]byte(data), &observation) != nil || validateObservation(observation) != nil {
+		log.Warn().Str("message", message.ID).Msg("Dropping invalid journey performance observation")
+		return acknowledgeObservation(ctx, consumer, message.ID)
+	}
+	if err := storeObservation(workCtx, observation); err != nil {
+		return fmt.Errorf("persist journey performance observation: %w", err)
+	}
+	return acknowledgeObservation(ctx, consumer, message.ID)
+}
+
+func acknowledgeObservation(ctx context.Context, consumer, messageID string) error {
+	return acknowledgeObservationScript.Run(ctx, redis_client.Client,
+		[]string{ObservationStream}, consumerGroup, messageID, consumer).Err()
+}
+
+func storeObservation(ctx context.Context, observation Observation) error {
+	if err := validateObservation(observation); err != nil {
+		return err
+	}
+	if observation.RecordedAt.IsZero() {
+		observation.RecordedAt = time.Now().UTC()
+	}
+	actualAt := observation.ActualAt.UTC()
+	scheduledAt := observation.ScheduledAt.UTC()
+	event := StopTime{
+		ScheduledAt: scheduledAt, ActualAt: actualAt,
+		DelaySeconds: actualAt.Sub(scheduledAt).Seconds(),
+		RecordedAt:   observation.RecordedAt.UTC(),
+		RevisionAt:   observation.RevisionAt.UTC(),
+		Source:       observation.Source, DatasetID: observation.DatasetID,
+		Confidence: observation.Confidence, EvidenceClass: observation.EvidenceClass,
+		SourceRevision: observation.SourceRevision,
+	}
+	stopKey := "call" + strconv.Itoa(observation.CallIndex) + "_" + observation.ScheduleFingerprint[:24]
+	basePath := "observedstops." + stopKey
+	eventPath := basePath + "." + observation.EventType
+	serviceDate, _ := time.Parse("2006-01-02", observation.ServiceDate)
+	serviceLocation := time.UTC
+	if observation.DepartureTimezone != "" {
+		if loaded, err := time.LoadLocation(observation.DepartureTimezone); err == nil {
+			serviceLocation = loaded
+		}
+	}
+	serviceMidnight := time.Date(serviceDate.Year(), serviceDate.Month(), serviceDate.Day(), 0, 0, 0, 0, serviceLocation)
+	expiresAt := serviceMidnight.AddDate(0, 0, performanceRetentionDays).UTC()
+	filter := bson.M{"_id": observation.RunID}
+	filter["$or"] = observationFreshnessConditions(eventPath, event)
+	update := bson.M{
+		"$setOnInsert": bson.M{
+			"journeyid":         observation.JourneyID,
+			"serviceid":         observation.ServiceID,
+			"operatorid":        observation.OperatorID,
+			"servicedate":       observation.ServiceDate,
+			"transporttype":     observation.TransportType,
+			"departuretimezone": observation.DepartureTimezone,
+		},
+		"$set": bson.M{
+			basePath + ".stopref":             observation.StopRef,
+			basePath + ".callindex":           observation.CallIndex,
+			basePath + ".schedulefingerprint": observation.ScheduleFingerprint,
+			eventPath:                         event,
+			"expiresat":                       expiresAt,
+		},
+		"$max": bson.M{"updatedat": event.RecordedAt},
+	}
+	collection := database.GetCollection(CollectionName)
+	_, err := collection.UpdateOne(ctx, filter, update, options.Update().SetUpsert(true))
+	if mongo.IsDuplicateKeyError(err) {
+		// Another consumer may have created the run with a different stop event
+		// after this upsert began. Retry without upsert; a stale copy simply no
+		// longer matches the recorded-at condition.
+		_, err = collection.UpdateOne(ctx, filter, update)
+	}
+	if err != nil {
+		return err
+	}
+	if observation.TerminalEligible {
+		// Adjusted timetable observations can populate stop history, but they
+		// cannot choose the endpoint used by the punctuality denominator.
+		_, err := collection.UpdateOne(ctx, bson.M{
+			"_id":                         observation.RunID,
+			"baselineschedulefingerprint": bson.M{"$exists": false},
+		}, bson.M{"$set": bson.M{
+			"terminalcallindex":           observation.TerminalCallIndex,
+			"terminalstopref":             observation.TerminalStopRef,
+			"baselineschedulefingerprint": observation.ScheduleFingerprint,
+		}})
+		if err != nil {
+			return err
+		}
+	}
+	terminalArrivalCandidate := observation.TerminalEligible && observation.EventType == EventArrival &&
+		observation.CallIndex == observation.TerminalCallIndex && observation.StopRef == observation.TerminalStopRef
+	if !terminalArrivalCandidate {
+		return nil
+	}
+	// Repair the compact terminal projection even when the stop event was
+	// already stored. The stream may be replayed after a crash between these
+	// two idempotent writes.
+	selectedEventFilter := bson.M{
+		"_id":                             observation.RunID,
+		basePath + ".schedulefingerprint": observation.ScheduleFingerprint,
+		eventPath + ".scheduledat":        scheduledAt,
+		eventPath + ".actualat":           actualAt,
+		eventPath + ".recordedat":         event.RecordedAt,
+		eventPath + ".source":             event.Source,
+		eventPath + ".datasetid":          event.DatasetID,
+		eventPath + ".evidenceclass":      event.EvidenceClass,
+	}
+	if event.RevisionAt.IsZero() {
+		selectedEventFilter[eventPath+".revisionat"] = bson.M{"$exists": false}
+	} else {
+		selectedEventFilter[eventPath+".revisionat"] = event.RevisionAt
+	}
+	if event.SourceRevision == "" {
+		selectedEventFilter[eventPath+".sourcerevision"] = bson.M{"$exists": false}
+	} else {
+		selectedEventFilter[eventPath+".sourcerevision"] = event.SourceRevision
+	}
+	var run struct {
+		TerminalCallIndex           int    `bson:"terminalcallindex"`
+		TerminalStopRef             string `bson:"terminalstopref"`
+		BaselineScheduleFingerprint string `bson:"baselineschedulefingerprint"`
+	}
+	if err := collection.FindOne(ctx, selectedEventFilter,
+		options.FindOne().SetProjection(bson.M{
+			"_id": 0, "terminalcallindex": 1, "terminalstopref": 1, "baselineschedulefingerprint": 1,
+		}),
+	).Decode(&run); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil
+		}
+		return err
+	}
+	if run.TerminalCallIndex != observation.TerminalCallIndex || run.TerminalStopRef != observation.TerminalStopRef ||
+		run.BaselineScheduleFingerprint != observation.ScheduleFingerprint {
+		return nil
+	}
+	terminalFilter := bson.M{}
+	for key, value := range selectedEventFilter {
+		terminalFilter[key] = value
+	}
+	terminalFilter["terminalcallindex"] = observation.TerminalCallIndex
+	terminalFilter["terminalstopref"] = observation.TerminalStopRef
+	terminalFilter["baselineschedulefingerprint"] = observation.ScheduleFingerprint
+	terminalUpdate := bson.M{"$set": bson.M{"terminalarrival": TerminalArrivalPointer{
+		DelaySeconds:  event.DelaySeconds,
+		EvidenceClass: event.EvidenceClass,
+		StopKey:       stopKey,
+	}}}
+	_, err = collection.UpdateOne(ctx, terminalFilter, terminalUpdate)
+	return err
+}
+
+// observationFreshnessConditions compares provider clocks without assuming
+// that opaque source revisions are lexically sortable. Conflicting opaque
+// revisions without a provider revision clock use first-writer-wins.
+func observationFreshnessConditions(path string, event StopTime) bson.A {
+	recordedAtPath := path + ".recordedat"
+	sourcePath := path + ".source"
+	datasetPath := path + ".datasetid"
+	revisionPath := path + ".sourcerevision"
+	revisionAtPath := path + ".revisionat"
+	providerChanged := bson.M{"$or": bson.A{
+		bson.M{sourcePath: bson.M{"$ne": event.Source}},
+		bson.M{datasetPath: bson.M{"$ne": event.DatasetID}},
+	}}
+	conditions := bson.A{
+		bson.M{recordedAtPath: bson.M{"$exists": false}},
+		bson.M{"$and": bson.A{providerChanged, bson.M{recordedAtPath: bson.M{"$lt": event.RecordedAt}}}},
+	}
+	sameProvider := bson.A{bson.M{sourcePath: event.Source}, bson.M{datasetPath: event.DatasetID}}
+	if !event.RevisionAt.IsZero() {
+		conditions = append(conditions, bson.M{"$and": bson.A{
+			bson.M{"$and": sameProvider},
+			bson.M{"$or": bson.A{
+				bson.M{revisionAtPath: bson.M{"$exists": false}},
+				bson.M{revisionAtPath: bson.M{"$lt": event.RevisionAt}},
+			}},
+		}})
+	} else if event.SourceRevision != "" {
+		conditions = append(conditions, bson.M{"$and": bson.A{
+			bson.M{"$and": sameProvider},
+			bson.M{revisionPath: bson.M{"$exists": false}},
+			bson.M{recordedAtPath: bson.M{"$lt": event.RecordedAt}},
+		}})
+	} else {
+		conditions = append(conditions, bson.M{"$and": bson.A{
+			bson.M{"$and": sameProvider},
+			bson.M{revisionPath: bson.M{"$exists": false}},
+			bson.M{recordedAtPath: bson.M{"$lt": event.RecordedAt}},
+		}})
+	}
+	return conditions
+}
+
+// GetTerminalArrivalSummary returns threshold counts for observed terminal
+// arrivals. Early arrivals qualify because the threshold measures maximum lateness.
+func GetTerminalArrivalSummary(ctx context.Context, serviceID, journeyID, from, to string) (TerminalArrivalSummary, error) {
+	filter := bson.M{
+		"servicedate":                   bson.M{"$gte": from, "$lte": to},
+		"terminalarrival":               bson.M{"$exists": true},
+		"terminalarrival.evidenceclass": EvidenceProviderActual,
+	}
+	if serviceID != "" {
+		filter["serviceid"] = serviceID
+	} else {
+		filter["journeyid"] = journeyID
+	}
+	pipeline := mongo.Pipeline{
+		bson.D{{Key: "$match", Value: filter}},
+		bson.D{{Key: "$group", Value: bson.M{
+			"_id":                  nil,
+			"samplecount":          bson.M{"$sum": 1},
+			"within2minutescount":  bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$terminalarrival.delayseconds", 120}}, 1, 0}}},
+			"within5minutescount":  bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$terminalarrival.delayseconds", 300}}, 1, 0}}},
+			"within10minutescount": bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$terminalarrival.delayseconds", 600}}, 1, 0}}},
+			"averagedelayseconds":  bson.M{"$avg": "$terminalarrival.delayseconds"},
+		}}},
+	}
+	cursor, err := database.GetCollection(CollectionName).Aggregate(ctx, pipeline)
+	if err != nil {
+		return TerminalArrivalSummary{}, err
+	}
+	defer cursor.Close(ctx)
+	var summaries []TerminalArrivalSummary
+	if err := cursor.All(ctx, &summaries); err != nil {
+		return TerminalArrivalSummary{}, err
+	}
+	if len(summaries) == 0 {
+		return TerminalArrivalSummary{}, nil
+	}
+	return summaries[0], nil
+}
+
+// GetRecentRuns returns a bounded set of recorded service runs, including
+// partial call observations that do not yet have a terminal arrival.
+func GetRecentRuns(ctx context.Context, serviceID, journeyID, from, to string, limit int64) ([]RunPerformance, error) {
+	filter := bson.M{"servicedate": bson.M{"$gte": from, "$lte": to}}
+	if serviceID != "" {
+		filter["serviceid"] = serviceID
+	} else {
+		filter["journeyid"] = journeyID
+	}
+	cursor, err := database.GetCollection(CollectionName).Find(ctx, filter,
+		options.Find().SetSort(bson.D{{Key: "servicedate", Value: -1}, {Key: "updatedat", Value: -1}}).SetLimit(limit))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	runs := make([]RunPerformance, 0)
+	for cursor.Next(ctx) {
+		var run RunPerformance
+		if err := cursor.Decode(&run); err != nil {
+			return nil, err
+		}
+		for key, stop := range run.ObservedStops {
+			if stop.ScheduleFingerprint == "" {
+				if separator := strings.LastIndexByte(key, '_'); separator >= 0 {
+					legacyFingerprint := key[separator+1:]
+					if len(legacyFingerprint) == sha256.Size*2 {
+						stop.ScheduleFingerprint = legacyFingerprint
+					}
+				}
+			}
+			if stop.Arrival != nil {
+				stop.Arrival.ScheduleFingerprint = stop.ScheduleFingerprint
+			}
+			if stop.Departure != nil {
+				stop.Departure.ScheduleFingerprint = stop.ScheduleFingerprint
+			}
+			run.ObservedStops[key] = stop
+		}
+		if run.TerminalArrivalRef != nil {
+			if stop, found := run.ObservedStops[run.TerminalArrivalRef.StopKey]; run.TerminalArrivalRef.StopKey != "" && found && stop.Arrival != nil {
+				terminalArrival := *stop.Arrival
+				run.TerminalArrival = &terminalArrival
+			} else if !run.TerminalArrivalRef.ActualAt.IsZero() {
+				run.TerminalArrival = &StopTime{
+					ScheduledAt:         run.TerminalArrivalRef.ScheduledAt,
+					ActualAt:            run.TerminalArrivalRef.ActualAt,
+					RevisionAt:          run.TerminalArrivalRef.RevisionAt,
+					DelaySeconds:        run.TerminalArrivalRef.DelaySeconds,
+					RecordedAt:          run.TerminalArrivalRef.RecordedAt,
+					ScheduleFingerprint: run.TerminalArrivalRef.ScheduleFingerprint,
+					Source:              run.TerminalArrivalRef.Source,
+					DatasetID:           run.TerminalArrivalRef.DatasetID,
+					Confidence:          run.TerminalArrivalRef.Confidence,
+					EvidenceClass:       run.TerminalArrivalRef.EvidenceClass,
+					SourceRevision:      run.TerminalArrivalRef.SourceRevision,
+				}
+			}
+		}
+		runs = append(runs, run)
+	}
+	return runs, cursor.Err()
+}
+
+// GetServiceTimezone resolves the service-date timezone from recent captured
+// runs, then from its static timetable when no performance record exists yet.
+func GetServiceTimezone(ctx context.Context, serviceID, journeyID string) (string, error) {
+	filter := bson.M{}
+	if serviceID != "" {
+		filter["serviceid"] = serviceID
+	} else {
+		filter["journeyid"] = journeyID
+	}
+	var run RunPerformance
+	err := database.GetCollection(CollectionName).FindOne(ctx, filter,
+		options.FindOne().SetProjection(bson.M{"_id": 0, "departuretimezone": 1}).SetSort(bson.D{{Key: "servicedate", Value: -1}}),
+	).Decode(&run)
+	if err == nil && run.DepartureTimezone != "" {
+		return run.DepartureTimezone, nil
+	}
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return "", err
+	}
+
+	staticFilter := bson.M{}
+	if journeyID != "" {
+		staticFilter["primaryidentifier"] = journeyID
+	} else {
+		staticFilter["serviceref"] = serviceID
+	}
+	var journey struct {
+		DepartureTimezone string `bson:"departuretimezone"`
+	}
+	err = database.GetCollection(database.JourneysCollectionName).FindOne(ctx, staticFilter,
+		options.FindOne().SetProjection(bson.M{"_id": 0, "departuretimezone": 1}),
+	).Decode(&journey)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return journey.DepartureTimezone, nil
+}

@@ -46,6 +46,10 @@ type Journey struct {
 	DestinationDisplay  string               `groups:"basic,departures-llm,departureboard-cache,web-journey,web-saved,web-notification" bson:",omitempty"`
 	OriginDisplay       string               `groups:"web-saved,web-notification" bson:"-" json:",omitempty"`
 	ReplacesJourneyRefs []string             `groups:"basic,departureboard-cache" bson:",omitempty"`
+	// ScheduleAmendmentRef identifies a replacement calling pattern applied to
+	// this journey in realtime. It is persisted with realtime snapshots so
+	// downstream history does not mistake an adjusted endpoint for the original.
+	ScheduleAmendmentRef string `groups:"internal" json:"-" bson:",omitempty"`
 
 	// AmendmentStopRefs includes original calls affected by the amendment.
 	AmendmentStopRefs []string `json:"-" bson:",omitempty"`
@@ -252,4 +256,5 @@ func (j *Journey) ApplyRouteAmendment(amendment *Journey) {
 	j.DepartureTime = amendment.DepartureTime
 	j.DestinationDisplay = amendment.DestinationDisplay
 	j.Track, j.TrackRef, j.TrackDataSource = nil, "", nil
+	j.ScheduleAmendmentRef = amendment.PrimaryIdentifier
 }

@@ -37,6 +37,9 @@ type VehicleLocationUpdate struct {
 	IdentifyingInformation map[string]string
 
 	StopUpdates []VehicleLocationEventStopUpdate
+	// ActualStopUpdates contains provider-reported actuals only. Predicted ETA
+	// updates remain separate so they cannot become performance outcomes.
+	ActualStopUpdates []VehicleLocationEventActualStopUpdate
 
 	Occupancy ctdf.RealtimeJourneyOccupancy
 
@@ -53,6 +56,16 @@ type VehicleLocationEventStopUpdate struct {
 
 	ArrivalOffset   int
 	DepartureOffset int
+}
+
+type VehicleLocationEventActualStopUpdate struct {
+	StopID         string
+	ArrivalTime    time.Time
+	DepartureTime  time.Time
+	Order          int // Zero-based scheduled call occurrence.
+	HasOrder       bool
+	SourceRevision string
+	RevisionAt     time.Time
 }
 
 type ServiceAlertUpdate struct {

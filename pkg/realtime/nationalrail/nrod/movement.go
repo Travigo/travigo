@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/railtd"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/util"
 )
+
+const trustMovementDatasetID = "gb-networkrail-trust-movement"
 
 type TrustMovement struct {
 	EventType  string `json:"event_type"`
@@ -35,6 +39,7 @@ type TrustMovement struct {
 	DivisionCode           string `json:"division_code"`
 	TrainTerminated        string `json:"train_terminated"`
 	Offroute               string `json:"offroute_ind"`
+	MessageQueueTimestamp  string `json:"-"`
 	VariationStatus        string `json:"variation_status"`
 	TrainServiceCode       string `json:"train_service_code"`
 	LocationStanox         string `json:"loc_stanox"`
@@ -91,6 +96,29 @@ func (m *TrustMovement) Process(stompClient *StompClient) {
 		}
 		log.Debug().Str("stanox", m.LocationStanox).Msg("Cannot find stop for movement")
 		return
+	}
+
+	performanceCallIndex := -1
+	performanceEventType := ""
+	var performanceObservation journeyperformance.Observation
+	performanceObservationReady := false
+	if observed && m.Offroute != "true" {
+		performanceCallIndex, performanceEventType = performanceCallForMovement(
+			realtimeJourney.Journey, locationStop, m.EventType, m.TimestampGBTT, realtimeJourney.JourneyRunDate,
+		)
+		if performanceCallIndex >= 0 {
+			sourceRevision := fmt.Sprintf("%s:%s:%s", m.OriginalLOCTimestamp, m.CorrectionInd, m.ActualTimestamp)
+			performanceObservation, performanceObservationReady = journeyperformance.NewActualObservation(
+				realtimeJourney, performanceCallIndex, performanceEventType, observedAt,
+				"TRUST", trustMovementDatasetID, "reported_actual", sourceRevision,
+				trustRevisionTime(m.MessageQueueTimestamp), now,
+			)
+			if performanceObservationReady {
+				if err := journeyperformance.Enqueue(context.Background(), performanceObservation); err != nil {
+					log.Warn().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Failed to queue TRUST journey performance observation")
+				}
+			}
+		}
 	}
 
 	legIndex := -1
@@ -153,7 +181,6 @@ func (m *TrustMovement) Process(stompClient *StompClient) {
 				journeyStop = &ctdf.RealtimeJourneyStops{StopRef: destination.StopRef, JourneyStopIndex: journeyStopIndex}
 			}
 			journeyStop.ArrivalTime = stopTime
-
 			realtimeJourney.SetRealtimeStop(journeyStop)
 			break
 		}
@@ -205,6 +232,99 @@ func (m *TrustMovement) Process(stompClient *StompClient) {
 		Str("stop", locationStop.PrimaryIdentifier).
 		Str("realtimejourney", realtimeJourney.PrimaryIdentifier).
 		Msg("Train movement")
+}
+
+func performanceCallForMovement(journey *ctdf.Journey, locationStop *ctdf.Stop, eventType, timestampGBTT string, runDate time.Time) (int, string) {
+	if journey == nil || locationStop == nil || runDate.IsZero() {
+		return -1, ""
+	}
+	boardType := ctdf.BoardTypeDeparture
+	performanceEventType := journeyperformance.EventDeparture
+	if eventType == "ARRIVAL" {
+		boardType = ctdf.BoardTypeArrival
+		performanceEventType = journeyperformance.EventArrival
+	} else if eventType != "DEPARTURE" {
+		return -1, ""
+	}
+	location := time.UTC
+	if journey.DepartureTimezone != "" {
+		if loaded, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
+			location = loaded
+		}
+	}
+	gbttTime, gbttIsInstant := trustGBTTTime(timestampGBTT)
+	serviceDate := time.Date(runDate.Year(), runDate.Month(), runDate.Day(), 0, 0, 0, 0, location)
+	type candidate struct {
+		callIndex int
+		scheduled time.Time
+	}
+	candidates := make([]candidate, 0, 1)
+	legIndex := 0
+	for origin, destination := range journey.LegCalls() {
+		call := origin
+		if boardType == ctdf.BoardTypeArrival {
+			call = destination
+		}
+		if call.StopRef == locationStop.PrimaryIdentifier || util.ContainsString(locationStop.OtherIdentifiers, call.StopRef) {
+			scheduled := ctdf.ScheduledTimeOnServiceDate(journey, legIndex, serviceDate, boardType)
+			callIndex := journeyCallOccurrenceIndex(journey, call)
+			if callIndex >= 0 && !scheduled.IsZero() {
+				candidates = append(candidates, candidate{callIndex: callIndex, scheduled: scheduled})
+			}
+		}
+		legIndex++
+	}
+	if len(candidates) == 1 {
+		return candidates[0].callIndex, performanceEventType
+	}
+	if !gbttIsInstant {
+		return -1, ""
+	}
+	match := -1
+	for _, candidate := range candidates {
+		if candidate.scheduled.In(location).Format("200601021504") != gbttTime.In(location).Format("200601021504") {
+			continue
+		}
+		if match >= 0 {
+			return -1, ""
+		}
+		match = candidate.callIndex
+	}
+	if match < 0 {
+		return -1, ""
+	}
+	return match, performanceEventType
+}
+
+func trustGBTTTime(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	if milliseconds, err := strconv.ParseInt(value, 10, 64); err == nil && milliseconds > 100_000_000_000 {
+		return time.UnixMilli(milliseconds), true
+	}
+	return time.Time{}, false
+}
+
+func trustRevisionTime(value string) time.Time {
+	value = strings.TrimSpace(value)
+	if milliseconds, err := strconv.ParseInt(value, 10, 64); err == nil && milliseconds > 0 {
+		return time.UnixMilli(milliseconds).UTC()
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return parsed.UTC()
+	}
+	return time.Time{}
+}
+
+func journeyCallOccurrenceIndex(journey *ctdf.Journey, target *ctdf.JourneyCall) int {
+	if journey == nil || target == nil {
+		return -1
+	}
+	for index, call := range journey.StopCalls() {
+		if call == target {
+			return index
+		}
+	}
+	return -1
 }
 
 func railEventTime(value string, now time.Time) (time.Time, bool) {

@@ -82,7 +82,7 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			return datasets.DataImportReport{}, errors.New("estimated-timetable requires realtimejourneys to be enabled")
 		}
 		for _, journey := range findMaps(s.payload, "EstimatedVehicleJourney") {
-			if err := s.publishTrip(dataset, datasource, journey, responseTime, findMaps(journey, "EstimatedCall")); err != nil {
+			if err := s.publishTrip(dataset, datasource, journey, responseTime, findMaps(journey, "EstimatedCall"), findMaps(journey, "RecordedCall")); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -96,7 +96,7 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			if journey == nil {
 				journey = activity
 			}
-			if err := s.publishTrip(dataset, datasource, journey, eventTime(activity, responseTime), findMaps(journey, "MonitoredCall")); err != nil {
+			if err := s.publishTrip(dataset, datasource, journey, eventTime(activity, responseTime), findMaps(journey, "MonitoredCall"), nil); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -114,7 +114,7 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			if len(calls) == 0 {
 				calls = findMaps(visit, "MonitoredCall")
 			}
-			if err := s.publishTrip(dataset, datasource, journey, eventTime(visit, responseTime), calls); err != nil {
+			if err := s.publishTrip(dataset, datasource, journey, eventTime(visit, responseTime), calls, nil); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -191,7 +191,7 @@ func detectService(payload any) string {
 	return ""
 }
 
-func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, journey map[string]any, observedAt time.Time, calls []map[string]any) error {
+func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, journey map[string]any, observedAt time.Time, calls, recordedCalls []map[string]any) error {
 	info := journeyReferences(journey, dataset.LinkedDataset)
 	if len(calls) > 0 {
 		if info["OriginRef"] == "" {
@@ -216,12 +216,25 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 	}
 
 	timeframe := journeyDate(journey, info, observedAt)
+	explicitServiceDate, hasExplicitServiceDate := explicitJourneyServiceDate(info)
+	if hasExplicitServiceDate {
+		timeframe = explicitServiceDate.Format("2006-01-02")
+	}
 	localID := strings.Join([]string{
 		"SIRI-LITE", dataset.Identifier, timeframe, info["LineRef"], vehicleJourneyRef,
 	}, ":")
 	stopUpdates := stopUpdates(calls, dataset.LinkedDataset)
+	actualCalls := make([]map[string]any, 0, len(calls)+len(recordedCalls))
+	actualCalls = append(actualCalls, calls...)
+	actualCalls = append(actualCalls, recordedCalls...)
+	actualUpdates := actualStopUpdates(actualCalls, dataset.LinkedDataset)
+	if !hasExplicitServiceDate {
+		// Response time and the first upcoming call cannot safely date a
+		// retrospective actual after midnight.
+		actualUpdates = nil
+	}
 	location := journeyLocation(journey)
-	if len(stopUpdates) == 0 && location.Type == "" {
+	if len(stopUpdates) == 0 && len(actualUpdates) == 0 && location.Type == "" {
 		return nil
 	}
 
@@ -230,6 +243,7 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 		Timeframe:              timeframe,
 		IdentifyingInformation: info,
 		StopUpdates:            stopUpdates,
+		ActualStopUpdates:      actualUpdates,
 		VehicleIdentifier:      vehicleRef,
 	}
 	event := &vehicletracker.VehicleUpdateEvent{
@@ -385,6 +399,18 @@ func journeyDate(journey map[string]any, info map[string]string, fallback time.T
 	return time.Now().Format("2006-01-02")
 }
 
+func explicitJourneyServiceDate(info map[string]string) (time.Time, bool) {
+	for _, candidate := range []string{
+		info["FramedVehicleJourneyDate"],
+		dateSuffix(info["DatedVehicleJourneyRef"]),
+	} {
+		if parsed := parseDate(candidate); !parsed.IsZero() {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
+}
+
 func eventTime(record map[string]any, fallback time.Time) time.Time {
 	return firstNonZeroTime(
 		firstTime(record, "RecordedAtTime", "RecordedAt", "ResponseTimestamp"),
@@ -446,6 +472,80 @@ func stopUpdates(calls []map[string]any, linkedDataset string) []vehicletracker.
 		return ordered[i].sequence < ordered[j].sequence
 	})
 	updates := make([]vehicletracker.VehicleLocationEventStopUpdate, 0, len(ordered))
+	for _, item := range ordered {
+		updates = append(updates, item.update)
+	}
+	return updates
+}
+
+// actualStopUpdates accepts only fields explicitly labelled as actual by the
+// SIRI producer. Expected and aimed values stay on the prediction path.
+func actualStopUpdates(calls []map[string]any, linkedDataset string) []vehicletracker.VehicleLocationEventActualStopUpdate {
+	type orderedUpdate struct {
+		order    int
+		hasOrder bool
+		sequence int
+		update   vehicletracker.VehicleLocationEventActualStopUpdate
+	}
+	ordered := make([]orderedUpdate, 0, len(calls))
+	seen := make(map[string]struct{}, len(calls))
+	for sequence, call := range calls {
+		stopID := referenceText(get(call, "StopPointRef"))
+		if stopID == "" {
+			stopID = referenceText(get(call, "StopRef"))
+		}
+		if stopID == "" {
+			continue
+		}
+		arrival := firstTime(call, "ActualArrivalTime")
+		departure := firstTime(call, "ActualDepartureTime")
+		if arrival.IsZero() && departure.IsZero() {
+			continue
+		}
+		providerOrder, _ := strconv.Atoi(text(get(call, "Order")))
+		hasOrder := providerOrder > 0
+		order := 0
+		if hasOrder {
+			// SIRI call Order is one-based; the shared observation path uses the
+			// zero-based occurrence index used by the timetable.
+			order = providerOrder - 1
+		}
+		revision := referenceText(get(call, "VersionRef"))
+		if revision == "" {
+			if recordedAt := firstTime(call, "RecordedAtTime"); !recordedAt.IsZero() {
+				revision = recordedAt.UTC().Format("2006-01-02T15:04:05.000000000Z")
+			}
+		}
+		update := vehicletracker.VehicleLocationEventActualStopUpdate{
+			StopID:         fmt.Sprintf("%s-stop-%s", linkedDataset, stopID),
+			ArrivalTime:    arrival,
+			DepartureTime:  departure,
+			Order:          order,
+			HasOrder:       hasOrder,
+			SourceRevision: revision,
+			RevisionAt:     firstTime(call, "RecordedAtTime", "RecordedAt"),
+		}
+		key := fmt.Sprintf("%s|%d|%s|%s", update.StopID, order,
+			arrival.UTC().Format(time.RFC3339Nano), departure.UTC().Format(time.RFC3339Nano))
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		ordered = append(ordered, orderedUpdate{order: order, hasOrder: hasOrder, sequence: sequence, update: update})
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].hasOrder && ordered[j].hasOrder && ordered[i].order != ordered[j].order {
+			return ordered[i].order < ordered[j].order
+		}
+		if ordered[i].hasOrder && !ordered[j].hasOrder {
+			return true
+		}
+		if !ordered[i].hasOrder && ordered[j].hasOrder {
+			return false
+		}
+		return ordered[i].sequence < ordered[j].sequence
+	})
+	updates := make([]vehicletracker.VehicleLocationEventActualStopUpdate, 0, len(ordered))
 	for _, item := range ordered {
 		updates = append(updates, item.update)
 	}

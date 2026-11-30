@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
@@ -38,8 +39,8 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		currentTime = time.Now()
 	}
 	update := vehicleUpdateEvent.VehicleLocationUpdate
-	if len(update.StopUpdates) == 0 && update.Location.Type == "" {
-		return errors.New("realtime update has no stop predictions or location")
+	if len(update.StopUpdates) == 0 && len(update.ActualStopUpdates) == 0 && update.Location.Type == "" {
+		return errors.New("realtime update has no stop predictions, actuals, or location")
 	}
 	serviceDate, err := time.Parse("2006-01-02", update.Timeframe)
 	if err != nil {
@@ -49,6 +50,37 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	cachedJourney, err := consumer.getCachedTrackedJourney(journeyID, currentTime)
 	if err != nil {
 		return err
+	}
+	if cachedJourney.Journey == nil {
+		return errors.New("tracked journey could not be loaded")
+	}
+	performanceDateValid := cachedJourney.Journey.Availability == nil || cachedJourney.Journey.Availability.MatchDate(serviceDate)
+	if len(update.ActualStopUpdates) > 0 && len(update.StopUpdates) == 0 && update.Location.Type == "" {
+		// Retrospective actual-only messages contribute performance evidence but
+		// must not create or refresh a live realtime journey snapshot.
+		if !performanceDateValid {
+			return nil
+		}
+		actualJourney := &ctdf.RealtimeJourney{
+			PrimaryIdentifier: journeyID,
+			Journey:           cachedJourney.Journey,
+			Service:           cachedJourney.Journey.Service,
+			JourneyRunDate:    serviceDate,
+		}
+		return queueActualStopObservations(ctx, actualJourney, cachedJourney.StopOccurrences, update.ActualStopUpdates, vehicleUpdateEvent, currentTime)
+	}
+	if performanceDateValid && len(update.ActualStopUpdates) > 0 {
+		// Capture actual evidence before live snapshot work so a conflict or
+		// failed snapshot write cannot discard an otherwise valid outcome.
+		actualJourney := &ctdf.RealtimeJourney{
+			PrimaryIdentifier: journeyID,
+			Journey:           cachedJourney.Journey,
+			Service:           cachedJourney.Journey.Service,
+			JourneyRunDate:    serviceDate,
+		}
+		if err := queueActualStopObservations(ctx, actualJourney, cachedJourney.StopOccurrences, update.ActualStopUpdates, vehicleUpdateEvent, currentTime); err != nil {
+			log.Warn().Err(err).Str("journey", journeyID).Msg("Failed to queue journey performance observations")
+		}
 	}
 	snapshot, err := realtimestore.FindForVehicleTrackerUpdate(ctx, realtimeJourneyIdentifier, cachedJourney.schedule)
 	if err != nil {
@@ -254,6 +286,66 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 
 	if historyKey != "" && historyPosition.HasTrackMatch {
 		storeVehicleJourneyHistory(ctx, historyKey, currentTime, journeyID, historyPosition.JourneyProgress)
+	}
+	return nil
+}
+
+// queueActualStopObservations captures only explicit provider actuals. Stop
+// references that occur more than once require an explicit matching Order.
+func queueActualStopObservations(
+	ctx context.Context,
+	realtimeJourney *ctdf.RealtimeJourney,
+	stopOccurrences map[string][]int,
+	actualUpdates []VehicleLocationEventActualStopUpdate,
+	event *VehicleUpdateEvent,
+	recordedAt time.Time,
+) error {
+	if realtimeJourney == nil || realtimeJourney.Journey == nil || event == nil {
+		return nil
+	}
+	datasetID := ""
+	if event.DataSource != nil {
+		datasetID = event.DataSource.DatasetID
+	}
+	for _, update := range actualUpdates {
+		callIndex := -1
+		if update.HasOrder {
+			orderedCall := realtimeJourney.Journey.StopCall(update.Order)
+			if orderedCall != nil && orderedCall.StopRef == update.StopID {
+				callIndex = update.Order
+			}
+		}
+		if callIndex < 0 && !update.HasOrder {
+			occurrences := stopOccurrences[update.StopID]
+			if len(occurrences) == 1 {
+				callIndex = occurrences[0]
+			}
+		}
+		if callIndex < 0 {
+			continue
+		}
+		for _, actual := range []struct {
+			eventType string
+			at        time.Time
+		}{
+			{journeyperformance.EventArrival, update.ArrivalTime},
+			{journeyperformance.EventDeparture, update.DepartureTime},
+		} {
+			if actual.at.IsZero() {
+				continue
+			}
+			observation, ok := journeyperformance.NewActualObservation(
+				realtimeJourney, callIndex, actual.eventType, actual.at,
+				event.SourceType, datasetID, "reported_actual", update.SourceRevision, update.RevisionAt, recordedAt,
+			)
+			if !ok {
+				continue
+			}
+			if err := journeyperformance.Enqueue(ctx, observation); err != nil {
+				log.Warn().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Failed to queue realtime journey performance observation")
+				return err
+			}
+		}
 	}
 	return nil
 }

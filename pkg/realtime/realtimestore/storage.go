@@ -46,16 +46,17 @@ type storedRealtimeJourney struct {
 }
 
 type storedJourney struct {
-	PrimaryIdentifier   string              `json:"id"`
-	ServiceRef          string              `json:"sr,omitempty"`
-	Service             *storedService      `json:"s,omitempty"`
-	OperatorRef         string              `json:"or,omitempty"`
-	Operator            *storedOperator     `json:"op,omitempty"`
-	DepartureTimezone   string              `json:"tz,omitempty"`
-	TrackRef            string              `json:"tr,omitempty"`
-	DestinationDisplay  string              `json:"dest,omitempty"`
-	ReplacesJourneyRefs []string            `json:"rep,omitempty"`
-	Calls               []storedJourneyCall `json:"calls,omitempty"`
+	PrimaryIdentifier    string              `json:"id"`
+	ServiceRef           string              `json:"sr,omitempty"`
+	Service              *storedService      `json:"s,omitempty"`
+	OperatorRef          string              `json:"or,omitempty"`
+	Operator             *storedOperator     `json:"op,omitempty"`
+	DepartureTimezone    string              `json:"tz,omitempty"`
+	TrackRef             string              `json:"tr,omitempty"`
+	DestinationDisplay   string              `json:"dest,omitempty"`
+	ReplacesJourneyRefs  []string            `json:"rep,omitempty"`
+	ScheduleAmendmentRef string              `json:"ar,omitempty"`
+	Calls                []storedJourneyCall `json:"calls,omitempty"`
 }
 
 // Realtime snapshots keep timetable calls and track refs without hydrated
@@ -229,14 +230,15 @@ func storedJourneyFromCTDF(journey *ctdf.Journey, realtimeJourneyID string) *sto
 	// caches. Synthetic journeys still need their dynamic route; preserve timetable
 	// revisions, expiry and event comparisons. Profile payload bytes and allocations.
 	stored := &storedJourney{
-		PrimaryIdentifier:   journey.PrimaryIdentifier,
-		ServiceRef:          journey.ServiceRef,
-		OperatorRef:         journey.OperatorRef,
-		DepartureTimezone:   journey.DepartureTimezone,
-		TrackRef:            journey.TrackRef,
-		DestinationDisplay:  journey.DestinationDisplay,
-		ReplacesJourneyRefs: journey.ReplacesJourneyRefs,
-		Calls:               storedJourneyCallsFromCTDF(journey.Calls),
+		PrimaryIdentifier:    journey.PrimaryIdentifier,
+		ServiceRef:           journey.ServiceRef,
+		OperatorRef:          journey.OperatorRef,
+		DepartureTimezone:    journey.DepartureTimezone,
+		TrackRef:             journey.TrackRef,
+		DestinationDisplay:   journey.DestinationDisplay,
+		ReplacesJourneyRefs:  journey.ReplacesJourneyRefs,
+		ScheduleAmendmentRef: journey.ScheduleAmendmentRef,
+		Calls:                storedJourneyCallsFromCTDF(journey.Calls),
 	}
 
 	if journey.PrimaryIdentifier == realtimeJourneyID {
@@ -392,16 +394,17 @@ func (stored *storedJourney) toCTDF() *ctdf.Journey {
 
 	calls := stored.calls()
 	journey := &ctdf.Journey{
-		PrimaryIdentifier:   stored.PrimaryIdentifier,
-		ServiceRef:          stored.ServiceRef,
-		Service:             stored.Service.toCTDF(),
-		OperatorRef:         stored.OperatorRef,
-		Operator:            stored.Operator.toCTDF(),
-		DepartureTimezone:   stored.DepartureTimezone,
-		TrackRef:            stored.TrackRef,
-		DestinationDisplay:  stored.DestinationDisplay,
-		ReplacesJourneyRefs: stored.ReplacesJourneyRefs,
-		Calls:               calls,
+		PrimaryIdentifier:    stored.PrimaryIdentifier,
+		ServiceRef:           stored.ServiceRef,
+		Service:              stored.Service.toCTDF(),
+		OperatorRef:          stored.OperatorRef,
+		Operator:             stored.Operator.toCTDF(),
+		DepartureTimezone:    stored.DepartureTimezone,
+		TrackRef:             stored.TrackRef,
+		DestinationDisplay:   stored.DestinationDisplay,
+		ReplacesJourneyRefs:  stored.ReplacesJourneyRefs,
+		ScheduleAmendmentRef: stored.ScheduleAmendmentRef,
+		Calls:                calls,
 	}
 	if len(calls) > 0 {
 		journey.DepartureTime = calls[0].Departure

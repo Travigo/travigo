@@ -20,6 +20,7 @@ func SetupServer(listen string) {
 	group.Get("calculated", routes.CalculatedRoute)
 	group.Get("realtimejourneys/daily", routes.RealtimeJourneyDailyRoute)
 	group.Get("realtimejourneys/coverage", routes.RealtimeJourneyCoverageRoute)
+	group.Get("realtimejourneys/performance", routes.RealtimeJourneyPerformanceRoute)
 
 	webApp.Listen(listen)
 }

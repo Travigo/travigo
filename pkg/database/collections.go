@@ -11,12 +11,13 @@ import (
 )
 
 const (
-	TDMappingsCollectionName              = "gb_networkrail_td_mappings"
-	JourneysCollectionName                = "journeys"
-	JourneysRawCollectionName             = "journeys_raw"
-	JourneysStagingCollectionName         = "journeys_staging"
-	JourneyOriginStopServiceIDsIndex      = "JourneyOriginStopServiceIDs"
-	JourneyDestinationStopServiceIDsIndex = "JourneyDestinationStopServiceIDs"
+	TDMappingsCollectionName                 = "gb_networkrail_td_mappings"
+	JourneysCollectionName                   = "journeys"
+	JourneysRawCollectionName                = "journeys_raw"
+	JourneysStagingCollectionName            = "journeys_staging"
+	RealtimeJourneyPerformanceCollectionName = "realtime_journey_performance"
+	JourneyOriginStopServiceIDsIndex         = "JourneyOriginStopServiceIDs"
+	JourneyDestinationStopServiceIDsIndex    = "JourneyDestinationStopServiceIDs"
 )
 
 func createIndexes() error {
@@ -38,6 +39,30 @@ func createIndexes() error {
 	createUserFareProfileIndexes()
 	if err := EnsureTDMappingsIndex(context.Background()); err != nil {
 		log.Error().Err(err).Msg("Creating rail TD mappings index")
+	}
+	return nil
+}
+
+// EnsureRealtimeJourneyPerformanceIndexes provisions the storage and query
+// indexes for the journey performance history before its consumer starts.
+func EnsureRealtimeJourneyPerformanceIndexes(ctx context.Context) error {
+	collection := GetCollection(RealtimeJourneyPerformanceCollectionName)
+	_, err := collection.Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "serviceid", Value: 1}, {Key: "servicedate", Value: -1}, {Key: "updatedat", Value: -1}},
+			Options: options.Index().SetName("realtime_journey_performance_service_date"),
+		},
+		{
+			Keys:    bson.D{{Key: "journeyid", Value: 1}, {Key: "servicedate", Value: -1}, {Key: "updatedat", Value: -1}},
+			Options: options.Index().SetName("realtime_journey_performance_journey_date"),
+		},
+		{
+			Keys:    bson.D{{Key: "expiresat", Value: 1}},
+			Options: options.Index().SetName("realtime_journey_performance_expiry").SetExpireAfterSeconds(0),
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("create realtime journey performance indexes: %w", err)
 	}
 	return nil
 }

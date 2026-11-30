@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-stomp/stomp/v3"
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 )
 
@@ -55,6 +56,7 @@ func (s *StompClient) Run() {
 
 	go s.StartTrainMovementSubscription(conn)
 	go s.StartVSTPSubscription(conn)
+	go journeyperformance.Run(context.Background())
 	if s.td != nil {
 		go s.startTD(conn)
 	}
@@ -115,6 +117,7 @@ func (s *StompClient) ParseTrainMovementMessages(messagesBytes []byte) {
 		case "0003":
 			var movementMessage TrustMovement
 			json.Unmarshal(message.Body, &movementMessage)
+			movementMessage.MessageQueueTimestamp = message.Header.MsgQueueTimestamp
 
 			movementMessage.Process(s)
 		case "0005":

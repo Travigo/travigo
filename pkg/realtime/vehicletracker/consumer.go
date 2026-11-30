@@ -15,8 +15,10 @@ import (
 	redisstore "github.com/eko/gocache/store/redis/v4"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/diagnostics"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
 	"github.com/travigo/travigo/pkg/redis_client"
@@ -82,6 +84,7 @@ func StartConsumers(ctx context.Context, workers int, cacheBytes int64) {
 
 	// Run the background consumers
 	log.Info().Msg("Starting realtime consumers")
+	go journeyperformance.Run(ctx)
 
 	queue, err := redis_client.QueueConnection.OpenQueue("realtime-queue")
 	if err != nil {
@@ -164,12 +167,45 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 		}
 
 		if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip || vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly {
-			identifiedJourneyID := consumer.identifyVehicle(vehicleUpdateEvent, vehicleUpdateEvent.SourceType, vehicleUpdateEvent.VehicleLocationUpdate.IdentifyingInformation)
+			hasActualUpdates := vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip &&
+				len(vehicleUpdateEvent.VehicleLocationUpdate.ActualStopUpdates) > 0
+			actualOnly := vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip &&
+				hasActualUpdates &&
+				len(vehicleUpdateEvent.VehicleLocationUpdate.StopUpdates) == 0 &&
+				vehicleUpdateEvent.VehicleLocationUpdate.Location.Type == ""
+			if actualOnly {
+				journeyID, err := identifyActualJourney(vehicleUpdateEvent)
+				if err != nil {
+					log.Debug().Err(err).Msg("Could not identify journey for actual stop observations")
+				} else if journeyID != "" {
+					if err := consumer.recordActualStopObservations(journeyID, vehicleUpdateEvent); err != nil {
+						log.Error().Err(err).Str("journey", journeyID).Msg("Failed to record actual stop observations")
+					}
+				}
+				telemetry.HandledEvent(vehicleUpdateEvent.RecordedAt)
+				continue
+			}
+
+			liveEvent := vehicleUpdateEvent
+			if hasActualUpdates {
+				journeyID, identifyErr := identifyActualJourney(vehicleUpdateEvent)
+				if identifyErr == nil && journeyID != "" {
+					if recordErr := consumer.recordActualStopObservations(journeyID, vehicleUpdateEvent); recordErr != nil {
+						log.Warn().Err(recordErr).Str("journey", journeyID).Msg("Failed to queue independently matched actual stop observations")
+					}
+				} else {
+					log.Debug().Err(identifyErr).Msg("Skipping actual history without a direct scheduled journey match")
+				}
+				// Never let the live GPS fallback turn an unmatched provider actual
+				// into historical evidence for a guessed journey.
+				liveEvent = copyWithoutActualStopUpdates(vehicleUpdateEvent)
+			}
+			identifiedJourneyID := consumer.identifyVehicle(liveEvent, liveEvent.SourceType, liveEvent.VehicleLocationUpdate.IdentifyingInformation)
 
 			if identifiedJourneyID != "" {
 				updateStarted := time.Now()
 				if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip {
-					err := consumer.updateRealtimeJourney(identifiedJourneyID, vehicleUpdateEvent)
+					err := consumer.updateRealtimeJourney(identifiedJourneyID, liveEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)
 						log.Error().Err(err).Msg("Failed to update realtime journey")
@@ -273,6 +309,76 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			log.Fatal().Err(err).Msg("Failed to consume realtime event")
 		}
 	}
+}
+
+func identifyActualJourney(event *VehicleUpdateEvent) (string, error) {
+	if event == nil || event.VehicleLocationUpdate == nil {
+		return "", nil
+	}
+	info := event.VehicleLocationUpdate.IdentifyingInformation
+	var journeyID string
+	var identifyErr error
+	switch event.SourceType {
+	case "siri-lite":
+		journeyID, identifyErr = (&identifiers.SiriLite{IdentifyingInformation: info}).IdentifyJourney()
+	case "GTFS-RT":
+		journeyID, identifyErr = (&identifiers.GTFSRT{IdentifyingInformation: info}).IdentifyJourney()
+	case "siri-vm":
+		currentTime := event.RecordedAt
+		if currentTime.IsZero() {
+			currentTime = time.Now()
+		}
+		identifier := identifiers.SiriVM{IdentifyingInformation: info, CurrentTime: currentTime}
+		if event.DataSource != nil {
+			identifier.SourceDataset = event.DataSource.DatasetID
+		}
+		journeyID, identifyErr = identifier.IdentifyJourney()
+	default:
+		identifyErr = fmt.Errorf("actual stop matching is unsupported for source %q", event.SourceType)
+	}
+	return journeyID, identifyErr
+}
+
+func copyWithoutActualStopUpdates(event *VehicleUpdateEvent) *VehicleUpdateEvent {
+	copyEvent := *event
+	if event.VehicleLocationUpdate != nil {
+		update := *event.VehicleLocationUpdate
+		update.ActualStopUpdates = nil
+		copyEvent.VehicleLocationUpdate = &update
+	}
+	return &copyEvent
+}
+
+func (consumer *BatchConsumer) recordActualStopObservations(journeyID string, event *VehicleUpdateEvent) error {
+	if event == nil || event.VehicleLocationUpdate == nil || len(event.VehicleLocationUpdate.ActualStopUpdates) == 0 {
+		return nil
+	}
+	currentTime := event.RecordedAt
+	if currentTime.IsZero() {
+		currentTime = time.Now()
+	}
+	serviceDate, err := time.Parse(ctdf.YearMonthDayFormat, event.VehicleLocationUpdate.Timeframe)
+	if err != nil {
+		return fmt.Errorf("invalid realtime timeframe %q: %w", event.VehicleLocationUpdate.Timeframe, err)
+	}
+	cachedJourney, err := consumer.getCachedTrackedJourney(journeyID, currentTime)
+	if err != nil {
+		return err
+	}
+	if cachedJourney.Journey == nil {
+		return fmt.Errorf("journey %s could not be loaded", journeyID)
+	}
+	if cachedJourney.Journey.Availability != nil && !cachedJourney.Journey.Availability.MatchDate(serviceDate) {
+		return nil
+	}
+	actualJourney := &ctdf.RealtimeJourney{
+		PrimaryIdentifier: journeyID,
+		Journey:           cachedJourney.Journey,
+		Service:           cachedJourney.Journey.Service,
+		JourneyRunDate:    serviceDate,
+	}
+	return queueActualStopObservations(context.Background(), actualJourney, cachedJourney.StopOccurrences,
+		event.VehicleLocationUpdate.ActualStopUpdates, event, currentTime)
 }
 
 func (consumer *BatchConsumer) identifyStop(sourceType string, identifyingInformation map[string]string) string {
