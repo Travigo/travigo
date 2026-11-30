@@ -19,6 +19,7 @@ type storedRealtimeJourney struct {
 	Journey                    *storedJourney                      `json:"j,omitempty"`
 	Service                    *storedService                      `json:"s,omitempty"`
 	JourneyRunDate             time.Time                           `json:"jrd,omitempty"`
+	SourceTripID               string                              `json:"tid,omitempty"`
 	CreationDateTime           time.Time                           `json:"cdt,omitempty"`
 	ModificationDateTime       time.Time                           `json:"mdt"`
 	TimeoutDurationMinutes     int                                 `json:"to,omitempty"`
@@ -177,6 +178,7 @@ func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney)
 		ActivelyTracked:            realtimeJourney.ActivelyTracked,
 		Service:                    storedServiceFromCTDF(realtimeJourney.Service),
 		JourneyRunDate:             realtimeJourney.JourneyRunDate,
+		SourceTripID:               realtimeJourney.SourceTripID,
 		CreationDateTime:           realtimeJourney.CreationDateTime,
 		ModificationDateTime:       realtimeJourney.ModificationDateTime,
 		TimeoutDurationMinutes:     realtimeJourney.TimeoutDurationMinutes,
@@ -339,6 +341,7 @@ func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney 
 		Journey:                    stored.Journey.toCTDF(),
 		Service:                    stored.Service.toCTDF(),
 		JourneyRunDate:             stored.JourneyRunDate,
+		SourceTripID:               stored.SourceTripID,
 		CreationDateTime:           stored.CreationDateTime,
 		ModificationDateTime:       stored.ModificationDateTime,
 		TimeoutDurationMinutes:     stored.TimeoutDurationMinutes,

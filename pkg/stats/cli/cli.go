@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/elastic_client"
 	"github.com/travigo/travigo/pkg/redis_client"
+	"github.com/travigo/travigo/pkg/stats"
 	"github.com/travigo/travigo/pkg/stats/calculator"
 	"github.com/travigo/travigo/pkg/stats/web_api"
 	"github.com/urfave/cli/v2"
@@ -68,11 +70,13 @@ func RegisterCLI() *cli.Command {
 					}
 
 					objectNames := strings.Split(c.String("object"), ",")
+					var dailyStatsErr error
 
 					for _, objectName := range objectNames {
 						log.Info().Str("type", objectName).Msg("Updating stats")
 
 						var statsData interface{}
+						var elasticStatsData interface{}
 
 						switch objectName {
 						case "services":
@@ -84,13 +88,22 @@ func RegisterCLI() *cli.Command {
 						case "servicealerts":
 							statsData = calculator.GetServiceAlerts()
 						case "realtimejourneys":
-							statsData = calculator.GetRealtimeJourneys()
+							dailyStatsErr = errors.Join(dailyStatsErr, stats.PublishRealtimeJourneyDailySnapshots(c.Context, time.Now()))
+							realtimeJourneyStats := calculator.GetRealtimeJourneys()
+							statsData = realtimeJourneyStats
+							// Keep service IDs out of the Elasticsearch time series, where
+							// each ID would become a separate field and repeated payload.
+							realtimeJourneyStats.Services = nil
+							elasticStatsData = realtimeJourneyStats
 						default:
 							log.Error().Str("type", objectName).Msg("Unknown type")
 							continue
 						}
 
-						log.Info().Str("type", objectName).Interface("stats", statsData).Msg("Calculated")
+						if elasticStatsData == nil {
+							elasticStatsData = statsData
+						}
+						log.Info().Str("type", objectName).Interface("stats", elasticStatsData).Msg("Calculated")
 
 						recordStatsData := calculator.RecordStatsData{
 							Type:      objectName,
@@ -103,11 +116,12 @@ func RegisterCLI() *cli.Command {
 						statsCollection.UpdateOne(context.Background(), bson.M{"type": objectName}, bson.M{"$set": recordStatsData}, options.Update().SetUpsert(true))
 
 						// Publish stats to Elasticsearch
+						recordStatsData.Stats = elasticStatsData
 						elasticEvent, _ := json.Marshal(recordStatsData)
 						elastic_client.IndexRequest("overall-stats-1", bytes.NewReader(elasticEvent))
 					}
 
-					return nil
+					return dailyStatsErr
 				},
 			},
 		},

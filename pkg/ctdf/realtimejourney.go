@@ -19,6 +19,8 @@ type RealtimeJourney struct {
 	Service *Service `groups:"internal"`
 
 	JourneyRunDate time.Time `groups:"basic"`
+	// SourceTripID distinguishes runs when the live ID is reused by the feed.
+	SourceTripID string `json:"-" bson:"-"`
 
 	CreationDateTime     time.Time `groups:"detailed"`
 	ModificationDateTime time.Time `groups:"basic"`

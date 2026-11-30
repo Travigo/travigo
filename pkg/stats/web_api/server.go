@@ -18,6 +18,8 @@ func SetupServer(listen string) {
 	routes.IdentificationRateRouter(group.Group("/identification_rate"))
 
 	group.Get("calculated", routes.CalculatedRoute)
+	group.Get("realtimejourneys/daily", routes.RealtimeJourneyDailyRoute)
+	group.Get("realtimejourneys/coverage", routes.RealtimeJourneyCoverageRoute)
 
 	webApp.Listen(listen)
 }

@@ -281,7 +281,7 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 	}
 
 	if realtimeJourney == nil {
-		journeyDate := time.Now() // TODO may not always be correct?
+		journeyDate := now.In(validatedStopTimezone("Europe/London"))
 
 		realtimeJourney = &ctdf.RealtimeJourney{
 			PrimaryIdentifier:      realtimeJourneyID,
@@ -312,6 +312,14 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 		if snapshot != nil && strings.TrimSpace(os.Getenv(dvlaves.APIKeyEnvironmentVariable)) != "" {
 			realtimeJourney.VehicleRegistration = dvlaves.RegistrationFromVehicleRef(predictions[0].VehicleID)
 		}
+	}
+	if tripID := predictions[0].TripID; tripID != "" {
+		// TfL can reuse the runtime key for another trip with the same
+		// vehicle and destination. Its arrival feed has no service date.
+		if realtimeJourney.SourceTripID != "" && realtimeJourney.SourceTripID != tripID {
+			realtimeJourney.JourneyRunDate = now.In(validatedStopTimezone("Europe/London"))
+		}
+		realtimeJourney.SourceTripID = tripID
 	}
 	if snapshot != nil {
 		realtimeJourney.RecordVehicleRef(predictions[0].VehicleID, datasource)

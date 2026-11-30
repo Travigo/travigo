@@ -21,6 +21,7 @@ type RealtimeJourneyStats struct {
 	Datasets       map[string]int
 	Providers      map[string]int
 	Countries      map[string]int
+	Services       map[string]int `json:",omitempty"` // Active tracked realtime journeys by service identifier.
 }
 
 func GetRealtimeJourneys() RealtimeJourneyStats {
@@ -33,6 +34,7 @@ func GetRealtimeJourneys() RealtimeJourneyStats {
 	features := map[string]int{}
 	datasources := map[string]int{}
 	providers := map[string]int{}
+	services := map[string]int{}
 
 	ctx := context.Background()
 
@@ -96,9 +98,13 @@ func GetRealtimeJourneys() RealtimeJourneyStats {
 				if realtimeJourney.Service != nil {
 					transportTypes[realtimeJourney.Service.TransportType] += 1
 				}
-
-				datasources[realtimeJourney.DataSource.DatasetID] += 1
-				providers[realtimeJourney.DataSource.ProviderID] += 1
+				if serviceID := realtimeJourneyServiceID(realtimeJourney); serviceID != "" {
+					services[serviceID] += 1
+				}
+				if realtimeJourney.DataSource != nil {
+					datasources[realtimeJourney.DataSource.DatasetID] += 1
+					providers[realtimeJourney.DataSource.ProviderID] += 1
+				}
 
 				// Features
 				if realtimeJourney.Occupancy.OccupancyAvailable {
@@ -128,7 +134,24 @@ func GetRealtimeJourneys() RealtimeJourneyStats {
 		Providers:            providers,
 		Countries:            countCountries(datasources),
 		NotActivelyTracked:   numberActiveRealtimeJourneysNotActivelyTracked,
+		Services:             services,
 	}
+}
+
+func realtimeJourneyServiceID(journey *ctdf.RealtimeJourney) string {
+	if journey == nil {
+		return ""
+	}
+	if journey.Service != nil && journey.Service.PrimaryIdentifier != "" {
+		return journey.Service.PrimaryIdentifier
+	}
+	if journey.Journey == nil {
+		return ""
+	}
+	if journey.Journey.Service != nil && journey.Journey.Service.PrimaryIdentifier != "" {
+		return journey.Journey.Service.PrimaryIdentifier
+	}
+	return journey.Journey.ServiceRef
 }
 
 func applyRealtimeJourneyRailOverlays(ctx context.Context, identifiers []string, journeys []*ctdf.RealtimeJourney) {

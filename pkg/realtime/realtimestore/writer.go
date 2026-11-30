@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
@@ -37,7 +38,7 @@ const (
 // before it could be saved.
 var ErrRealtimeJourneyConflict = errors.New("realtime journey changed during update")
 
-var saveRealtimeJourneySnapshotScript = redis.NewScript(`
+var saveRealtimeJourneySnapshotScript = redis.NewScript(recordDailyJourneyStatsLua + `
 local current = redis.call('GET', KEYS[1])
 if (current or '') ~= ARGV[1] then
 	return 0
@@ -49,6 +50,10 @@ if ARGV[5] ~= '' then
 	redis.call('XADD', KEYS[#KEYS], '*', 'journey', ARGV[4], 'created', ARGV[6], 'registration', ARGV[5])
 	mappingEnd = mappingEnd - 1
 end
+local tracksDailyStats = ARGV[8] ~= ''
+if tracksDailyStats then
+	mappingEnd = mappingEnd - 2
+end
 
 local ttl = ARGV[3]
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
@@ -56,14 +61,18 @@ for index = 4, mappingEnd do
 	redis.call('SET', KEYS[index], ARGV[4], 'EX', ttl)
 end
 
-if ARGV[7] then
-	redis.call('SET', KEYS[2], ARGV[7], 'EX', ttl)
+if ARGV[10] then
+	redis.call('SET', KEYS[2], ARGV[10], 'EX', ttl)
 	-- Keep the overlay even if the geo-index update fails.
-	if ARGV[8] then
-		redis.pcall('GEOADD', KEYS[3], ARGV[8], ARGV[9], ARGV[4])
+	if ARGV[11] then
+		redis.pcall('GEOADD', KEYS[3], ARGV[11], ARGV[12], ARGV[4])
 	else
 		redis.pcall('ZREM', KEYS[3], ARGV[4])
 	end
+end
+
+if tracksDailyStats and recordDailyJourneyStats(KEYS[mappingEnd + 1], KEYS[mappingEnd + 2], ARGV[7], ARGV[8], ARGV[9]) == 0 then
+	return 2
 end
 
 return 1
@@ -122,14 +131,26 @@ func SaveRealtimeJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJour
 	}
 
 	timeoutDuration := realtimeJourneyExpiration(realtimeJourney.TimeoutDurationMinutes)
+	observation := journeyStatsObservation(realtimeJourney, time.Now())
+	var dailyStatsResult *redis.Cmd
 
 	_, err = redis_client.Client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.Set(ctx, realtimeJourneyDetailsKey(realtimeJourney.PrimaryIdentifier), realtimeJourneyJSON, timeoutDuration)
+		key := realtimeJourneyDetailsKey(realtimeJourney.PrimaryIdentifier)
+		if observation.run == "" {
+			pipe.Set(ctx, key, realtimeJourneyJSON, timeoutDuration)
+		} else {
+			keys := append([]string{key}, observation.keys()...)
+			dailyStatsResult = saveRealtimeJourneyWithDailyStatsScript.Eval(ctx, pipe, keys,
+				realtimeJourneyJSON, int64(timeoutDuration/time.Second), observation.expires, observation.run, observation.service)
+		}
 		queueRealtimeJourneyMappings(ctx, pipe, realtimeJourney, timeoutDuration)
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if dailyStatsResult != nil && dailyStatsResult.Val() == int64(0) {
+		log.Warn().Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Realtime journey saved but daily stats update failed")
 	}
 
 	publishRealtimeJourneyEvents(previousRealtimeJourney, realtimeJourney, previousRealtimeJourneyKnown)
@@ -223,13 +244,18 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 	for mappingType, identifier := range snapshot.Journey.OtherIdentifiers {
 		keys = append(keys, realtimeJourneyMappingKey(mappingType, identifier))
 	}
+	observation := journeyStatsObservation(snapshot.Journey, time.Now())
+	if observation.run != "" {
+		keys = append(keys, observation.keys()...)
+	}
 	registration, createdAt := "", ""
 	if len(snapshot.raw) == 0 && snapshot.Journey.VehicleRegistration != "" {
 		keys = append(keys, VehicleEnrichmentStream)
 		registration = snapshot.Journey.VehicleRegistration
 		createdAt = snapshot.Journey.CreationDateTime.Format(time.RFC3339Nano)
 	}
-	args := []interface{}{snapshot.raw, realtimeJourneyJSON, int64(timeoutDuration / time.Second), snapshot.identifier, registration, createdAt}
+	args := []interface{}{snapshot.raw, realtimeJourneyJSON, int64(timeoutDuration / time.Second), snapshot.identifier, registration, createdAt,
+		observation.expires, observation.run, observation.service}
 	if snapshot.location != nil {
 		args = append(args, snapshot.location)
 		if snapshot.point != nil {
@@ -242,6 +268,9 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 	}
 	if result == 0 {
 		return ErrRealtimeJourneyConflict
+	}
+	if result == 2 {
+		log.Warn().Str("journey", snapshot.identifier).Msg("Realtime journey saved but daily stats update failed")
 	}
 	publishRealtimeJourneyEvents(snapshot.previous, snapshot.Journey, true)
 	return nil
