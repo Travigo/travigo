@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -35,13 +34,16 @@ type siriStopCandidate struct {
 	ServiceRef         string
 	Direction          string
 	DepartureTime      time.Time
+	DepartureTimezone  string
 	DestinationDisplay string
 	Availability       *ctdf.Availability
 	Calls              bson.RawValue
 
-	pathOnce sync.Once
-	path     []ctdf.JourneyCall
-	pathErr  error
+	pathOnce   sync.Once
+	pathMutex  sync.RWMutex
+	pathLoaded bool
+	path       []ctdf.JourneyCall
+	pathErr    error
 }
 
 type siriCandidateRows struct {
@@ -66,7 +68,7 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 	key := collection.Database().Name() + "\x00" + collection.Name() + "\x00" + string(keyFields)
 	if entry, ok := siriStopCandidates.lookup(key); ok {
 		telemetry.Add(telemetry.SiriStopCandidateCacheHit, 1)
-		return entry.value.forStopEvent(key, date, exactDeparture, direction)
+		return entry.value.forStopEvent(key, date, exactDeparture, direction, originString(origin), originString(destination))
 	}
 	value, err, _ := siriStopCandidates.loads.Do(key, func() (any, error) {
 		if entry, ok := siriStopCandidates.lookup(key); ok {
@@ -93,7 +95,12 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 	if err != nil {
 		return siriJourneyCandidates{}, err
 	}
-	return value.(siriCandidateRows).forStopEvent(key, date, exactDeparture, direction)
+	return value.(siriCandidateRows).forStopEvent(key, date, exactDeparture, direction, originString(origin), originString(destination))
+}
+
+func originString(value any) string {
+	valueString, _ := value.(string)
+	return valueString
 }
 
 func loadSiriStopRows(collection *mongo.Collection, services, origin, destination any) (siriCandidateRows, error) {
@@ -159,73 +166,202 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 	return rows, err
 }
 
-func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, direction string) (siriJourneyCandidates, error) {
+func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, direction, origin, destination string) (siriJourneyCandidates, error) {
 	candidates := siriJourneyCandidates{count: rows.count}
-	var activeRows []int
-	for index, row := range rows.rows {
-		if !aimed.IsZero() && sameDepartureMinute(row.DepartureTime.UTC(), aimed) {
-			candidates.exactCount++
-		}
+	activeByID := make(map[string]*siriStopCandidate, len(rows.rows))
+	for _, row := range rows.rows {
 		if row.Availability == nil || !row.Availability.MatchDate(date) {
 			continue
 		}
-		activeRows = append(activeRows, index)
+		activeByID[row.PrimaryIdentifier] = row
 		candidates.available = append(candidates.available, &ctdf.Journey{
 			PrimaryIdentifier: row.PrimaryIdentifier, ServiceRef: row.ServiceRef, Direction: row.Direction,
-			DepartureTime: row.DepartureTime, DestinationDisplay: row.DestinationDisplay, Availability: row.Availability,
+			DepartureTime: row.DepartureTime, DepartureTimezone: row.DepartureTimezone,
+			DestinationDisplay: row.DestinationDisplay, Availability: row.Availability,
 		})
 	}
 
+	for _, journey := range candidates.available {
+		row := activeByID[journey.PrimaryIdentifier]
+		if row == nil {
+			return candidates, fmt.Errorf("decode SIRI journey path %q: candidate row disappeared", journey.PrimaryIdentifier)
+		}
+		if !row.hasCalls() {
+			siriStopCandidates.remove(key)
+			return candidates, fmt.Errorf("decode SIRI journey path %q: journey has no calls array", journey.PrimaryIdentifier)
+		}
+	}
 	if !aimed.IsZero() && rows.count == len(rows.rows) {
-		candidates.exactMatch = rows.exactStopDeparture(candidates, aimed, direction)
-		if candidates.exactMatch != nil {
+		exact, err := rows.exactStopDeparture(candidates, activeByID, aimed, direction, origin, destination)
+		if err != nil {
+			siriStopCandidates.remove(key)
+			return candidates, err
+		}
+		if exact != nil {
+			// A unique endpoint-and-time match makes other decodable paths
+			// irrelevant to this result. Validate the selected path before using
+			// it; if the match is ambiguous, validate every path below because a
+			// malformed row could still hide the correct run.
+			row := activeByID[exact.PrimaryIdentifier]
+			if row == nil {
+				siriStopCandidates.remove(key)
+				return candidates, fmt.Errorf("decode SIRI journey path %q: candidate row disappeared", exact.PrimaryIdentifier)
+			}
+			if err := row.decodePath(); err != nil {
+				siriStopCandidates.remove(key)
+				return candidates, fmt.Errorf("decode SIRI journey path %q: %w", exact.PrimaryIdentifier, err)
+			}
+			exact.Calls = row.path
+			candidates.exactMatch = exact
 			return candidates, nil
 		}
 	}
-	for active, index := range activeRows {
-		row := rows.rows[index]
-		journey := candidates.available[active]
-		row.pathOnce.Do(func() {
-			if row.Calls.Type != 0 {
-				row.pathErr = row.Calls.Unmarshal(&row.path)
-				row.Calls = bson.RawValue{}
-			}
-			if row.pathErr == nil {
-				path := ctdf.Journey{PrimaryIdentifier: row.PrimaryIdentifier, Calls: row.path}
-				row.pathErr = path.ValidatePath()
-			}
-		})
-		if row.pathErr != nil {
+	for _, journey := range candidates.available {
+		row := activeByID[journey.PrimaryIdentifier]
+		if row == nil {
+			return candidates, fmt.Errorf("decode SIRI journey path %q: candidate row disappeared", journey.PrimaryIdentifier)
+		}
+		if err := row.decodePath(); err != nil {
 			siriStopCandidates.remove(key)
-			return candidates, fmt.Errorf("decode SIRI journey path %q: %w", journey.PrimaryIdentifier, row.pathErr)
+			return candidates, fmt.Errorf("decode SIRI journey path %q: %w", journey.PrimaryIdentifier, err)
 		}
 		journey.Calls = row.path
 	}
 	return candidates, nil
 }
 
-func (rows siriCandidateRows) exactStopDeparture(candidates siriJourneyCandidates, aimed time.Time, direction string) *ctdf.Journey {
-	if direction != "1" && direction != "2" {
-		return exactSiriDepartureMatch(candidates, aimed, direction)
+func (row *siriStopCandidate) decodePath() error {
+	row.pathOnce.Do(func() {
+		row.pathMutex.Lock()
+		defer row.pathMutex.Unlock()
+		if row.Calls.Type != bson.TypeArray {
+			row.pathErr = fmt.Errorf("journey %q has no calls array", row.PrimaryIdentifier)
+			return
+		}
+		row.pathErr = row.Calls.Unmarshal(&row.path)
+		if row.pathErr == nil {
+			row.pathLoaded = true
+			row.pathErr = (&ctdf.Journey{PrimaryIdentifier: row.PrimaryIdentifier, Calls: row.path}).ValidatePath()
+		}
+		row.Calls = bson.RawValue{}
+	})
+	return row.pathErr
+}
+
+func (row *siriStopCandidate) hasCalls() bool {
+	row.pathMutex.RLock()
+	defer row.pathMutex.RUnlock()
+	return row.pathLoaded || row.Calls.Type == bson.TypeArray
+}
+
+func (rows siriCandidateRows) exactStopDeparture(candidates siriJourneyCandidates, activeByID map[string]*siriStopCandidate, aimed time.Time, direction, origin, destination string) (*ctdf.Journey, error) {
+	preferred := preferredSiriDirection(candidates.available, direction)
+	if len(preferred) == 0 {
+		preferred = candidates.available
 	}
-	count := 0
-	for _, journey := range rows.rows {
-		if journey.Direction == direction || sameDepartureMinute(journey.DepartureTime.UTC(), aimed) {
-			count++
+	var match *ctdf.Journey
+	for _, journey := range preferred {
+		if journey == nil || journey.PrimaryIdentifier == "" {
+			continue
+		}
+		row := activeByID[journey.PrimaryIdentifier]
+		if row == nil {
+			return nil, fmt.Errorf("decode SIRI journey path %q: candidate row disappeared", journey.PrimaryIdentifier)
+		}
+		matches, err := row.matchesExactDeparture(aimed, journey.DepartureTimezone, origin, destination)
+		if err != nil {
+			return nil, fmt.Errorf("inspect SIRI journey path %q: %w", journey.PrimaryIdentifier, err)
+		}
+		if !matches {
+			continue
+		}
+		if match != nil {
+			return nil, nil
+		}
+		match = journey
+	}
+	return match, nil
+}
+
+type siriStopTimeCall struct {
+	StopRef   string    `bson:"stopref"`
+	Arrival   time.Time `bson:"arrival"`
+	Departure time.Time `bson:"departure"`
+	Start     bool      `bson:"start"`
+	End       bool      `bson:"end"`
+}
+
+func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, origin, destination string) (bool, error) {
+	row.pathMutex.RLock()
+	defer row.pathMutex.RUnlock()
+	if row.pathLoaded {
+		journey := &ctdf.Journey{
+			PrimaryIdentifier: row.PrimaryIdentifier, DepartureTime: row.DepartureTime,
+			DepartureTimezone: row.DepartureTimezone, Calls: row.path,
+		}
+		return exactSiriDepartureMatchAtStops(siriJourneyCandidates{available: []*ctdf.Journey{journey}}, aimed, "", origin, destination) == journey, nil
+	}
+	if row.Calls.Type != bson.TypeArray {
+		return false, fmt.Errorf("journey has no calls array")
+	}
+	values, err := bson.Raw(row.Calls.Array()).Values()
+	if err != nil {
+		return false, err
+	}
+	calls := make([]siriStopTimeCall, 0, len(values))
+	for index, value := range values {
+		if value.Type != bson.TypeEmbeddedDocument {
+			return false, fmt.Errorf("call %d is not a document", index)
+		}
+		var call siriStopTimeCall
+		if err := bson.Unmarshal(value.Document(), &call); err != nil {
+			return false, fmt.Errorf("decode call %d: %w", index, err)
+		}
+		calls = append(calls, call)
+	}
+	if origin == "" {
+		if destination != "" {
+			found := false
+			for _, call := range calls {
+				if call.StopRef == destination {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false, nil
+			}
+		}
+		return sameSiriScheduleMinute(row.DepartureTime, aimed, timezone), nil
+	}
+	for index, call := range calls {
+		if call.StopRef != origin || (destination != "" && !siriStopTimeCallsConnect(calls, index, destination)) {
+			continue
+		}
+		departure := call.Departure
+		if departure.IsZero() {
+			departure = call.Arrival
+		}
+		if sameSiriScheduleMinute(departure, aimed, timezone) {
+			return true, nil
 		}
 	}
-	if count >= siriExactCandidateLimit {
-		return nil
+	return false, nil
+}
+
+func siriStopTimeCallsConnect(calls []siriStopTimeCall, originIndex int, destination string) bool {
+	if originIndex < 0 || originIndex >= len(calls) || calls[originIndex].End {
+		return false
 	}
-	match := exactSiriDepartureMatch(candidates, aimed, direction)
-	// Some feeds send a numeric direction while the timetable stores another
-	// convention. Only ignore it when no preferred-direction journey runs.
-	if match == nil && !slices.ContainsFunc(candidates.available, func(journey *ctdf.Journey) bool {
-		return journey.Direction == direction
-	}) {
-		match = exactSiriDepartureMatch(candidates, aimed, "")
+	for index := originIndex; index+1 < len(calls); index++ {
+		if calls[index].End || calls[index+1].Start {
+			return false
+		}
+		if calls[index+1].StopRef == destination {
+			return true
+		}
 	}
-	return match
+	return false
 }
 
 func findSiriStopIDs(collection *mongo.Collection, query bson.M, index string) ([]primitive.ObjectID, bool, error) {

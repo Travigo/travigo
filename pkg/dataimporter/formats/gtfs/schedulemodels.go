@@ -47,16 +47,18 @@ type Route struct {
 }
 
 type Trip struct {
-	RouteID              string `csv:"route_id"`
-	ServiceID            string `csv:"service_id"`
-	ID                   string `csv:"trip_id"`
-	Headsign             string `csv:"trip_headsign"`
-	Name                 string `csv:"trip_short_name"`
-	BlockID              string `csv:"block_id"`
-	ShapeID              string `csv:"shape_id"`
-	WheelchairAccessible int8   `csv:"wheelchair_accessible"`
-	BikesAllowed         int8   `csv:"bikes_allowed"`
-	DirectionID          bool   `csv:"direction_id"`
+	RouteID                  string `csv:"route_id"`
+	ServiceID                string `csv:"service_id"`
+	ID                       string `csv:"trip_id"`
+	Headsign                 string `csv:"trip_headsign"`
+	Name                     string `csv:"trip_short_name"`
+	BlockID                  string `csv:"block_id"`
+	ShapeID                  string `csv:"shape_id"`
+	WheelchairAccessible     int8   `csv:"wheelchair_accessible"`
+	BikesAllowed             int8   `csv:"bikes_allowed"`
+	DirectionID              string `csv:"direction_id"`
+	VehicleJourneyCode       string `csv:"vehicle_journey_code"`
+	TicketMachineJourneyCode string `csv:"ticket_machine_journey_code"`
 }
 
 type StopTime struct {

@@ -20,6 +20,9 @@ const XSDDateTimeWithFractionalFormat = "2006-01-02T15:04:05.999999-07:00"
 type Journey struct {
 	PrimaryIdentifier string            `groups:"basic,departures-llm,departureboard-cache,web-board,web-journey,web-planner,web-saved,web-notification" bson:",omitempty"`
 	OtherIdentifiers  map[string]string `groups:"basic,departureboard-cache" json:",omitempty" bson:",omitempty"`
+	// RealtimeIdentifiers stores normalized matching keys that should not be
+	// exposed through public journey representations.
+	RealtimeIdentifiers map[string]string `groups:"internal" json:"-" bson:"realtimeidentifiers,omitempty"`
 
 	CreationDateTime     time.Time `groups:"detailed" bson:",omitempty"`
 	ModificationDateTime time.Time `groups:"detailed" bson:",omitempty"`

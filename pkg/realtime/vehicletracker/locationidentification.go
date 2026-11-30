@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -18,6 +20,7 @@ import (
 const locationCandidateDistanceMetres = 150
 const locationCandidateMarginMetres = 30
 const maxLocationCandidates = 100
+const maxLocationCandidateScan = 5000
 
 type locationJourneyCandidate struct {
 	journeyID string
@@ -44,11 +47,11 @@ func (consumer *BatchConsumer) identifyJourneyFromLocation(event *VehicleUpdateE
 	}
 
 	history := loadVehicleJourneyHistory(context.Background(), event)
-	return matchLocationJourney(serviceIDs, serviceDate, event.VehicleLocationUpdate.Location, history)
+	return matchLocationJourney(serviceIDs, serviceDate, event.VehicleLocationUpdate.Location, history, sourceType, information)
 }
 
-func matchLocationJourney(serviceIDs []string, serviceDate time.Time, location ctdf.Location, history *vehicleJourneyHistory) string {
-	journeys, err := loadLocationCandidates(serviceIDs, serviceDate)
+func matchLocationJourney(serviceIDs []string, serviceDate time.Time, location ctdf.Location, history *vehicleJourneyHistory, sourceType string, information map[string]string) string {
+	journeys, err := loadLocationCandidates(serviceIDs, serviceDate, sourceType, information)
 	if err != nil {
 		return ""
 	}
@@ -75,7 +78,7 @@ func matchLocationJourney(serviceIDs []string, serviceDate time.Time, location c
 	return selectLocationCandidate(candidates)
 }
 
-func loadLocationCandidates(serviceIDs []string, serviceDate time.Time) ([]*ctdf.Journey, error) {
+func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceType string, information map[string]string) ([]*ctdf.Journey, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.LocationCandidateQuery, time.Since(started)) }()
 	ctx := context.Background()
@@ -83,18 +86,36 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time) ([]*ctdf
 	// The winning journey is loaded normally when its realtime update is applied.
 	projection := bson.M{
 		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
+		"departuretime": 1, "departuretimezone": 1,
 		"calls.stopref": 1, "calls.start": 1, "calls.end": 1, "calls.outgoing.trackref": 1,
+		"calls.arrival": 1, "calls.departure": 1,
 	}
-	cursor, err := database.GetCollection("journeys").Find(ctx, bson.M{
+	query := bson.M{
 		"serviceref": bson.M{"$in": serviceIDs},
-	}, options.Find().SetProjection(projection).SetLimit(maxLocationCandidates))
+	}
+	if sourceType == "siri-vm" {
+		if origin := locationSIRIStopRef(information["OriginRef"]); origin != "" {
+			query["originstoprefs"] = origin
+		}
+		if destination := locationSIRIStopRef(information["DestinationRef"]); destination != "" {
+			query["destinationstoprefs"] = destination
+		}
+	}
+	cursor, err := database.GetCollection("journeys").Find(ctx, query, options.Find().SetProjection(projection).SetLimit(maxLocationCandidateScan+1))
 	if err != nil {
 		return nil, err
 	}
 	defer cursor.Close(ctx)
 
 	var journeys []*ctdf.Journey
+	scanned := 0
 	for cursor.Next(ctx) {
+		scanned++
+		if scanned > maxLocationCandidateScan {
+			// Do not consume an unbounded historical service set or select from
+			// an arbitrary prefix when the configured safety budget is exceeded.
+			return nil, nil
+		}
 		var journey ctdf.Journey
 		if err := cursor.Decode(&journey); err != nil || journey.PrimaryIdentifier == "" {
 			continue
@@ -105,9 +126,184 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time) ([]*ctdf
 		if len(journey.Calls) == 0 || journey.ValidatePath() != nil {
 			continue
 		}
+		if sourceType == "siri-vm" && !locationJourneyMatchesSiriEndpoints(&journey, locationSIRIStopRef(information["OriginRef"]), locationSIRIStopRef(information["DestinationRef"])) {
+			continue
+		}
+		if !locationJourneyMatchesDeparture(&journey, sourceType, information) {
+			continue
+		}
 		journeys = append(journeys, &journey)
+		if len(journeys) > maxLocationCandidates {
+			// Do not choose from an arbitrary prefix of active runs. A busy route
+			// needs another discriminator before spatial matching can be trusted.
+			return nil, nil
+		}
 	}
 	return journeys, cursor.Err()
+}
+
+func locationJourneyMatchesDeparture(journey *ctdf.Journey, sourceType string, information map[string]string) bool {
+	if journey == nil {
+		return false
+	}
+	if sourceType == "siri-vm" {
+		raw := strings.TrimSpace(information["OriginAimedDepartureTime"])
+		if raw == "" {
+			return true
+		}
+		aimed, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return false
+		}
+		origin := locationSIRIStopRef(information["OriginRef"])
+		destination := locationSIRIStopRef(information["DestinationRef"])
+		var departures []time.Time
+		if origin == "" {
+			departure := journey.DepartureTime
+			if departure.IsZero() && len(journey.Calls) > 0 {
+				departure = journey.Calls[0].Departure
+			}
+			departures = append(departures, departure)
+		} else {
+			for index, call := range journey.Calls {
+				if call.StopRef != origin || (destination != "" && !locationJourneyCallsConnect(journey, index, destination)) {
+					continue
+				}
+				departure := call.Departure
+				if departure.IsZero() {
+					departure = call.Arrival
+				}
+				departures = append(departures, departure)
+			}
+		}
+		aimedMinutes := clockMinutes(aimed, journey.DepartureTimezone)
+		for _, departure := range departures {
+			if clockWithinMinutes(departure, aimedMinutes, 5) {
+				return true
+			}
+		}
+		return false
+	}
+	if sourceType == "GTFS-RT" {
+		raw := strings.TrimSpace(information["TripStartTime"])
+		if raw == "" {
+			return true
+		}
+		aimedMinutes, ok := parseLocationClock(raw)
+		if !ok {
+			return false
+		}
+		departure := journey.DepartureTime
+		if departure.IsZero() && len(journey.Calls) > 0 {
+			departure = journey.Calls[0].Departure
+		}
+		return clockWithinMinutes(departure, aimedMinutes, 5)
+	}
+	return true
+}
+
+func locationJourneyCallsConnect(journey *ctdf.Journey, originIndex int, destination string) bool {
+	if journey == nil || originIndex < 0 || originIndex >= len(journey.Calls) || journey.Calls[originIndex].End {
+		return false
+	}
+	for index := originIndex; index+1 < len(journey.Calls); index++ {
+		if journey.Calls[index].End || journey.Calls[index+1].Start {
+			return false
+		}
+		if journey.Calls[index+1].StopRef == destination {
+			return true
+		}
+	}
+	return false
+}
+
+func parseLocationClock(value string) (int, bool) {
+	parts := strings.Split(value, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, false
+	}
+	hours, err := strconv.Atoi(parts[0])
+	if err != nil || hours < 0 {
+		return 0, false
+	}
+	minutes, err := strconv.Atoi(parts[1])
+	if err != nil || minutes < 0 || minutes >= 60 {
+		return 0, false
+	}
+	if len(parts) == 3 {
+		seconds, err := strconv.Atoi(parts[2])
+		if err != nil || seconds < 0 || seconds >= 60 {
+			return 0, false
+		}
+	}
+	return (hours%24)*60 + minutes, true
+}
+
+func clockMinutes(value time.Time, timezone string) int {
+	if timezone != "" {
+		if location, err := time.LoadLocation(timezone); err == nil {
+			value = value.In(location)
+		}
+	}
+	return value.Hour()*60 + value.Minute()
+}
+
+func clockWithinMinutes(schedule time.Time, aimedMinutes, allowance int) bool {
+	if schedule.IsZero() {
+		return false
+	}
+	difference := aimedMinutes - (schedule.Hour()*60 + schedule.Minute())
+	if difference > 720 {
+		difference -= 1440
+	} else if difference < -720 {
+		difference += 1440
+	}
+	return difference >= -allowance && difference <= allowance
+}
+
+func locationSIRIStopRef(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "gb-atco-" {
+		return ""
+	}
+	return value
+}
+
+func locationJourneyMatchesSiriEndpoints(journey *ctdf.Journey, origin, destination string) bool {
+	if journey == nil {
+		return false
+	}
+	if origin == "" && destination == "" {
+		return true
+	}
+	if origin == "" {
+		for _, call := range journey.Calls {
+			if call.StopRef == destination {
+				return true
+			}
+		}
+		return false
+	}
+	for index, call := range journey.Calls {
+		if call.StopRef != origin {
+			continue
+		}
+		if destination == "" {
+			return true
+		}
+		if call.End {
+			continue
+		}
+		for later := index + 1; later < len(journey.Calls); later++ {
+			if journey.Calls[later-1].End || journey.Calls[later].Start {
+				break
+			}
+			if journey.Calls[later].StopRef == destination {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (consumer *BatchConsumer) locationCandidateServiceIDs(sourceType string, information map[string]string, observedAt time.Time) []string {

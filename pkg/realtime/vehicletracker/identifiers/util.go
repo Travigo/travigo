@@ -44,13 +44,11 @@ func findPrimaryIdentifiers(collection *mongo.Collection, query bson.M, limit in
 type siriJourneyCandidates struct {
 	available  []*ctdf.Journey
 	count      int
-	exactCount int
 	exactMatch *ctdf.Journey
 }
 
-func getAvailableJourneys(journeysCollection *mongo.Collection, framedVehicleJourneyDate time.Time, query bson.M, exactDeparture time.Time, findOpts ...*options.FindOptions) (siriJourneyCandidates, error) {
-
-	return readSiriCandidates(journeysCollection, framedVehicleJourneyDate, query, exactDeparture, telemetry.SiriCandidateDocuments, true, append(findOpts, siriCandidateProjection)...)
+func getAvailableJourneys(journeysCollection *mongo.Collection, framedVehicleJourneyDate time.Time, query bson.M, _ time.Time, findOpts ...*options.FindOptions) (siriJourneyCandidates, error) {
+	return readSiriCandidates(journeysCollection, framedVehicleJourneyDate, query, telemetry.SiriCandidateDocuments, true, append(findOpts, siriCandidateProjection)...)
 }
 
 var siriCandidateProjection = options.Find().SetProjection(bson.D{
@@ -60,6 +58,7 @@ var siriCandidateProjection = options.Find().SetProjection(bson.D{
 	{Key: "serviceref", Value: 1},
 	{Key: "direction", Value: 1},
 	{Key: "departuretime", Value: 1},
+	{Key: "departuretimezone", Value: 1},
 	{Key: "destinationdisplay", Value: 1},
 	{Key: "availability", Value: 1},
 	{Key: "calls.stopref", Value: 1},
@@ -69,10 +68,10 @@ var siriCandidateProjection = options.Find().SetProjection(bson.D{
 	{Key: "calls.departure", Value: 1},
 })
 
-func readSiriCandidates(collection *mongo.Collection, date time.Time, query bson.M, aimed time.Time, documents telemetry.Counter, includePath bool, opts ...*options.FindOptions) (siriJourneyCandidates, error) {
+func readSiriCandidates(collection *mongo.Collection, date time.Time, query bson.M, documents telemetry.Counter, includePath bool, opts ...*options.FindOptions) (siriJourneyCandidates, error) {
 	var candidates siriJourneyCandidates
 	count, err := scanSiriCandidates(collection, query, documents, includePath, func(journey *ctdf.Journey, _ int) {
-		candidates.add(journey, date, aimed)
+		candidates.add(journey, date)
 	}, opts...)
 	candidates.count = count
 	return candidates, err
@@ -116,15 +115,8 @@ func scanSiriCandidateDocuments(collection *mongo.Collection, query bson.M, docu
 	return count, cursor.Err()
 }
 
-func (candidates *siriJourneyCandidates) add(journey *ctdf.Journey, date, exactDeparture time.Time) {
-	if !exactDeparture.IsZero() && sameDepartureMinute(journey.DepartureTime.UTC(), exactDeparture) {
-		candidates.exactCount++
-	}
+func (candidates *siriJourneyCandidates) add(journey *ctdf.Journey, date time.Time) {
 	if journey.Availability != nil && journey.Availability.MatchDate(date) {
 		candidates.available = append(candidates.available, journey)
 	}
-}
-
-func sameDepartureMinute(left, right time.Time) bool {
-	return left.Hour() == right.Hour() && left.Minute() == right.Minute()
 }

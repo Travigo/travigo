@@ -2,13 +2,66 @@ package siri_vm
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/adjust/rmq/v5"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker"
 )
+
+func TestVehicleUpdatePreservesSIRIJourneyReferencesAndEmptyStops(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	activity := &VehicleActivity{RecordedAtTime: now.Format(time.RFC3339Nano), MonitoredVehicleJourney: &MonitoredVehicleJourney{
+		LineRef: "route-1", OperatorRef: "ABC", VehicleJourneyRef: "raw-vj",
+		OriginRef: "  ", DestinationRef: "gb-atco-12345678901",
+	}}
+	activity.MonitoredVehicleJourney.FramedVehicleJourneyRef.DataFrameRef = now.Format("2006-01-02")
+	activity.MonitoredVehicleJourney.FramedVehicleJourneyRef.DatedVehicleJourneyRef = "dated-vj"
+	activity.Extensions.VehicleJourney.Operational.TicketMachine.JourneyCode = "00042:1"
+	event := vehicleUpdate(activity, datasets.DataSet{}, &ctdf.DataSourceReference{DatasetID: "feed"})
+	if event == nil {
+		t.Fatal("vehicle update was dropped")
+	}
+	info := event.VehicleLocationUpdate.IdentifyingInformation
+	if info["VehicleJourneyRef"] != "raw-vj" || info["DatedVehicleJourneyRef"] != "dated-vj" || info["TicketMachineJourneyCode"] != "00042:1" {
+		t.Fatalf("journey identifiers were conflated or lost: %#v", info)
+	}
+	if info["OriginRef"] != "" || info["DestinationRef"] != "gb-atco-12345678901" {
+		t.Fatalf("stop refs = %q, %q; want empty and one normalized ref", info["OriginRef"], info["DestinationRef"])
+	}
+	if !strings.Contains(event.LocalID, "dated-vj") || !strings.Contains(event.LocalID, "raw-vj") {
+		t.Fatalf("local journey key omits one SIRI reference: %q", event.LocalID)
+	}
+	if event.RecordedAt.Nanosecond() != 0 || event.RecordedAt.Location() != time.UTC {
+		t.Fatalf("RFC3339 timestamp parse = %s", event.RecordedAt)
+	}
+}
+
+func TestSIRIDateTimeAndStopRefNormalization(t *testing.T) {
+	for _, value := range []string{
+		"2026-11-30T10:15:30Z",
+		"2026-11-30T10:15:30.123456789+00:00",
+	} {
+		if _, err := parseSiriDateTime(value); err != nil {
+			t.Errorf("parseSiriDateTime(%q): %v", value, err)
+		}
+	}
+	for input, want := range map[string]string{
+		"":                      "",
+		"  ":                    "",
+		"gb-atco-":              "",
+		"12345678901":           "gb-atco-12345678901",
+		"gb-atco-12345678901":   "gb-atco-12345678901",
+		" gb-atco-12345678901 ": "gb-atco-12345678901",
+	} {
+		if got := formatGBStopRef(input); got != want {
+			t.Errorf("formatGBStopRef(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
 
 func TestObservationBatchPreservesChangesAndPublishesLatestPosition(t *testing.T) {
 	now := time.Now().UTC()

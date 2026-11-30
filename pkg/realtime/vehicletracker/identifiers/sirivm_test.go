@@ -32,6 +32,29 @@ func TestSameServiceNameNormalizesCommonPresentationDifferences(t *testing.T) {
 	}
 }
 
+func TestSiriJourneyCacheKeyIncludesEveryServiceNameAndAbsoluteDepartureMinute(t *testing.T) {
+	date := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	base := SiriVM{SourceDataset: "source", IdentifyingInformation: map[string]string{
+		"LinkedDataset": "schedule", "OperatorRef": "operator", "PublishedLineName": "12",
+		"ServiceNameRef": "service-a", "OriginAimedDepartureTime": "2026-11-30T10:00:00Z",
+	}}
+	baseKey := base.journeyCacheKey(date)
+	otherServiceName := SiriVM{SourceDataset: base.SourceDataset, IdentifyingInformation: map[string]string{
+		"LinkedDataset": "schedule", "OperatorRef": "operator", "PublishedLineName": "12",
+		"ServiceNameRef": "service-b", "OriginAimedDepartureTime": "2026-11-30T10:00:00Z",
+	}}
+	if otherServiceName.journeyCacheKey(date) == baseKey {
+		t.Fatal("cache key ignored ServiceNameRef when PublishedLineName was present")
+	}
+	differentInstant := SiriVM{SourceDataset: base.SourceDataset, IdentifyingInformation: map[string]string{
+		"LinkedDataset": "schedule", "OperatorRef": "operator", "PublishedLineName": "12",
+		"ServiceNameRef": "service-a", "OriginAimedDepartureTime": "2026-11-30T10:00:00+01:00",
+	}}
+	if differentInstant.journeyCacheKey(date) == baseKey {
+		t.Fatal("cache key collided for different absolute departure times with the same wall clock")
+	}
+}
+
 func TestSiriServicesIncludeMergedServiceAliases(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("source service refs", func(mt *mtest.T) {
@@ -100,7 +123,6 @@ func TestSiriReportsCandidatesForEachAttemptedFallback(t *testing.T) {
 				bson.D{{Key: "primaryidentifier", Value: "service"}, {Key: "servicename", Value: "1"}}),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, unavailable),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch),
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, wrongDirection, available, unavailable),
 		)
 
@@ -128,16 +150,15 @@ func TestSiriReportsCandidatesForEachAttemptedFallback(t *testing.T) {
 			}
 		}
 		commands := mt.GetAllStartedEvents()
-		if len(commands) != 6 {
-			mt.Fatalf("sent %d MongoDB commands, want 6", len(commands))
+		if len(commands) != 5 {
+			mt.Fatalf("sent %d MongoDB commands, want 5", len(commands))
 		}
-		for n, field := range []string{"otheridentifiers.GTFS-TripID", "otheridentifiers.TicketMachineJourneyCode"} {
-			filter := commands[n+2].Command.Lookup("filter").Document()
-			if filter.Lookup(field).StringValue() != "trip" || filter.Lookup("serviceref", "$in", "0").StringValue() != "service" {
-				mt.Fatalf("unexpected reference filter %v", filter)
-			}
+		filter := commands[2].Command.Lookup("filter").Document()
+		clauses, err := filter.Lookup("$or").Array().Values()
+		if err != nil || len(clauses) != 5 || filter.Lookup("serviceref", "$in", "0").StringValue() != "service" {
+			mt.Fatalf("unexpected indexed reference filter %v", filter)
 		}
-		filter := commands[5].Command.Lookup("filter").Document()
+		filter = commands[4].Command.Lookup("filter").Document()
 		if filter.Lookup("originstoprefs").StringValue() != "origin" {
 			mt.Fatalf("unexpected stop filter %v", filter)
 		}
@@ -153,6 +174,181 @@ func TestSiriReportsCandidatesForEachAttemptedFallback(t *testing.T) {
 func TestSameServiceNameDoesNotMatchDifferentRoutes(t *testing.T) {
 	if sameServiceName("25", "26") {
 		t.Fatal("different service names matched")
+	}
+}
+
+func TestSiriServiceNamesPreferExactMatchesBeforeSuffixFallback(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("exact over number suffix", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".services", mtest.FirstBatch,
+			bson.D{{Key: "primaryidentifier", Value: "numeric-route"}, {Key: "servicename", Value: "25"}, {Key: "operatorref", Value: "op"}},
+			bson.D{{Key: "primaryidentifier", Value: "named-route"}, {Key: "servicename", Value: "Route 25"}, {Key: "operatorref", Value: "op"}},
+		))
+		got, err := getSiriServices(&ctdf.Operator{PrimaryIdentifier: "op"}, "Route 25")
+		if err != nil || strings.Join(got, ",") != "named-route" {
+			mt.Fatalf("services = %v, %v; want exact named-route only", got, err)
+		}
+	})
+}
+
+func TestSiriDatedJourneyReferenceUsesNormalizedTicketMachineCode(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("leading zeroes preserved", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+		departure := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+"."+mt.Coll.Name(), mtest.FirstBatch, bson.D{
+			{Key: "primaryidentifier", Value: "ticket-machine-run"},
+			{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}},
+			{Key: "departuretime", Value: departure},
+			{Key: "calls", Value: siriTestCalls("origin", "destination", departure, departure, departure.Add(10*time.Minute))},
+		}))
+		identifier := SiriVM{CurrentTime: day, IdentifyingInformation: map[string]string{
+			"DatedVehicleJourneyRef": "00042:1", "OriginAimedDepartureTime": "2026-11-10T10:00:00Z",
+		}}
+		journey, err := identifier.findReferencedJourneyByIdentifiers(mt.Coll, day, []string{"service"}, []siriIdentifierValue{
+			{field: "realtimeidentifiers.TicketMachineJourneyCodeNormalized", value: ctdf.NormalizeTicketMachineJourneyCode("00042:1")},
+		})
+		if err != nil || journey == nil || journey.PrimaryIdentifier != "ticket-machine-run" {
+			mt.Fatalf("journey = %v, %v", journey, err)
+		}
+		filter := mt.GetStartedEvent().Command.Lookup("filter").Document()
+		clauses, err := filter.Lookup("$or").Array().Values()
+		if err != nil || len(clauses) != 1 || clauses[0].Document().Lookup("realtimeidentifiers.TicketMachineJourneyCodeNormalized", "$in", "0").StringValue() != "000421" {
+			mt.Fatalf("normalized lookup filter = %v, want leading-zero-preserving 000421", filter)
+		}
+	})
+}
+
+func TestSiriJourneyUsesDatedReferenceWithoutUndatedReference(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("dated reference only", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		operatorRef := mt.Name() + "-operator"
+		day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+		departure := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".operators", mtest.FirstBatch, bson.D{{Key: "primaryidentifier", Value: operatorRef}}),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".services", mtest.FirstBatch, bson.D{
+				{Key: "primaryidentifier", Value: "service"}, {Key: "servicename", Value: "12"}, {Key: "operatorref", Value: operatorRef},
+			}),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+mt.Coll.Name(), mtest.FirstBatch, bson.D{
+				{Key: "primaryidentifier", Value: "dated-match"},
+				{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}},
+				{Key: "departuretime", Value: departure},
+				{Key: "calls", Value: siriTestCalls("origin", "destination", departure, departure, departure.Add(10*time.Minute))},
+			}),
+		)
+		identifier := SiriVM{CurrentTime: day, IdentifyingInformation: map[string]string{
+			"OperatorRef": operatorRef, "ServiceNameRef": "12", "DatedVehicleJourneyRef": "00042:1",
+			"FramedVehicleJourneyDate": "2026-11-10",
+		}}
+		got, err := identifier.IdentifyJourney()
+		if err != nil || got != "dated-match" {
+			mt.Fatalf("dated-only lookup = %q, %v", got, err)
+		}
+		commands := mt.GetAllStartedEvents()
+		if len(commands) != 3 {
+			mt.Fatalf("sent %d queries, want operator, service and dated journey lookups", len(commands))
+		}
+		clauses, err := commands[2].Command.Lookup("filter", "$or").Array().Values()
+		if err != nil || len(clauses) != 3 {
+			mt.Fatalf("dated reference fields not queried: %v", commands[2].Command.Lookup("filter"))
+		}
+		gtfsTripIDs, err := commands[2].Command.Lookup("filter", "$or").Array().Values()
+		if err != nil {
+			mt.Fatal(err)
+		}
+		foundLegacyGTFSJoin := false
+		for _, clause := range gtfsTripIDs {
+			value := clause.Document().Lookup("otheridentifiers.GTFS-TripID", "$in")
+			if value.Type != bson.TypeArray {
+				continue
+			}
+			values, err := value.Array().Values()
+			if err != nil {
+				mt.Fatal(err)
+			}
+			for _, value := range values {
+				if value.StringValue() == "00042:1" {
+					foundLegacyGTFSJoin = true
+				}
+			}
+		}
+		if !foundLegacyGTFSJoin {
+			mt.Fatal("dated reference was not retained as a legacy GTFS-TripID lookup")
+		}
+	})
+}
+
+func TestSiriIntermediateStopAndTimezoneDepartureMatching(t *testing.T) {
+	day := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	scheduled := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	journey := &ctdf.Journey{
+		PrimaryIdentifier: "intermediate-run", DepartureTime: time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC),
+		DepartureTimezone: "Europe/London", Direction: "false",
+		Calls: []ctdf.JourneyCall{
+			{StopRef: "a", Start: true, Departure: time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)},
+			{StopRef: "b", Arrival: scheduled.Add(20 * time.Minute), Departure: scheduled},
+			{StopRef: "c", End: true, Arrival: scheduled.Add(30 * time.Minute)},
+		},
+	}
+	candidates := siriJourneyCandidates{available: []*ctdf.Journey{journey}}
+	aimed, err := parseSiriDateTime("2026-07-01T09:00:00.123Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := exactSiriDepartureMatchAtStops(candidates, aimed, "outbound", "b", "c"); got != journey {
+		t.Fatalf("intermediate stop match = %v, want %q", got, journey.PrimaryIdentifier)
+	}
+	if got := exactSiriDepartureMatchAtStops(candidates, aimed, "outbound", "a", "c"); got != nil {
+		t.Fatalf("first-stop departure should not match intermediate aimed time: %q", got.PrimaryIdentifier)
+	}
+	if sameSiriScheduleMinute(scheduled, day.Add(10*time.Hour), journey.DepartureTimezone) {
+		t.Fatal("10:00Z in July should not match a 10:00 London timetable departure")
+	}
+	if !journeyCallsConnect(journey, 1, "c") {
+		t.Fatal("intermediate origin should connect to later destination")
+	}
+}
+
+func TestSiriDirectionRefMapsToGTFSBooleanDirection(t *testing.T) {
+	for _, test := range []struct {
+		siri, gtfs string
+	}{{"1", "0"}, {"1", "false"}, {"2", "1"}, {"2", "true"}} {
+		journey := &ctdf.Journey{PrimaryIdentifier: "mapped", Direction: test.gtfs}
+		got := preferredSiriDirection([]*ctdf.Journey{journey}, test.siri)
+		if len(got) != 1 || got[0] != journey {
+			t.Errorf("SIRI direction %q did not map to GTFS direction_id %q: %v", test.siri, test.gtfs, got)
+		}
+	}
+}
+
+func TestSiriBlockRefSkipsHashedBODSBlocks(t *testing.T) {
+	for _, test := range []struct {
+		dataset string
+		want    bool
+	}{{"gb-dft-bods-sirivm-all", true}, {"BODS-east-anglia", true}, {"custom-siri-feed", false}, {"", false}} {
+		if got := isBODSDataset(test.dataset); got != test.want {
+			t.Errorf("isBODSDataset(%q) = %t, want %t", test.dataset, got, test.want)
+		}
+	}
+}
+
+func TestSiriStopNarrowingRejectsEndpointsInReverseOrder(t *testing.T) {
+	journey := &ctdf.Journey{PrimaryIdentifier: "reverse", Calls: []ctdf.JourneyCall{
+		{StopRef: "destination", Start: true}, {StopRef: "origin", End: true},
+	}}
+	identifier := SiriVM{IdentifyingInformation: map[string]string{"OriginRef": "origin", "DestinationRef": "destination"}}
+	if got, err := identifier.narrowJourneys([]*ctdf.Journey{journey}, true); got != nil || err != errSiriJourney {
+		t.Fatalf("reverse endpoint path selected %v, %v; want no match", got, err)
 	}
 }
 
@@ -265,7 +461,7 @@ func TestSiriReferenceMissesAreReusedAcrossUpdates(t *testing.T) {
 		identifier := SiriVM{CurrentTime: day}
 		namespace := mt.DB.Name() + "." + mt.Coll.Name()
 		empty := mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch)
-		mt.AddMockResponses(empty, mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 50}), empty, empty)
+		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 50}), empty)
 		if _, err := identifier.findReferencedJourney(mt.Coll, day, services, "reference"); err == nil || isSiriNoMatch(err) {
 			mt.Fatalf("failed reference query returned %v, want database error", err)
 		}
@@ -276,8 +472,8 @@ func TestSiriReferenceMissesAreReusedAcrossUpdates(t *testing.T) {
 		if _, err := identifier.findReferencedJourney(mt.Coll, day.AddDate(0, 0, 1), services, "reference"); err != errSiriJourney {
 			mt.Fatalf("repeat reference returned %v, want cached miss", err)
 		}
-		if got := len(mt.GetAllStartedEvents()); got != 4 {
-			mt.Fatalf("sent %d commands, want two queries per uncached attempt", got)
+		if got := len(mt.GetAllStartedEvents()); got != 2 {
+			mt.Fatalf("sent %d commands, want one query per uncached attempt", got)
 		}
 	})
 }
@@ -299,10 +495,7 @@ func TestSiriReferenceMatchesAreNarrowedTogether(t *testing.T) {
 			}
 		}
 		namespace := mt.DB.Name() + "." + mt.Coll.Name()
-		mt.AddMockResponses(
-			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, candidate("gtfs", 9)),
-			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, candidate("ticket-machine", 10)),
-		)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, candidate("gtfs", 9), candidate("ticket-machine", 10)))
 		journey, err := identifier.findReferencedJourney(mt.Coll, day, []string{mt.Name()}, "reference")
 		if err != nil || journey == nil || journey.PrimaryIdentifier != "ticket-machine" {
 			mt.Fatalf("got %v, %v, want the ticket-machine candidate at 10:00", journey, err)
@@ -384,6 +577,45 @@ func TestSiriAmbiguousJourneysDoNotTreatMissingTimeAsMidnight(t *testing.T) {
 	}}
 	if got, err := identifier.narrowJourneys(candidates[:1], true); err != nil || got.PrimaryIdentifier != "midnight" {
 		t.Fatalf("unique candidate without aimed departure = %v, %v; want midnight", got, err)
+	}
+}
+
+func TestSiriSingletonStopCandidateStillRequiresMatchingDeparture(t *testing.T) {
+	departure := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	journey := &ctdf.Journey{
+		PrimaryIdentifier: "single-run",
+		DepartureTimezone: "UTC",
+		Calls: []ctdf.JourneyCall{
+			{StopRef: "origin", Departure: departure, Start: true},
+			{StopRef: "destination", Arrival: departure.Add(10 * time.Minute), End: true},
+		},
+	}
+	for _, test := range []struct {
+		name    string
+		aimed   string
+		wantErr error
+	}{
+		{name: "nearby time", aimed: "2026-11-30T10:04:00Z"},
+		{name: "missing time", wantErr: errSiriMany},
+		{name: "off-time", aimed: "2026-11-30T11:00:00Z", wantErr: errSiriNoTime},
+		{name: "invalid time", aimed: "invalid", wantErr: errSiriMany},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			identifier := SiriVM{IdentifyingInformation: map[string]string{
+				"OriginRef": "origin", "DestinationRef": "destination",
+				"OriginAimedDepartureTime": test.aimed,
+			}}
+			got, err := identifier.narrowJourneys([]*ctdf.Journey{journey}, true)
+			if test.wantErr != nil {
+				if got != nil || err != test.wantErr {
+					t.Fatalf("narrow candidate = %v, %v; want error %v", got, err, test.wantErr)
+				}
+				return
+			}
+			if err != nil || got == nil || got.PrimaryIdentifier != journey.PrimaryIdentifier {
+				t.Fatalf("narrow candidate = %v, %v; want %q", got, err, journey.PrimaryIdentifier)
+			}
+		})
 	}
 }
 
@@ -497,7 +729,7 @@ func TestSiriStopLookupKeepsExistingExactMatch(t *testing.T) {
 	}
 }
 
-func TestSiriStopExactMatchSurvivesUnrelatedInvalidPath(t *testing.T) {
+func TestSiriStopLookupRejectsActiveInvalidPathBeforeExactMatch(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("invalid off-time path", func(mt *mtest.T) {
 		namespace := mt.DB.Name() + "." + mt.Coll.Name()
@@ -517,34 +749,71 @@ func TestSiriStopExactMatchSurvivesUnrelatedInvalidPath(t *testing.T) {
 		})
 		mt.AddMockResponses(ids, ids, candidates, ids, ids, candidates, ids, ids, candidates)
 		query := bson.M{"serviceref": "service", "originstoprefs": "a", "destinationstoprefs": "b"}
-		got, err := getSiriStopJourneys(mt.Coll, aimed, query, aimed, "")
-		if err != nil || got.exactMatch == nil || got.exactMatch.PrimaryIdentifier != "wanted" {
-			mt.Fatalf("exact match = %+v, error = %v", got.exactMatch, err)
+		_, err := getSiriStopJourneys(mt.Coll, aimed, query, aimed, "")
+		if err == nil || !strings.Contains(err.Error(), "invalid") {
+			mt.Fatalf("active invalid candidate error = %v, want path error", err)
 		}
-		// An event that needs full path matching must still detect the invalid
-		// path. The incomplete result must not be retained in the cache.
+		// The incomplete result must not be retained in the candidate cache.
 		_, err = getSiriStopJourneys(mt.Coll, aimed, query, time.Time{}, "")
 		if err == nil || !strings.Contains(err.Error(), "invalid") || len(mt.GetAllStartedEvents()) != 6 {
 			mt.Fatalf("invalid path returned %v after %d commands", err, len(mt.GetAllStartedEvents()))
 		}
-		got, err = getSiriStopJourneys(mt.Coll, aimed.AddDate(0, 0, 1), query, time.Time{}, "")
+		got, err := getSiriStopJourneys(mt.Coll, aimed.AddDate(0, 0, 1), query, time.Time{}, "")
 		if err != nil || len(got.available) != 1 || len(got.available[0].Calls) != 2 {
 			mt.Fatalf("inactive path should not affect available candidates: %+v, %v", got, err)
 		}
 	})
 }
 
-func TestSiriStopLookupUsesNumericDirectionFallbackOnlyWhenNoActivePreferredJourney(t *testing.T) {
+func TestSiriStopLookupFastPathIgnoresDecodableOffTimeInvalidPath(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("unique exact path", func(mt *mtest.T) {
+		namespace := mt.DB.Name() + "." + mt.Coll.Name()
+		ids := mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, bson.D{{Key: "_id", Value: primitive.NewObjectID()}})
+		aimed := time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
+		availability := bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}
+		wanted := bson.D{
+			{Key: "primaryidentifier", Value: "wanted"},
+			{Key: "departuretime", Value: aimed},
+			{Key: "availability", Value: availability},
+			{Key: "calls", Value: siriTestCalls("a", "b", aimed, aimed, aimed.Add(10*time.Minute))},
+		}
+		invalidButIrrelevant := bson.D{
+			{Key: "primaryidentifier", Value: "invalid-off-time"},
+			{Key: "departuretime", Value: aimed.Add(time.Hour)},
+			{Key: "availability", Value: availability},
+			// This decodes, but violates the path Start invariant and cannot
+			// compete for the requested stops or departure minute.
+			{Key: "calls", Value: bson.A{
+				bson.M{"stopref": "x", "departure": aimed.Add(time.Hour)},
+				bson.M{"stopref": "y", "end": true, "arrival": aimed.Add(time.Hour + 10*time.Minute)},
+			}},
+		}
+		mt.AddMockResponses(ids, ids, mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, wanted, invalidButIrrelevant))
+		query := bson.M{"serviceref": "service", "originstoprefs": "a", "destinationstoprefs": "b"}
+		got, err := getSiriStopJourneys(mt.Coll, aimed, query, aimed, "")
+		if err != nil || got.exactMatch == nil || got.exactMatch.PrimaryIdentifier != "wanted" {
+			mt.Fatalf("exact match = %+v, %v; want wanted despite irrelevant malformed path", got, err)
+		}
+		if len(got.available) != 2 || len(got.available[0].Calls) != 2 || len(got.available[1].Calls) != 0 {
+			mt.Fatalf("exact-match fast path materialized unrelated journey paths: %+v", got.available)
+		}
+	})
+}
+
+func TestSiriStopLookupMapsNumericDirectionAndPrefersActiveTextDirection(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	for _, scenario := range []struct {
 		name      string
+		direction string
 		preferred string
 		active    bool
 		want      string
 	}{
-		{name: "GTFS boolean direction", want: "exact"},
-		{name: "inactive preferred direction", preferred: "1", want: "exact"},
-		{name: "active off-time preferred direction", preferred: "1", active: true, want: "preferred"},
+		{name: "GTFS boolean direction", direction: "1", want: "exact"},
+		{name: "GTFS numeric direction", direction: "1", preferred: "1", active: true, want: "exact"},
+		{name: "inactive preferred text direction", direction: "outbound", preferred: "outbound", want: "exact"},
+		{name: "active off-time text direction", direction: "outbound", preferred: "outbound", active: true, want: "preferred"},
 	} {
 		mt.Run(scenario.name, func(mt *mtest.T) {
 			ns := mt.DB.Name() + "." + mt.Coll.Name()
@@ -566,7 +835,7 @@ func TestSiriStopLookupUsesNumericDirectionFallbackOnlyWhenNoActivePreferredJour
 			response := mtest.CreateCursorResponse(0, ns, mtest.FirstBatch, rows...)
 			mt.AddMockResponses(ids, ids, response, response)
 			query := bson.M{"serviceref": "service", "originstoprefs": "a", "destinationstoprefs": "b"}
-			got, err := getSiriStopJourneys(mt.Coll, day, query, aimed, "1")
+			got, err := getSiriStopJourneys(mt.Coll, day, query, aimed, scenario.direction)
 			if err != nil {
 				mt.Fatal(err)
 			}
@@ -579,7 +848,7 @@ func TestSiriStopLookupUsesNumericDirectionFallbackOnlyWhenNoActivePreferredJour
 				mt.Fatal(err)
 			}
 			matcher := SiriVM{CurrentTime: day, IdentifyingInformation: map[string]string{
-				"DirectionRef": "1", "OriginAimedDepartureTime": aimed.Format(ctdf.XSDDateTimeFormat),
+				"DirectionRef": scenario.direction, "OriginAimedDepartureTime": aimed.Format(ctdf.XSDDateTimeFormat),
 			}}
 			for _, candidates := range []siriJourneyCandidates{got, baseline} {
 				match, err := matcher.selectJourney(telemetry.SiriStops, 0, candidates, nil, aimed)

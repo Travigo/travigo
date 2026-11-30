@@ -93,17 +93,14 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 		)
 		mockMatch := func(journeyID string) {
 			namespace := mt.DB.Name() + ".journeys"
-			mt.AddMockResponses(
-				mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, bson.D{
-					{Key: "primaryidentifier", Value: journeyID},
-					{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}},
-					{Key: "calls", Value: bson.A{
-						bson.M{"stopref": "from", "start": true},
-						bson.M{"stopref": "to", "end": true},
-					}},
-				}),
-				mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch),
-			)
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, bson.D{
+				{Key: "primaryidentifier", Value: journeyID},
+				{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}},
+				{Key: "calls", Value: bson.A{
+					bson.M{"stopref": "from", "start": true},
+					bson.M{"stopref": "to", "end": true},
+				}},
+			}))
 		}
 
 		ctx := context.Background()
@@ -133,7 +130,7 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 		identify("")
 		server.FastForward(4 * time.Minute)
 		identify("")
-		if got := len(mt.GetAllStartedEvents()); got != 4 {
+		if got := len(mt.GetAllStartedEvents()); got != 3 {
 			mt.Fatalf("cached suppression ran another timetable search: %d Mongo commands", got)
 		}
 
@@ -151,7 +148,7 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 		event.LocalID = "siri-trip-a"
 		info["VehicleJourneyRef"] = "trip-a"
 		identify("journey-a")
-		if got := len(mt.GetAllStartedEvents()); got != 6 {
+		if got := len(mt.GetAllStartedEvents()); got != 4 {
 			mt.Fatalf("expected shared service and timetable results to avoid redundant Mongo commands, got %d", got)
 		}
 	})

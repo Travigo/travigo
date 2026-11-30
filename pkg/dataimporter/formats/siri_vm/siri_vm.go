@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/adjust/rmq/v5"
@@ -32,7 +33,7 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 
 	currentTime := time.Now()
 
-	recordedAtTime, err := time.Parse(ctdf.XSDDateTimeFormat, vehicle.RecordedAtTime)
+	recordedAtTime, err := parseSiriDateTime(vehicle.RecordedAtTime)
 
 	if err == nil {
 		recordedAtDifference := currentTime.Sub(recordedAtTime)
@@ -49,17 +50,16 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 		vehicleRef = vehicle.MonitoredVehicleJourney.VehicleRef //fmt.Sprintf("GB:VEHICLE:%s:%s", operatorRef, vehicle.MonitoredVehicleJourney.VehicleRef)
 	}
 
-	vehicleJourneyRef := vehicle.MonitoredVehicleJourney.VehicleJourneyRef
-	if vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DatedVehicleJourneyRef != "" {
-		vehicleJourneyRef = vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DatedVehicleJourneyRef
-	}
+	vehicleJourneyRef := strings.TrimSpace(vehicle.MonitoredVehicleJourney.VehicleJourneyRef)
+	datedVehicleJourneyRef := strings.TrimSpace(vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DatedVehicleJourneyRef)
+	ticketMachineJourneyCode := strings.TrimSpace(vehicle.Extensions.VehicleJourney.Operational.TicketMachine.JourneyCode)
 
 	timeframe := vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DataFrameRef
 	if timeframe == "" {
 		timeframe = currentTime.Format("2006-01-02")
 	}
 
-	originRef := fmt.Sprintf(ctdf.GBStopIDFormat, vehicle.MonitoredVehicleJourney.OriginRef)
+	originRef := formatGBStopRef(vehicle.MonitoredVehicleJourney.OriginRef)
 	localJourneyID := fmt.Sprintf(
 		"SIRI-VM:LOCALJOURNEYID:%s:%s:%s:%s:%s:%s:%s",
 		fmt.Sprintf(ctdf.OperatorNOCFormat, operatorRef),
@@ -70,6 +70,20 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 		vehicleJourneyRef,
 		vehicle.MonitoredVehicleJourney.OriginAimedDepartureTime,
 	)
+	if datedVehicleJourneyRef != "" || ticketMachineJourneyCode != "" {
+		localJourneyID = fmt.Sprintf(
+			"SIRI-VM:LOCALJOURNEYID:%s:%s:%s:%s:%s:%s:%s:%s:%s",
+			fmt.Sprintf(ctdf.OperatorNOCFormat, operatorRef),
+			vehicle.MonitoredVehicleJourney.LineRef,
+			originRef,
+			timeframe,
+			vehicleRef,
+			vehicleJourneyRef,
+			datedVehicleJourneyRef,
+			ticketMachineJourneyCode,
+			vehicle.MonitoredVehicleJourney.OriginAimedDepartureTime,
+		)
+	}
 
 	locationEvent := vehicletracker.VehicleUpdateEvent{
 		MessageType: vehicletracker.VehicleUpdateEventTypeTrip,
@@ -93,9 +107,11 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 				"PublishedLineName":        vehicle.MonitoredVehicleJourney.PublishedLineName,
 				"OperatorRef":              fmt.Sprintf(ctdf.OperatorNOCFormat, operatorRef),
 				"VehicleJourneyRef":        vehicleJourneyRef,
+				"DatedVehicleJourneyRef":   datedVehicleJourneyRef,
+				"TicketMachineJourneyCode": ticketMachineJourneyCode,
 				"BlockRef":                 vehicle.MonitoredVehicleJourney.BlockRef,
 				"OriginRef":                originRef,
-				"DestinationRef":           fmt.Sprintf(ctdf.GBStopIDFormat, vehicle.MonitoredVehicleJourney.DestinationRef),
+				"DestinationRef":           formatGBStopRef(vehicle.MonitoredVehicleJourney.DestinationRef),
 				"OriginAimedDepartureTime": vehicle.MonitoredVehicleJourney.OriginAimedDepartureTime,
 				"FramedVehicleJourneyDate": vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DataFrameRef,
 				"LinkedDataset":            dataset.LinkedDataset,
@@ -151,6 +167,28 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 	}
 
 	return &locationEvent
+}
+
+func parseSiriDateTime(value string) (time.Time, error) {
+	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return parsed, nil
+	}
+	return time.Parse(ctdf.XSDDateTimeFormat, value)
+}
+
+func formatGBStopRef(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	prefix := strings.TrimSuffix(ctdf.GBStopIDFormat, "%s")
+	if value == prefix {
+		return ""
+	}
+	if strings.HasPrefix(value, prefix) {
+		return value
+	}
+	return fmt.Sprintf(ctdf.GBStopIDFormat, value)
 }
 
 func (s *SiriVM) SetupRealtimeQueue(queue rmq.Queue) {

@@ -514,7 +514,11 @@ func createJourneysIndexes() error {
 	// Partial identifier indexes use new names so existing full indexes do not
 	// conflict during creation. Retire the old indexes separately after checking usage.
 	journeyIdentificationServiceTicketMachineJourneycodeIndexName := "JourneyIdentificationServiceTicketMachineJourneyCode"
+	journeyIdentificationServiceTicketMachineJourneycodeNormalizedIndexName := "JourneyIdentificationServiceTicketMachineJourneyCodeNormalized"
 	journeyIdentificationServiceBlockNumberIndexName := "JourneyIdentificationServiceBlockNumberJourneyCode"
+	journeyIdentificationServiceGTFSIDIndexName := "JourneyIdentificationServiceGTFSID"
+	journeyIdentificationServiceGTFSVehicleJourneyCodeIndexName := "JourneyIdentificationServiceGTFSVehicleJourneyCode"
+	journeyIdentificationServiceJourneyCodeIndexName := "JourneyIdentificationServiceJourneyCode"
 	journeyBlockDatasetDepartureIndexName := "JourneyBlockDatasetDeparture"
 	_, err = journeysCollection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
 		{
@@ -553,6 +557,38 @@ func createJourneysIndexes() error {
 			Keys: bson.D{
 				{Key: "serviceref", Value: 1},
 				{Key: "otheridentifiers.TicketMachineJourneyCode", Value: 1},
+			},
+		},
+		{
+			Options: options.Index().SetName(journeyIdentificationServiceTicketMachineJourneycodeNormalizedIndexName + "Partial").
+				SetPartialFilterExpression(bson.M{"realtimeidentifiers.TicketMachineJourneyCodeNormalized": bson.M{"$exists": true}}),
+			Keys: bson.D{
+				{Key: "serviceref", Value: 1},
+				{Key: "realtimeidentifiers.TicketMachineJourneyCodeNormalized", Value: 1},
+			},
+		},
+		{
+			Options: options.Index().SetName(journeyIdentificationServiceGTFSIDIndexName + "Partial").
+				SetPartialFilterExpression(bson.M{"otheridentifiers.GTFS-TripID": bson.M{"$exists": true}}),
+			Keys: bson.D{
+				{Key: "serviceref", Value: 1},
+				{Key: "otheridentifiers.GTFS-TripID", Value: 1},
+			},
+		},
+		{
+			Options: options.Index().SetName(journeyIdentificationServiceGTFSVehicleJourneyCodeIndexName + "Partial").
+				SetPartialFilterExpression(bson.M{"otheridentifiers.VehicleJourneyCode": bson.M{"$exists": true}}),
+			Keys: bson.D{
+				{Key: "serviceref", Value: 1},
+				{Key: "otheridentifiers.VehicleJourneyCode", Value: 1},
+			},
+		},
+		{
+			Options: options.Index().SetName(journeyIdentificationServiceJourneyCodeIndexName + "Partial").
+				SetPartialFilterExpression(bson.M{"otheridentifiers.JourneyCode": bson.M{"$exists": true}}),
+			Keys: bson.D{
+				{Key: "serviceref", Value: 1},
+				{Key: "otheridentifiers.JourneyCode", Value: 1},
 			},
 		},
 		{

@@ -775,13 +775,22 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			ServiceRef:           serviceID,
 			OperatorRef:          operatorRef,
 			// Direction:            trip.DirectionID,
-			Direction:            strconv.FormatBool(t.DirectionID),
+			Direction:            t.DirectionID,
 			ShortName:            t.Name,
 			WheelchairAccessible: t.WheelchairAccessible,
 			BikesAllowed:         t.BikesAllowed,
 			DestinationDisplay:   g.GetTranslation("trips", "trip_headsign", "en", t.Headsign),
 			DepartureTimezone:    departureTimezone,
 			Availability:         availability,
+		}
+		if t.VehicleJourneyCode != "" {
+			journey.OtherIdentifiers["VehicleJourneyCode"] = t.VehicleJourneyCode
+		}
+		if t.TicketMachineJourneyCode != "" {
+			journey.OtherIdentifiers["TicketMachineJourneyCode"] = t.TicketMachineJourneyCode
+			journey.RealtimeIdentifiers = map[string]string{
+				"TicketMachineJourneyCodeNormalized": ctdf.NormalizeTicketMachineJourneyCode(t.TicketMachineJourneyCode),
+			}
 		}
 
 		if dataset.Identifier == nyct.SubwayDataset {
@@ -1252,6 +1261,12 @@ func cloneJourneyWithTimeShift(journey *ctdf.Journey, offset time.Duration) *ctd
 		clone.OtherIdentifiers = make(map[string]string, len(journey.OtherIdentifiers))
 		for key, value := range journey.OtherIdentifiers {
 			clone.OtherIdentifiers[key] = value
+		}
+	}
+	if journey.RealtimeIdentifiers != nil {
+		clone.RealtimeIdentifiers = make(map[string]string, len(journey.RealtimeIdentifiers))
+		for key, value := range journey.RealtimeIdentifiers {
+			clone.RealtimeIdentifiers[key] = value
 		}
 	}
 	if journey.Availability != nil {

@@ -561,8 +561,9 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				ctdfJourney := ctdf.Journey{
 					PrimaryIdentifier: fmt.Sprintf("%s:%s:%s:%s:%s", operatorRef, serviceRef, txcJourney.VehicleJourneyCode, txcJourney.JourneyPatternRef, txcJourney.Operational.TicketMachine.JourneyCode),
 					OtherIdentifiers: map[string]string{
-						"PrivateCode": txcJourney.PrivateCode,
-						"JourneyCode": txcJourney.VehicleJourneyCode,
+						"PrivateCode":        txcJourney.PrivateCode,
+						"JourneyCode":        txcJourney.VehicleJourneyCode,
+						"VehicleJourneyCode": txcJourney.VehicleJourneyCode,
 					},
 
 					CreationDateTime:     creationTime,
@@ -583,6 +584,9 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				// Get the vehicle journey reference code
 				if txcJourney.Operational.TicketMachine.JourneyCode != "" {
 					ctdfJourney.OtherIdentifiers["TicketMachineJourneyCode"] = txcJourney.Operational.TicketMachine.JourneyCode
+					ctdfJourney.RealtimeIdentifiers = map[string]string{
+						"TicketMachineJourneyCodeNormalized": ctdf.NormalizeTicketMachineJourneyCode(txcJourney.Operational.TicketMachine.JourneyCode),
+					}
 				}
 				// Get the vehicle block number code
 				if txcJourney.Operational.Block.BlockNumber != "" {
