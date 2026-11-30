@@ -61,6 +61,52 @@ func TestFareTablePricesBODSPointToPointTable(t *testing.T) {
 	}
 }
 
+func TestFareTablePricesInlineMatrixPricesKeepTheirOwnPairs(t *testing.T) {
+	format := &Fares{}
+	input := `<FareFrame><FareTable id="stagecoach-table"><prices>
+		<DistanceMatrixElementPrice id="cambridge-to-park-price">
+			<Amount>3.00</Amount><DistanceMatrixElementRef ref="cambridge-to-park"/>
+		</DistanceMatrixElementPrice>
+		<DistanceMatrixElementPrice id="park-to-cambridge-price">
+			<Amount>3.00</Amount><DistanceMatrixElementRef ref="park-to-cambridge"/>
+		</DistanceMatrixElementPrice>
+	</prices></FareTable></FareFrame>`
+	if err := format.ParseFile(strings.NewReader(input)); err != nil {
+		t.Fatalf("ParseFile() error = %v", err)
+	}
+
+	table := findNodes(format.root, "FareTable")[0]
+	scope := func(id string) string { return "feed:" + id }
+	prices, err := fareTablePrices(
+		table,
+		map[string]netexDistanceMatrixElement{
+			"feed:cambridge-to-park": {from: "cambridge", to: "park"},
+			"feed:park-to-cambridge": {from: "park", to: "cambridge"},
+		},
+		nil,
+		map[string]string{
+			"feed:cambridge": "fare-location-cambridge",
+			"feed:park":      "fare-location-park",
+		},
+		scope,
+	)
+	if err != nil {
+		t.Fatalf("fareTablePrices() error = %v", err)
+	}
+	if len(prices) != 2 {
+		t.Fatalf("fareTablePrices() returned %d prices, want 2", len(prices))
+	}
+	want := []netexFareTablePrice{
+		{matrixID: "cambridge-to-park", priceID: "cambridge-to-park-price", originRef: "fare-location-cambridge", destinationRef: "fare-location-park"},
+		{matrixID: "park-to-cambridge", priceID: "park-to-cambridge-price", originRef: "fare-location-park", destinationRef: "fare-location-cambridge"},
+	}
+	for index := range want {
+		if prices[index] != want[index] {
+			t.Errorf("fareTablePrices()[%d] = %#v, want %#v", index, prices[index], want[index])
+		}
+	}
+}
+
 func TestDiscountRightDetailsPreserveNeTExTypes(t *testing.T) {
 	format := &Fares{}
 	input := `<FareFrame>

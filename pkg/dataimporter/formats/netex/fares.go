@@ -700,6 +700,14 @@ func fareTablePrices(table *xmlNode, matrix map[string]netexDistanceMatrixElemen
 	for _, cell := range cells {
 		matrixID := nodeAttr(firstRef(cell, "DistanceMatrixElementRef"), "ref")
 		priceIDs := make([]string, 0)
+		matrixPriceRefs := make(map[string]string)
+		for _, matrixPrice := range findNodes(cell, "DistanceMatrixElementPrice") {
+			priceID := nodeAttr(matrixPrice, "id")
+			matrixRef := nodeAttr(firstRef(matrixPrice, "DistanceMatrixElementRef"), "ref")
+			if priceID != "" && matrixRef != "" {
+				matrixPriceRefs[priceID] = matrixRef
+			}
+		}
 		groupIDs := make([]string, 0)
 		priceIDs = append(priceIDs, farePriceIDs(cell)...)
 		for _, groupRef := range findNodes(cell, "PriceGroupRef") {
@@ -727,12 +735,28 @@ func fareTablePrices(table *xmlNode, matrix map[string]netexDistanceMatrixElemen
 		}
 		priceIDs = uniqueStrings(priceIDs)
 		for _, priceID := range priceIDs {
-			entry := netexFareTablePrice{matrixID: matrixID, priceID: priceID}
-			if matrixID != "" {
-				entry.originRef = locations[scopeSourceID(matrixElement.from)]
-				entry.destinationRef = locations[scopeSourceID(matrixElement.to)]
+			// BODS tables can inline a sequence of DistanceMatrixElementPrice
+			// objects directly under FareTable. Each price carries its own matrix
+			// reference, so using the first reference in the table for every price
+			// collapses all of its origin/destination pairs onto one pair.
+			priceMatrixID := matrixID
+			if ref := matrixPriceRefs[priceID]; ref != "" {
+				priceMatrixID = ref
+			}
+			priceMatrixElement := matrixElement
+			if priceMatrixID != "" && priceMatrixID != matrixID {
+				var exists bool
+				priceMatrixElement, exists = matrix[scopeSourceID(priceMatrixID)]
+				if !exists {
+					return nil, fmt.Errorf("NeTEx fare price %q references unknown distance matrix element %q", priceID, priceMatrixID)
+				}
+			}
+			entry := netexFareTablePrice{matrixID: priceMatrixID, priceID: priceID}
+			if priceMatrixID != "" {
+				entry.originRef = locations[scopeSourceID(priceMatrixElement.from)]
+				entry.destinationRef = locations[scopeSourceID(priceMatrixElement.to)]
 				if entry.originRef == "" || entry.destinationRef == "" {
-					return nil, fmt.Errorf("NeTEx distance matrix %q references an unknown fare zone", matrixID)
+					return nil, fmt.Errorf("NeTEx distance matrix %q references an unknown fare zone", priceMatrixID)
 				}
 			}
 			prices = append(prices, entry)
