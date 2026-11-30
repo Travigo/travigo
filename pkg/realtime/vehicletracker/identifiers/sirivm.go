@@ -356,7 +356,13 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 		return journeys[0], nil
 	} else {
 		var timeFilteredJourneys []*ctdf.Journey
-		originAimedDepartureTimeNoOffset, _ := time.Parse(ctdf.XSDDateTimeFormat, i.IdentifyingInformation["OriginAimedDepartureTime"])
+		aimedDeparture := strings.TrimSpace(i.IdentifyingInformation["OriginAimedDepartureTime"])
+		originAimedDepartureTimeNoOffset, err := time.Parse(ctdf.XSDDateTimeFormat, aimedDeparture)
+		if aimedDeparture == "" || err != nil {
+			// A missing or malformed SIRI time is not midnight. Keep an ambiguous
+			// candidate set unresolved so the caller can try location matching.
+			return nil, errSiriMany
+		}
 		originAimedDepartureTime := originAimedDepartureTimeNoOffset.In(i.CurrentTime.Location())
 
 		// Filter based on exact time

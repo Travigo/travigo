@@ -351,6 +351,42 @@ func TestSiriExactDepartureAcceptsOvernightClockAndRejectsAmbiguity(t *testing.T
 	})
 }
 
+func TestSiriAmbiguousJourneysDoNotTreatMissingTimeAsMidnight(t *testing.T) {
+	day := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	journey := func(id string, hour int) *ctdf.Journey {
+		departure := time.Date(0, time.January, 1, hour, 0, 0, 0, time.UTC)
+		arrival := departure.Add(20 * time.Minute)
+		return &ctdf.Journey{
+			PrimaryIdentifier: id,
+			ServiceRef:        "service",
+			Direction:         "outbound",
+			DepartureTime:     departure,
+			Calls: []ctdf.JourneyCall{
+				{StopRef: "origin", Departure: departure, Start: true},
+				{StopRef: "destination", Arrival: arrival, End: true},
+			},
+		}
+	}
+	candidates := []*ctdf.Journey{journey("midnight", 0), journey("morning", 9)}
+
+	for _, aimed := range []string{"", "not-a-time"} {
+		identifier := SiriVM{CurrentTime: day, IdentifyingInformation: map[string]string{
+			"DirectionRef": "outbound", "OriginRef": "origin", "DestinationRef": "destination",
+			"OriginAimedDepartureTime": aimed,
+		}}
+		if got, err := identifier.narrowJourneys(candidates, true); got != nil || err != errSiriMany {
+			t.Fatalf("aimed departure %q selected %v, %v; want unresolved ambiguity", aimed, got, err)
+		}
+	}
+
+	identifier := SiriVM{CurrentTime: day, IdentifyingInformation: map[string]string{
+		"DirectionRef": "outbound", "OriginAimedDepartureTime": "",
+	}}
+	if got, err := identifier.narrowJourneys(candidates[:1], true); err != nil || got.PrimaryIdentifier != "midnight" {
+		t.Fatalf("unique candidate without aimed departure = %v, %v; want midnight", got, err)
+	}
+}
+
 func TestSiriCandidateProjectionRetainsMatchingFields(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("candidate narrowing", func(mt *mtest.T) {

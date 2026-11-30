@@ -575,6 +575,15 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 					Service:  identifyingInformation["PublishedLineName"],
 					Trip:     identifyingInformation["TripID"],
 
+					ServiceNameRef:           identifyingInformation["ServiceNameRef"],
+					VehicleJourneyRef:        identifyingInformation["VehicleJourneyRef"],
+					BlockRef:                 identifyingInformation["BlockRef"],
+					OriginRef:                identifyingInformation["OriginRef"],
+					DestinationRef:           identifyingInformation["DestinationRef"],
+					DirectionRef:             identifyingInformation["DirectionRef"],
+					OriginAimedDepartureTime: identifyingInformation["OriginAimedDepartureTime"],
+					FramedVehicleJourneyDate: identifyingInformation["FramedVehicleJourneyDate"],
+
 					Datasource: fmt.Sprintf("%s-%s", vehicleUpdateEvent.DataSource.ProviderID, vehicleUpdateEvent.DataSource.DatasetID),
 
 					SourceType: sourceType,
@@ -609,6 +618,15 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				Operator: operatorRef,
 				Service:  identifyingInformation["PublishedLineName"],
 				Trip:     identifyingInformation["TripID"],
+
+				ServiceNameRef:           identifyingInformation["ServiceNameRef"],
+				VehicleJourneyRef:        identifyingInformation["VehicleJourneyRef"],
+				BlockRef:                 identifyingInformation["BlockRef"],
+				OriginRef:                identifyingInformation["OriginRef"],
+				DestinationRef:           identifyingInformation["DestinationRef"],
+				DirectionRef:             identifyingInformation["DirectionRef"],
+				OriginAimedDepartureTime: identifyingInformation["OriginAimedDepartureTime"],
+				FramedVehicleJourneyDate: identifyingInformation["FramedVehicleJourneyDate"],
 
 				Datasource: fmt.Sprintf("%s-%s", vehicleUpdateEvent.DataSource.ProviderID, vehicleUpdateEvent.DataSource.DatasetID),
 
@@ -719,7 +737,12 @@ func (consumer *BatchConsumer) recordSiriIdentificationOutcome(event *VehicleUpd
 	diagnostics.Identification(index, success, func() any {
 		return RealtimeIdentifyFailureElasticEvent{
 			Timestamp: event.RecordedAt, Success: success, Outcome: outcome,
-			Operator: information["OperatorRef"], Service: information["PublishedLineName"], Trip: information["VehicleJourneyRef"], SourceType: event.SourceType,
+			Operator: information["OperatorRef"], Service: information["PublishedLineName"], Trip: information["VehicleJourneyRef"],
+			ServiceNameRef: information["ServiceNameRef"], VehicleJourneyRef: information["VehicleJourneyRef"], BlockRef: information["BlockRef"],
+			OriginRef: information["OriginRef"], DestinationRef: information["DestinationRef"], DirectionRef: information["DirectionRef"],
+			OriginAimedDepartureTime: information["OriginAimedDepartureTime"], FramedVehicleJourneyDate: information["FramedVehicleJourneyDate"],
+			SourceType: event.SourceType,
+			Datasource: fmt.Sprintf("%s-%s", event.DataSource.ProviderID, event.DataSource.DatasetID),
 		}
 	})
 }
