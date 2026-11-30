@@ -86,12 +86,22 @@ func journeyStatsObservation(journey *ctdf.RealtimeJourney, now time.Time) daily
 		}
 	}
 	if journey.SourceTripID != "" {
+		// TfL bus arrivals use an internal iBus ID with no timetable trip ID
+		// mapping. Keep those observations in a separate identifier namespace.
 		run = "source-trip:" + journey.SourceTripID
 	}
 	// A run ID may be reused by another service. Prefix the exact service ID
 	// with its length so delimiters in either identifier cannot cause collisions.
-	member := strconv.Itoa(len(service)) + ":" + service + run
+	member := dailyJourneyStatsMember(service, run)
 	return dailyJourneyStatsObservation{date: dateLabel, expires: closes.AddDate(0, 0, 1).Unix(), run: member, service: service}
+}
+
+func dailyJourneyStatsMember(service, run string) string {
+	return strconv.Itoa(len(service)) + ":" + service + run
+}
+
+func dailyJourneyStatsSeenKey(date string) string {
+	return "stats:realtime-journey-daily:seen:" + date
 }
 
 func dailyJourneyStatsCountsKey(date string) string {
@@ -99,7 +109,44 @@ func dailyJourneyStatsCountsKey(date string) string {
 }
 
 func (observation dailyJourneyStatsObservation) keys() []string {
-	return []string{"stats:realtime-journey-daily:seen:" + observation.date, dailyJourneyStatsCountsKey(observation.date)}
+	return []string{dailyJourneyStatsSeenKey(observation.date), dailyJourneyStatsCountsKey(observation.date)}
+}
+
+type DailyJourneyRunReference struct {
+	ServiceID string
+	RunID     string
+}
+
+// MatchDailyJourneyRuns returns membership in the still-retained seen set.
+// available is false when there is no set for the date, including after expiry.
+func MatchDailyJourneyRuns(ctx context.Context, date string, runs []DailyJourneyRunReference) (matched []bool, available bool, err error) {
+	if redis_client.Client == nil {
+		return nil, false, nil
+	}
+	const batchSize = 1000
+	key := dailyJourneyStatsSeenKey(date)
+	var exists *redis.IntCmd
+	batches := make([]*redis.BoolSliceCmd, 0, (len(runs)+batchSize-1)/batchSize)
+	_, err = redis_client.Client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for start := 0; start < len(runs); start += batchSize {
+			batch := runs[start:min(start+batchSize, len(runs))]
+			members := make([]any, 0, len(batch))
+			for _, run := range batch {
+				members = append(members, dailyJourneyStatsMember(run.ServiceID, run.RunID))
+			}
+			batches = append(batches, pipe.SMIsMember(ctx, key, members...))
+		}
+		exists = pipe.Exists(ctx, key)
+		return nil
+	})
+	if err != nil || exists.Val() == 0 {
+		return nil, false, err
+	}
+	matched = make([]bool, 0, len(runs))
+	for _, batch := range batches {
+		matched = append(matched, batch.Val()...)
+	}
+	return matched, true, nil
 }
 
 // DailyJourneyServiceCounts reads the still-open service dates. A separate Redis

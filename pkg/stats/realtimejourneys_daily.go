@@ -7,7 +7,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
@@ -19,7 +18,6 @@ const realtimeJourneyDailyStatsCollection = "realtime_journey_daily_stats"
 const realtimeJourneyDailyResponseBytes = 16 * 1024 * 1024
 
 var ErrRealtimeJourneyDailyResponseTooLarge = errors.New("daily realtime data exceeds response limit")
-var ErrRealtimeJourneyCoverageNotFound = errors.New("service or operator not found")
 
 // RealtimeJourneyServiceCount counts distinct realtime runs for a service.
 type RealtimeJourneyServiceCount struct {
@@ -135,155 +133,4 @@ func GetRealtimeJourneyDailySnapshots(ctx context.Context, from, to string, serv
 		snapshots = append(snapshots, snapshot)
 	}
 	return snapshots, cursor.Err()
-}
-
-// RealtimeJourneyCoverage describes how many scheduled journeys were observed
-// with realtime data for one service date.
-type RealtimeJourneyCoverage struct {
-	Date              string  `json:"date"`
-	TrackedJourneys   int64   `json:"trackedJourneys"`
-	ScheduledJourneys int64   `json:"scheduledJourneys"`
-	Percentage        float64 `json:"percentage"`
-}
-
-type coverageService struct {
-	PrimaryIdentifier string   `bson:"primaryidentifier"`
-	OtherIdentifiers  []string `bson:"otheridentifiers"`
-}
-
-type coverageJourney struct {
-	ServiceRef   string             `bson:"serviceref"`
-	Availability *ctdf.Availability `bson:"availability"`
-}
-
-// GetRealtimeJourneyCoverage counts timetable journeys whose availability
-// matches date and compares them with the day's distinct realtime run count.
-// Exactly one of serviceID and operatorID must be provided.
-func GetRealtimeJourneyCoverage(ctx context.Context, date, serviceID, operatorID string) (RealtimeJourneyCoverage, error) {
-	coverage := RealtimeJourneyCoverage{Date: date}
-	if (serviceID == "") == (operatorID == "") {
-		return coverage, errors.New("specify exactly one service or operator")
-	}
-
-	services, err := realtimeJourneyCoverageServices(ctx, serviceID, operatorID)
-	if err != nil {
-		return coverage, err
-	}
-
-	serviceByReference := make(map[string]string)
-	serviceIDs := make(map[string]struct{}, len(services))
-	for _, service := range services {
-		if service.PrimaryIdentifier == "" {
-			continue
-		}
-		serviceIDs[service.PrimaryIdentifier] = struct{}{}
-		serviceByReference[service.PrimaryIdentifier] = service.PrimaryIdentifier
-		for _, identifier := range service.OtherIdentifiers {
-			if identifier != "" {
-				serviceByReference[identifier] = service.PrimaryIdentifier
-			}
-		}
-	}
-
-	serviceReferences := make([]string, 0, len(serviceByReference))
-	for reference := range serviceByReference {
-		serviceReferences = append(serviceReferences, reference)
-	}
-	if len(serviceReferences) > 0 {
-		serviceDate, err := time.ParseInLocation(ctdf.YearMonthDayFormat, date, time.UTC)
-		if err != nil {
-			return coverage, err
-		}
-		journeys, err := database.GetCollection(database.JourneysCollectionName).Find(ctx,
-			bson.M{"serviceref": bson.M{"$in": serviceReferences}},
-			options.Find().SetProjection(bson.M{"_id": 0, "serviceref": 1, "availability": 1}),
-		)
-		if err != nil {
-			return coverage, fmt.Errorf("find scheduled journeys for coverage: %w", err)
-		}
-		defer journeys.Close(ctx)
-		for journeys.Next(ctx) {
-			var journey coverageJourney
-			if err := journeys.Decode(&journey); err != nil {
-				return coverage, fmt.Errorf("decode scheduled journey for coverage: %w", err)
-			}
-			if journey.Availability == nil || !journey.Availability.MatchDate(serviceDate) {
-				continue
-			}
-			if _, ok := serviceByReference[journey.ServiceRef]; ok {
-				coverage.ScheduledJourneys++
-			}
-		}
-		if err := journeys.Err(); err != nil {
-			return coverage, fmt.Errorf("read scheduled journeys for coverage: %w", err)
-		}
-	}
-
-	var snapshot RealtimeJourneyDailySnapshot
-	err = database.GetCollection(realtimeJourneyDailyStatsCollection).FindOne(ctx,
-		bson.M{"_id": date}, options.FindOne().SetProjection(bson.M{"services": 1}),
-	).Decode(&snapshot)
-	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
-		return coverage, fmt.Errorf("read daily realtime journey counts for coverage: %w", err)
-	}
-	for _, service := range snapshot.Services {
-		if _, ok := serviceIDs[service.ServiceID]; ok {
-			coverage.TrackedJourneys += service.Journeys
-		}
-	}
-	if coverage.ScheduledJourneys > 0 {
-		coverage.Percentage = float64(coverage.TrackedJourneys) / float64(coverage.ScheduledJourneys) * 100
-	}
-	return coverage, nil
-}
-
-func realtimeJourneyCoverageServices(ctx context.Context, serviceID, operatorID string) ([]coverageService, error) {
-	servicesCollection := database.GetCollection("services")
-	if serviceID != "" {
-		var service coverageService
-		err := servicesCollection.FindOne(ctx, bson.M{"$or": bson.A{
-			bson.M{"primaryidentifier": serviceID},
-			bson.M{"otheridentifiers": serviceID},
-		}}).Decode(&service)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil, ErrRealtimeJourneyCoverageNotFound
-		}
-		if err != nil {
-			return nil, fmt.Errorf("find service for realtime journey coverage: %w", err)
-		}
-		return []coverageService{service}, nil
-	}
-
-	var operator ctdf.Operator
-	err := database.GetCollection("operators").FindOne(ctx, bson.M{"$or": bson.A{
-		bson.M{"primaryidentifier": operatorID},
-		bson.M{"otheridentifiers": operatorID},
-	}}).Decode(&operator)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return nil, ErrRealtimeJourneyCoverageNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("find operator for realtime journey coverage: %w", err)
-	}
-
-	operatorReferences := append([]string{operator.PrimaryIdentifier}, operator.OtherIdentifiers...)
-	cursor, err := servicesCollection.Find(ctx, bson.M{"operatorref": bson.M{"$in": operatorReferences}},
-		options.Find().SetProjection(bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1}),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("find operator services for realtime journey coverage: %w", err)
-	}
-	defer cursor.Close(ctx)
-	services := make([]coverageService, 0)
-	for cursor.Next(ctx) {
-		var service coverageService
-		if err := cursor.Decode(&service); err != nil {
-			return nil, fmt.Errorf("decode operator service for realtime journey coverage: %w", err)
-		}
-		services = append(services, service)
-	}
-	if err := cursor.Err(); err != nil {
-		return nil, fmt.Errorf("read operator services for realtime journey coverage: %w", err)
-	}
-	return services, nil
 }

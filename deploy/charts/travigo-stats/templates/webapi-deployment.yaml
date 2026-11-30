@@ -70,6 +70,13 @@ spec:
                   name: {{ $.Values.elasticsearch.accountSecret }}
                   key: password
                   optional: false
+            - name: TRAVIGO_REDIS_ADDRESS
+              value: {{ $.Values.redis.address | quote }}
+            - name: TRAVIGO_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.redis.passwordSecret }}
+                  key: password
           ports:
             - name: http
               containerPort: 8081

@@ -42,6 +42,9 @@ func RegisterCLI() *cli.Command {
 					if err := elastic_client.Connect(true); err != nil {
 						return err
 					}
+					if err := redis_client.Connect(); err != nil {
+						log.Warn().Err(err).Msg("Could not connect to Redis for realtime journey coverage")
+					}
 
 					web_api.SetupServer(c.String("listen"))
 

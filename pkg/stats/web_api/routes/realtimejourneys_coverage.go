@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 // RealtimeJourneyCoverageRoute reports the share of scheduled journeys with
-// realtime tracking for a service date and one service or operator.
+// realtime information for a recent service date and one service or operator.
 func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 	serviceID := c.Query("serviceid")
 	operatorID := c.Query("operatorid")
@@ -27,7 +28,9 @@ func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "date must use YYYY-MM-DD"})
 	}
 
-	coverage, err := stats.GetRealtimeJourneyCoverage(c.UserContext(), date, serviceID, operatorID)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	coverage, err := stats.GetRealtimeJourneyCoverage(ctx, date, serviceID, operatorID)
 	if errors.Is(err, stats.ErrRealtimeJourneyCoverageNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
