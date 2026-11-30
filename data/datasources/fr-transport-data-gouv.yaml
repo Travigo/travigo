@@ -61,15 +61,14 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # Resource 83428: SIRI-LITE BlaBlaCar Bus - estimated-timetable [SIRI Lite]
-  # Source: https://open-data.bus.blablacar.com/api/siri-lite/estimated-timetable
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83428
+  # SIRI-LITE BlaBlaCar Bus - estimated-timetable
+  # Official resource: https://transport.data.gouv.fr/resources/83428
   - identifier: siri-lite-83428
     format: eu-siri-lite
     source: "https://open-data.bus.blablacar.com/api/siri-lite/estimated-timetable"
     linkeddataset: fr-blablacar-bus-horaires-theoriques-et-temps-reel-du-reseau-europeen-gtfs-schedule-52605
     customconfig:
-      siriservice: estimated-timetable
+      siriservice: "estimated-timetable"
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
@@ -176,15 +175,14 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # Resource 80923: Messages affichés sur les écrans IDFM (plateforme Ile-de-France Mobilités) [SIRI Lite]
-  # Source: https://prim.iledefrance-mobilites.fr/marketplace/general-message
-  # Catalogue resource: https://transport.data.gouv.fr/resources/80923
+  # Messages affichés sur les écrans IDFM (plateforme Ile-de-France Mobilités)
+  # Official resource: https://transport.data.gouv.fr/resources/80923
   - identifier: siri-lite-80923
     format: eu-siri-lite
     source: "https://prim.iledefrance-mobilites.fr/marketplace/general-message"
     linkeddataset: fr-ile-de-france-mobilites-gtfs-schedule-80921
     customconfig:
-      siriservice: general-message
+      siriservice: "general-message"
     sourceauthentication:
       header:
         apikey: TRAVIGO_FR_IDFM_API_KEY
@@ -195,9 +193,6 @@ datasets:
   # Resource 80924: Prochains passages (plateforme Île-de-France Mobilités) - Requête globale [SIRI Lite]
   # Source: https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable
   # Catalogue resource: https://transport.data.gouv.fr/resources/80924
-  # - identifier: siri-lite-80924
-  #   format: eu-siri-lite
-  #   source: "https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable"
   #   customconfig:
   #     siriservice: estimated-timetable
   #   sourceauthentication:
@@ -206,13 +201,13 @@ datasets:
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     realtimejourneys: true
+  # - identifier: siri-lite-80924
+  #   format: eu-siri-lite
+  #   source: "https://prim.iledefrance-mobilites.fr/marketplace/estimated-timetable"
   # TODO: This stop-monitoring endpoint requires a MonitoringRef query parameter.
   # Resource 80925: Prochains passages (plateforme Île-de-France Mobilités) - Requête unitaire [SIRI Lite]
   # Source: https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring
   # Catalogue resource: https://transport.data.gouv.fr/resources/80925
-  # - identifier: siri-lite-80925
-  #   format: eu-siri-lite
-  #   source: "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring"
   #   customconfig:
   #     siriservice: stop-monitoring
   #   sourceauthentication:
@@ -221,6 +216,9 @@ datasets:
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     realtimejourneys: true
+  # - identifier: siri-lite-80925
+  #   format: eu-siri-lite
+  #   source: "https://prim.iledefrance-mobilites.fr/marketplace/stop-monitoring"
   # Catalogue record: https://transport.data.gouv.fr/datasets/horaires-theoriques-et-temps-reel-du-reseau-titus-rosny-sous-bois-gtfs-gtfs-rt
   # Horaires temps-réel du réseau Titus (GTFS)
   # Official resource: https://transport.data.gouv.fr/resources/8201
@@ -1602,13 +1600,13 @@ provider:
   website: "https://transport.data.gouv.fr/datasets/navettes-aeroport-paris-beauvais-aerobus"
 datasets:
   # Both lines are already scheduled by fr-ile-de-france-mobilites-gtfs-schedule-80921.
-  # Resource 83044: Ligne A04 Aeroport Paris-Beauvais - La Villette (NetexV2) [NeTEx]
-  # Source: https://static.data.gouv.fr/resources/navettes-aeroport-paris-beauvais-aerobus/20261021-071615/offre-ligne-c02723-paris-porte-de-la-villette-aeroport-paris-beauvais-20261020124646z.zip
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83044
-  # GTFS route: IDFM:C02723
-  # - identifier: netex-83044
+  # Resource 83580: Ligne A01 Aeroport Paris-Beauvais - Paris Porte-Maillot (NetexV2) [NeTEx]
+  # Source: https://static.data.gouv.fr/resources/navettes-aeroport-paris-beauvais-aerobus/20261021-071559/offre-ligne-c02179-paris-porte-maillot-aeroport-paris-beauvais-20261020124646z.zip
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83580
+  # GTFS route: IDFM:C02179
+  # - identifier: netex-83580
   #   format: netex
-  #   source: "https://www.data.gouv.fr/api/1/datasets/r/1f082844-4595-4690-ab38-d20b1486293a"
+  #   source: "https://www.data.gouv.fr/api/1/datasets/r/b7bfd97e-1343-4970-a5bd-af13fba2e950"
   #   unpackbundle: zip
   #   customconfig:
   #     timezone: Europe/Paris
@@ -1618,13 +1616,13 @@ datasets:
   #     stopgroups: true
   #     services: true
   #     journeys: true
-  # Resource 83580: Ligne A01 Aeroport Paris-Beauvais - Paris Porte-Maillot (NetexV2) [NeTEx]
-  # Source: https://static.data.gouv.fr/resources/navettes-aeroport-paris-beauvais-aerobus/20261021-071559/offre-ligne-c02179-paris-porte-maillot-aeroport-paris-beauvais-20261020124646z.zip
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83580
-  # GTFS route: IDFM:C02179
-  # - identifier: netex-83580
+  # Resource 83044: Ligne A04 Aeroport Paris-Beauvais - La Villette (NetexV2) [NeTEx]
+  # Source: https://static.data.gouv.fr/resources/navettes-aeroport-paris-beauvais-aerobus/20261021-071615/offre-ligne-c02723-paris-porte-de-la-villette-aeroport-paris-beauvais-20261020124646z.zip
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83044
+  # GTFS route: IDFM:C02723
+  # - identifier: netex-83044
   #   format: netex
-  #   source: "https://www.data.gouv.fr/api/1/datasets/r/b7bfd97e-1343-4970-a5bd-af13fba2e950"
+  #   source: "https://www.data.gouv.fr/api/1/datasets/r/1f082844-4595-4690-ab38-d20b1486293a"
   #   unpackbundle: zip
   #   customconfig:
   #     timezone: Europe/Paris
@@ -1816,26 +1814,6 @@ datasets:
     supportedobjects:
       servicealerts: true
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83935: Données Temps Réel d'une partie des lignes du réseau Ulysse gérées par Transdev [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/ULY_TRANSDEV
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83935
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83940: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par Suma [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/CTZ_SUMA
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83940
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83927: Données Temps Réel des lignes de transport en commun du réseau Aix en bus [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/KPA
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83927
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83938: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par Transdev [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/PAM_TRANSDEV
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83938
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83944: Données Temps Réel des lignes du réseau Libébus [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/LIB_URB
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83944
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83945: Données Temps Réel d'une partie des lignes du réseau Bus des Collines gérées par RTMEM [SIRI]
   # Source: https://siri.lametropolemobilite.fr/COL_RTMEM
   # Catalogue resource: https://transport.data.gouv.fr/resources/83945
@@ -1844,25 +1822,17 @@ datasets:
   # Source: https://siri.lametropolemobilite.fr/AUB_TPE
   # Catalogue resource: https://transport.data.gouv.fr/resources/83941
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83955: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par Azur Evasion [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/CTZ_AZU
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83955
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83933: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par RDT13 [SIRI]
   # Source: https://siri.lametropolemobilite.fr/CTZ_RDT13
   # Catalogue resource: https://transport.data.gouv.fr/resources/83933
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83959: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par SAP [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/PAM_SAP
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83959
+  # Resource 83949: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par Suma [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/PAM_SUMA
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83949
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83951: Données Temps Réel des lignes du réseau Ciotabus gérée par RTMEM [SIRI]
   # Source: https://siri.lametropolemobilite.fr/CIO_RTMEM
   # Catalogue resource: https://transport.data.gouv.fr/resources/83951
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83952: Données Temps Réel de la ligne Aéroport A1 gérée par TRANSDEV [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/AER_TRANSDEV
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83952
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83932: Données Temps Réel d'une partie des lignes du réseau Marcouline gérées par Azur Evasion [SIRI]
   # Source: https://siri.lametropolemobilite.fr/MRC_AZU
@@ -1872,14 +1842,6 @@ datasets:
   # Source: https://siri.lametropolemobilite.fr/PAM_REG_GAR
   # Catalogue resource: https://transport.data.gouv.fr/resources/83956
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83961: Données Temps Réel d'une partie des lignes du réseau Bus des Collines gérées par Suma [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/COL_SUMA
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83961
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83946: Données Temps Réel d'une partie des lignes du réseau Côte Bleue gérées par RDT13 [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/CTB_RDT13
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83946
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83948: Données Temps Réel d'une partie des lignes du réseau Ulysse gérées par Keolis [SIRI]
   # Source: https://siri.lametropolemobilite.fr/ULY_KEOLIS
   # Catalogue resource: https://transport.data.gouv.fr/resources/83948
@@ -1888,37 +1850,45 @@ datasets:
   # Source: https://siri.lametropolemobilite.fr/BDE_URB
   # Catalogue resource: https://transport.data.gouv.fr/resources/83943
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83950: Données Temps Réel des lignes du réseau marseillais RTM gérée par RTM [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/RTM
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83950
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83936: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par Keolis [SIRI]
   # Source: https://siri.lametropolemobilite.fr/CTZ_KEOLIS
   # Catalogue resource: https://transport.data.gouv.fr/resources/83936
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83934: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par RTMOM [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/ULY_RTMOM
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83934
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83949: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par Suma [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/PAM_SUMA
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83949
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83947: Données Temps Réel d'une partie des lignes du réseau Côte Bleue gérées par Azur Evasion [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/CTB_AZU
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83947
-  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83957: Données Temps Réel d'une partie des lignes du réseau Bus des Collines gérées par Sumian [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/COL_SUMIAN
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83957
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83958: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par Sumian [SIRI]
   # Source: https://siri.lametropolemobilite.fr/PAM_SUMIAN
   # Catalogue resource: https://transport.data.gouv.fr/resources/83958
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83960: Données Temps Réel d'une partie des lignes du réseau Marcouline gérées par Suma [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/MRC_SUMA
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83960
+  # Resource 83955: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par Azur Evasion [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/CTZ_AZU
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83955
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83946: Données Temps Réel d'une partie des lignes du réseau Côte Bleue gérées par RDT13 [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/CTB_RDT13
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83946
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83957: Données Temps Réel d'une partie des lignes du réseau Bus des Collines gérées par Sumian [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/COL_SUMIAN
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83957
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83959: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par SAP [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/PAM_SAP
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83959
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83935: Données Temps Réel d'une partie des lignes du réseau Ulysse gérées par Transdev [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/ULY_TRANSDEV
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83935
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83944: Données Temps Réel des lignes du réseau Libébus [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/LIB_URB
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83944
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83950: Données Temps Réel des lignes du réseau marseillais RTM gérée par RTM [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/RTM
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83950
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83927: Données Temps Réel des lignes de transport en commun du réseau Aix en bus [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/KPA
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83927
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83937: Données Temps Réel d'une partie des lignes du réseau Côte Bleue gérées par Transdev [SIRI]
   # Source: https://siri.lametropolemobilite.fr/CTB_TRANSDEV
@@ -1928,13 +1898,41 @@ datasets:
   # Source: https://siri.lametropolemobilite.fr/CTZ_TRANSDEV
   # Catalogue resource: https://transport.data.gouv.fr/resources/83939
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
-  # Resource 83942: Données Temps Réel des lignes du réseau Bus des Cigales gérées par RTMEM [SIRI]
-  # Source: https://siri.lametropolemobilite.fr/CIG_RTMEM
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83942
+  # Resource 83952: Données Temps Réel de la ligne Aéroport A1 gérée par TRANSDEV [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/AER_TRANSDEV
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83952
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83960: Données Temps Réel d'une partie des lignes du réseau Marcouline gérées par Suma [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/MRC_SUMA
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83960
   # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
   # Resource 83953: Données Temps Réel de la ligne Aéroport A2 gérée par RDT13 [SIRI]
   # Source: https://siri.lametropolemobilite.fr/AER_RDT13
   # Catalogue resource: https://transport.data.gouv.fr/resources/83953
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83947: Données Temps Réel d'une partie des lignes du réseau Côte Bleue gérées par Azur Evasion [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/CTB_AZU
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83947
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83938: Données Temps Réel d'une partie des lignes du réseau Pays d’Aix Mobilités gérées par Transdev [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/PAM_TRANSDEV
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83938
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83961: Données Temps Réel d'une partie des lignes du réseau Bus des Collines gérées par Suma [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/COL_SUMA
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83961
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83940: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par Suma [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/CTZ_SUMA
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83940
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83942: Données Temps Réel des lignes du réseau Bus des Cigales gérées par RTMEM [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/CIG_RTMEM
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83942
+  # TODO: Confirm the SIRI profile; current SIRI importers handle VM and SX only.
+  # Resource 83934: Données Temps Réel d'une partie des lignes du réseau Cartreize gérées par RTMOM [SIRI]
+  # Source: https://siri.lametropolemobilite.fr/ULY_RTMOM
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83934
 ---
 identifier: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais
 region: fr
@@ -1953,39 +1951,36 @@ datasets:
       services: true
       journeys: true
       operators: true
-  # Resource 84028: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
-  # Source: https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json
-  # Catalogue resource: https://transport.data.gouv.fr/resources/84028
+  # Horaires théoriques du réseau Transports en Commun Lyonnais
+  # Official resource: https://transport.data.gouv.fr/resources/84028
   - identifier: siri-lite-84028
     format: eu-siri-lite
     source: "https://data.grandlyon.com/siri-lite/2.0/vehicle-monitoring.json"
     linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
     customconfig:
-      siriservice: vehicle-monitoring
+      siriservice: "vehicle-monitoring"
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
-  # Resource 84026: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
-  # Source: https://data.grandlyon.com/siri-lite/2.0/estimated-timetables.json
-  # Catalogue resource: https://transport.data.gouv.fr/resources/84026
+  # Horaires théoriques du réseau Transports en Commun Lyonnais
+  # Official resource: https://transport.data.gouv.fr/resources/84026
   - identifier: siri-lite-84026
     format: eu-siri-lite
     source: "https://data.grandlyon.com/siri-lite/2.0/estimated-timetables.json"
     linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
     customconfig:
-      siriservice: estimated-timetable
+      siriservice: "estimated-timetable"
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
-  # Resource 84027: Horaires théoriques du réseau Transports en Commun Lyonnais [SIRI Lite]
-  # Source: https://data.grandlyon.com/siri-lite/2.0/situation-exchange.json
-  # Catalogue resource: https://transport.data.gouv.fr/resources/84027
+  # Horaires théoriques du réseau Transports en Commun Lyonnais
+  # Official resource: https://transport.data.gouv.fr/resources/84027
   - identifier: siri-lite-84027
     format: eu-siri-lite
     source: "https://data.grandlyon.com/siri-lite/2.0/situation-exchange.json"
     linkeddataset: fr-horaires-theoriques-du-reseau-transports-en-commun-lyonnais-gtfs-schedule-81943
     customconfig:
-      siriservice: situation-exchange
+      siriservice: "situation-exchange"
     importdestination: realtime-queue
     supportedobjects:
       servicealerts: true
@@ -2305,24 +2300,47 @@ datasets:
     importdestination: realtime-queue
     supportedobjects:
       realtimejourneys: true
-  # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
-  # Resource 83031: SIRI-Lite stop-monitoring [SIRI Lite]
-  # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83031
-  # - identifier: siri-lite-83031
+  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
+  # Resource 83033: SIRI-Lite check-status [SIRI Lite]
+  # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/check-status.json
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83033
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # - identifier: siri-lite-83033
   #   format: eu-siri-lite
-  #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC"
+  #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/check-status.json"
   # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 83029: SIRI-Lite lines-discovery [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/lines-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83029
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # - identifier: siri-lite-83029
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/lines-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
   # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
+  # Resource 83031: SIRI-Lite stop-monitoring [SIRI Lite]
+  # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC
+  # Catalogue resource: https://transport.data.gouv.fr/resources/83031
+  #   customconfig:
+  #     siriservice: stop-monitoring
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # - identifier: siri-lite-83031
+  #   format: eu-siri-lite
+  #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stop-monitoring.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&MonitoringRef=bordeaux:StopPoint:BP:5173:LOC"
+  # TODO: This realtime function is already covered by a GTFS-RT resource on the same catalogue record.
   # Resource 83030: SIRI-Lite general-message [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/general-message.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83030
+  #   customconfig:
+  #     siriservice: general-message
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     servicealerts: true
   # - identifier: siri-lite-83030
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/general-message.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
@@ -2330,6 +2348,9 @@ datasets:
   # Resource 83028: SIRI-Lite stoppoints-discovery [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stoppoints-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt
   # Catalogue resource: https://transport.data.gouv.fr/resources/83028
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # - identifier: siri-lite-83028
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/stoppoints-discovery.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt"
@@ -2337,16 +2358,14 @@ datasets:
   # Resource 83032: SIRI-Lite estimated-timetable [SIRI Lite]
   # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/estimated-timetable.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&LineRef=bordeaux:Line:01:LOC&DirectionRef=0
   # Catalogue resource: https://transport.data.gouv.fr/resources/83032
+  #   customconfig:
+  #     siriservice: estimated-timetable
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # - identifier: siri-lite-83032
   #   format: eu-siri-lite
   #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/estimated-timetable.json?AccountKey=opendata-bordeaux-metropole-flux-gtfs-rt&LineRef=bordeaux:Line:01:LOC&DirectionRef=0"
-  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
-  # Resource 83033: SIRI-Lite check-status [SIRI Lite]
-  # Source: https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/check-status.json
-  # Catalogue resource: https://transport.data.gouv.fr/resources/83033
-  # - identifier: siri-lite-83033
-  #   format: eu-siri-lite
-  #   source: "https://bdx.mecatran.com/utw/ws/siri/2.0/bordeaux/check-status.json"
 ---
 identifier: fr-lignes-totoom-1
 region: fr
@@ -2405,6 +2424,9 @@ datasets:
   # Resource 83920: Siri-lite [SIRI Lite]
   # Source: https://api.okina.fr/gateway/sem/realtime/siri?api-key=transportdatagouv
   # Catalogue resource: https://transport.data.gouv.fr/resources/83920
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # - identifier: siri-lite-83920
   #   format: eu-siri-lite
   #   source: "https://api.okina.fr/gateway/sem/realtime/siri?api-key=transportdatagouv"
@@ -2564,52 +2586,58 @@ datasets:
   # Resource 81118: Horaires en temps réel : API SIRI-lite stop-monitoring [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/stop-monitoring
   # Catalogue resource: https://transport.data.gouv.fr/resources/81118
-  # - identifier: siri-lite-81118
-  #   format: eu-siri-lite
-  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/stop-monitoring"
   #   customconfig:
   #     siriservice: stop-monitoring
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     realtimejourneys: true
-  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
-  # Resource 81173: Liste des lignes : API SIRI-lite lines-discovery [SIRI Lite]
-  # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery
-  # Catalogue resource: https://transport.data.gouv.fr/resources/81173
-  # - identifier: siri-lite-81173
+  # - identifier: siri-lite-81118
   #   format: eu-siri-lite
-  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery"
-  # Resource 81170: Horaires en temps réel : API SIRI-lite estimated-timetable [SIRI Lite]
-  # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable
-  # Catalogue resource: https://transport.data.gouv.fr/resources/81170
+  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/stop-monitoring"
   # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
-  # - identifier: siri-lite-81170
-  #   format: eu-siri-lite
-  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable"
-  #   customconfig:
-  #     siriservice: estimated-timetable
-  #   importdestination: realtime-queue
-  #   supportedobjects:
-  #     realtimejourneys: true
-  # TODO: Discovery and health endpoints do not provide realtime journey or alert updates.
   # Resource 81172: Liste des arrêts : API SIRI-lite stoppoints-discovery [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/stoppoints-discovery
   # Catalogue resource: https://transport.data.gouv.fr/resources/81172
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
   # - identifier: siri-lite-81172
   #   format: eu-siri-lite
   #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/stoppoints-discovery"
+  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
+  # Resource 81173: Liste des lignes : API SIRI-lite lines-discovery [SIRI Lite]
+  # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery
+  # Catalogue resource: https://transport.data.gouv.fr/resources/81173
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # - identifier: siri-lite-81173
+  #   format: eu-siri-lite
+  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/lines-discovery"
+  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
   # Resource 81171: Infos trafic : API SIRI-lite general-message [SIRI Lite]
   # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/general-message
   # Catalogue resource: https://transport.data.gouv.fr/resources/81171
-  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
-  # - identifier: siri-lite-81171
-  #   format: eu-siri-lite
-  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/general-message"
   #   customconfig:
   #     siriservice: general-message
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     servicealerts: true
+  # - identifier: siri-lite-81171
+  #   format: eu-siri-lite
+  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/general-message"
+  # TODO: Requires a CTS API token; keeping this SIRI Lite feed disabled.
+  # Resource 81170: Horaires en temps réel : API SIRI-lite estimated-timetable [SIRI Lite]
+  # Source: https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable
+  # Catalogue resource: https://transport.data.gouv.fr/resources/81170
+  #   customconfig:
+  #     siriservice: estimated-timetable
+  #   importdestination: realtime-queue
+  #   supportedobjects:
+  #     realtimejourneys: true
+  # - identifier: siri-lite-81170
+  #   format: eu-siri-lite
+  #   source: "https://api.cts-strasbourg.eu/v1/siri/2.0/estimated-timetable"
 ---
 identifier: fr-offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain
 region: fr
@@ -3972,7 +4000,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/82148
   - identifier: gtfs-schedule-82148
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/ce-jeu-de-donnees-contient-la-liste-des-arrets-des-horaires-et-des-parcours-theoriques-du-reseau-de-transport-urbain-et-interurbain-de-vrm/20261022-080050/gtfs-nov2026-juin2027-citea.zip"
+    source: "https://static.data.gouv.fr/resources/ce-jeu-de-donnees-contient-la-liste-des-arrets-des-horaires-et-des-parcours-theoriques-du-reseau-de-transport-urbain-et-interurbain-de-vrm/20261130-074228/gtfs-nov26-juin27-ncv.zip"
     datasetsize: medium
     supportedobjects:
       stops: true
@@ -4928,7 +4956,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/79544
   - identifier: gtfs-schedule-79544
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/eveole-douai-reseau-bus-du-syndicat-mixte-des-transports-du-douaisis-smtd/20261013-124602/version-7-du-1409-au-03012027.zip"
+    source: "https://static.data.gouv.fr/resources/eveole-douai-reseau-bus-du-syndicat-mixte-des-transports-du-douaisis-smtd/20261130-090720/gtfs-du-3011-au-030127.zip"
     datasetsize: small
     supportedobjects:
       stops: true
@@ -9118,7 +9146,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/81254
   - identifier: gtfs-schedule-81254
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/reseau-de-transport-du-grand-dole/20260902-113949/gtfs-dole.zip"
+    source: "https://static.data.gouv.fr/resources/reseau-de-transport-du-grand-dole/20261129-215348/gtfs-dole.zip"
     datasetsize: small
     supportedobjects:
       stops: true
@@ -13163,7 +13191,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/84102
   - identifier: gtfs-schedule-84102
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/skibus-courchevel-hiver/20261123-140915/gtfs-prod-23-11-2026-10-18.zip"
+    source: "https://static.data.gouv.fr/resources/skibus-courchevel-hiver/20261130-095425/gtfs-prod-30112026-0826.zip"
     datasetsize: small
     supportedobjects:
       stops: true
