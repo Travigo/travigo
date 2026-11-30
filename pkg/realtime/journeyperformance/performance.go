@@ -269,7 +269,6 @@ func Enqueue(ctx context.Context, observation Observation) error {
 		Stream: ObservationStream,
 		Values: map[string]interface{}{"observation": encoded},
 	}
-	var err error
 	for attempt := 0; attempt < enqueueRetryCount; attempt++ {
 		if err = redis_client.Client.XAdd(ctx, args).Err(); err == nil {
 			return nil
