@@ -365,9 +365,10 @@ func (i *SiriVM) findReferencedJourneyByIdentifiers(collection *mongo.Collection
 		return nil, errSiriJourney
 	}
 
-	// Keep all indexed references in one indexed OR query. A unique GTFS match
-	// alone cannot rule out a conflicting ticket-machine match, and separate
-	// round trips for each reference add latency to every live vehicle update.
+	// Keep all indexed references in one OR query so a unique GTFS match alone
+	// cannot hide a conflicting ticket-machine match. Repeat serviceref inside
+	// each branch so MongoDB can use the corresponding compound partial index
+	// instead of scanning the broad serviceref index.
 	started := time.Now()
 	fieldValues := make(map[string][]string)
 	fieldOrder := make([]string, 0, len(valid))
@@ -379,11 +380,13 @@ func (i *SiriVM) findReferencedJourneyByIdentifiers(collection *mongo.Collection
 	}
 	clauses := make(bson.A, 0, len(fieldOrder))
 	for _, field := range fieldOrder {
-		clauses = append(clauses, bson.M{field: bson.M{"$in": uniqueNonEmptyStrings(fieldValues[field])}})
+		clauses = append(clauses, bson.M{
+			"serviceref": bson.M{"$in": services},
+			field:        bson.M{"$in": uniqueNonEmptyStrings(fieldValues[field])},
+		})
 	}
 	combined, lookupErr := getAvailableJourneys(collection, date, bson.M{
-		"serviceref": bson.M{"$in": services},
-		"$or":        clauses,
+		"$or": clauses,
 	}, time.Time{})
 	if lookupErr == nil && combined.count == 0 {
 		siriReferenceMisses.store(key, struct{}{}, nil)

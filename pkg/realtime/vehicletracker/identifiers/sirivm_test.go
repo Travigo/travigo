@@ -155,8 +155,13 @@ func TestSiriReportsCandidatesForEachAttemptedFallback(t *testing.T) {
 		}
 		filter := commands[2].Command.Lookup("filter").Document()
 		clauses, err := filter.Lookup("$or").Array().Values()
-		if err != nil || len(clauses) != 5 || filter.Lookup("serviceref", "$in", "0").StringValue() != "service" {
+		if err != nil || len(clauses) != 5 {
 			mt.Fatalf("unexpected indexed reference filter %v", filter)
+		}
+		for _, clause := range clauses {
+			if clause.Document().Lookup("serviceref", "$in", "0").StringValue() != "service" {
+				mt.Fatalf("service reference is missing from indexed OR branch %v", clause)
+			}
 		}
 		filter = commands[4].Command.Lookup("filter").Document()
 		if filter.Lookup("originstoprefs").StringValue() != "origin" {
@@ -219,7 +224,11 @@ func TestSiriDatedJourneyReferenceUsesNormalizedTicketMachineCode(t *testing.T) 
 		}
 		filter := mt.GetStartedEvent().Command.Lookup("filter").Document()
 		clauses, err := filter.Lookup("$or").Array().Values()
-		if err != nil || len(clauses) != 1 || clauses[0].Document().Lookup("realtimeidentifiers.TicketMachineJourneyCodeNormalized", "$in", "0").StringValue() != "000421" {
+		if err != nil || len(clauses) != 1 {
+			mt.Fatalf("normalized lookup filter = %v, want one OR branch", filter)
+		}
+		branch := clauses[0].Document()
+		if branch.Lookup("serviceref", "$in", "0").StringValue() != "service" || branch.Lookup("realtimeidentifiers.TicketMachineJourneyCodeNormalized", "$in", "0").StringValue() != "000421" {
 			mt.Fatalf("normalized lookup filter = %v, want leading-zero-preserving 000421", filter)
 		}
 	})
