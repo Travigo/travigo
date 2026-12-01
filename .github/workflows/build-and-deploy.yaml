@@ -24,7 +24,7 @@ jobs:
       with:
         go-version-file: 'go.mod'
     - name: Build
-      run: go build -v ./cmd/travigo
+      run: CGO_ENABLED=0 go build -v ./cmd/travigo
     - name: Upload travigo
       uses: actions/upload-artifact@v4
       with:
