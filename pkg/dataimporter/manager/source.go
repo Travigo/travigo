@@ -103,7 +103,7 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 	if versionFound && version.Hash == hex.EncodeToString(h.Sum(nil)) && !forceImport {
 		return false, newETag, nil
 	}
-	if hasPublisherGTFSVersion(dataset) {
+	if hasPublisherGTFSVersion(dataset) && !dataset.IgnorePublisherVersion {
 		provided := gtfs.ReadScheduleFeedVersion(destination, n)
 		if !forceImport && versionFound && provided != "" && provided == version.DatasetProvidedVersion {
 			return false, newETag, nil

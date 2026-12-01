@@ -19,6 +19,9 @@ type DataSet struct {
 	DatasetSize                string
 	RefreshInterval            time.Duration
 	ExcludeFromAutomatedImport bool `yaml:"excludeautomatedimport,omitempty"`
+	// IgnorePublisherVersion relies on the downloaded file hash instead of
+	// the publisher's feed_info.txt version when deciding whether to import.
+	IgnorePublisherVersion bool `yaml:"ignorepublisherversion,omitempty" json:"-"`
 
 	UnpackBundle      BundleFormat     `json:"-"`
 	SupportedObjects  SupportedObjects `groups:"web-datasource"`

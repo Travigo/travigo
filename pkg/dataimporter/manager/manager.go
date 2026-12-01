@@ -300,7 +300,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	var datasetProvidedVersion string
 	if hasPublisherGTFSVersion(dataset) {
 		datasetProvidedVersion = gtfs.ReadScheduleFeedVersion(f, sourceSize)
-		if !forceImport && existingDatasetVersion != nil && datasetProvidedVersion != "" &&
+		if !dataset.IgnorePublisherVersion && !forceImport && existingDatasetVersion != nil && datasetProvidedVersion != "" &&
 			datasetProvidedVersion == existingDatasetVersion.DatasetProvidedVersion {
 			log.Info().Str("dataset", dataset.Identifier).
 				Str("dataset_provided_version", datasetProvidedVersion).

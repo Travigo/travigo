@@ -8,6 +8,7 @@ datasets:
   format: gtfs-schedule
   source: "https://download.gtfs.de/germany/free/latest.zip"
   datasetsize: large
+  ignorepublisherversion: true
   supportedobjects:
     stops: true
     services: true
