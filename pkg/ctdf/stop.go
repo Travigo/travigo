@@ -18,13 +18,15 @@ type Stop struct {
 
 	DataSource *DataSourceReference `groups:"detailed,web-stop-detail,web-journey" bson:",omitempty"`
 
-	PrimaryName        string          `groups:"basic,search,search-llm,stop-llm,web-stop-map,web-stop-search,web-stop-summary,web-stop-detail,web-journey,web-planner,web-saved,web-notification" bson:",omitempty"`
-	Descriptor         string          `groups:"basic,search,web-stop-map,web-stop-search,web-stop-summary,web-stop-detail,web-planner,web-saved,web-notification" bson:",omitempty"`
-	Website            string          `groups:"detailed" bson:",omitempty"`
-	LocationType       string          `groups:"detailed" bson:",omitempty"`
-	PlatformCode       string          `groups:"basic" bson:",omitempty"` // The public platform/stand label.
-	WheelchairBoarding string          `groups:"detailed" bson:",omitempty"`
-	TransportTypes     []TransportType `groups:"detailed,search,search-llm,stop-llm,web-stop-summary,web-stop-detail" bson:",omitempty"`
+	PrimaryName           string                 `groups:"basic,search,search-llm,stop-llm,web-stop-map,web-stop-search,web-stop-summary,web-stop-detail,web-journey,web-planner,web-saved,web-notification" bson:",omitempty"`
+	Descriptor            string                 `groups:"basic,search,web-stop-map,web-stop-search,web-stop-summary,web-stop-detail,web-planner,web-saved,web-notification" bson:",omitempty"`
+	Website               string                 `groups:"detailed" bson:",omitempty"`
+	LocationType          string                 `groups:"detailed" bson:",omitempty"`
+	PlatformCode          string                 `groups:"basic" bson:",omitempty"` // The public platform/stand label.
+	WheelchairBoarding    string                 `groups:"detailed,web-stop-summary,web-stop-detail" bson:",omitempty"`
+	Accessibility         *AccessibilityProfile  `groups:"detailed,web-stop-summary,web-stop-detail" bson:",omitempty"`
+	AccessibilityPathways []AccessibilityPathway `groups:"detailed,web-stop-detail" bson:"accessibilitypathways,omitempty"`
+	TransportTypes        []TransportType        `groups:"detailed,search,search-llm,stop-llm,web-stop-summary,web-stop-detail" bson:",omitempty"`
 
 	Timezone string `groups:"basic,web-stop-map,web-stop-summary,web-stop-detail,web-planner" bson:",omitempty"`
 
@@ -36,16 +38,17 @@ type Stop struct {
 
 	Associations []*Association `groups:"detailed" bson:",omitempty"`
 
-	Platforms []*StopPlatform `groups:"detailed" bson:",omitempty"`
+	Platforms []*StopPlatform `groups:"detailed,web-stop-detail" bson:",omitempty"`
 	Entrances []*StopEntrance `groups:"detailed" bson:",omitempty"`
 }
 
 type StopPlatform struct {
-	PrimaryIdentifier string `groups:"basic"`
+	PrimaryIdentifier string `groups:"basic,web-stop-detail"`
 
-	PrimaryName string `groups:"basic"`
+	PrimaryName string `groups:"basic,web-stop-detail"`
 
-	Location *Location `groups:"detailed"`
+	Location      *Location             `groups:"detailed,web-stop-detail"`
+	Accessibility *AccessibilityProfile `groups:"detailed,web-stop-detail" bson:",omitempty"`
 }
 
 type StopEntrance struct {

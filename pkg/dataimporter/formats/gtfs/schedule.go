@@ -311,10 +311,37 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 		if toProcess && parsedObject != nil && parsedObjectIdentifier != "" {
 			// Insert
 			update := bson.M{"$set": parsedObject}
-			if stop, ok := parsedObject.(*ctdf.Stop); ok && stop.Location == nil {
-				// Location is tagged omitempty, so a nil value in $set would leave a
-				// previous invalid location on an existing raw stop. Explicitly clear it.
-				update["$unset"] = bson.M{"location": ""}
+			unset := bson.M{}
+			if stop, ok := parsedObject.(*ctdf.Stop); ok {
+				if stop.WheelchairBoarding == "" {
+					// Clear the raw GTFS value as well as its typed representation.
+					unset["wheelchairboarding"] = ""
+				}
+				if stop.Accessibility == nil {
+					// The optional profile is omitted from $set, so explicitly clear an
+					// older profile when this feed no longer reports accessibility.
+					unset["accessibility"] = ""
+				}
+				if stop.Location == nil {
+					// Location is tagged omitempty, so a nil value in $set would leave a
+					// previous invalid location on an existing raw stop. Explicitly clear it.
+					unset["location"] = ""
+				}
+				if stop.LocationType == "1" {
+					// Pathways are optional in GTFS. Remove the previous station graph
+					// before importing this feed's current pathways, if any.
+					unset["accessibilitypathways"] = ""
+				}
+			} else if journey, ok := parsedObject.(*ctdf.Journey); ok {
+				if journey.Accessibility == nil {
+					unset["accessibility"] = ""
+				}
+				if journey.WheelchairAccessible == 0 {
+					unset["wheelchairaccessible"] = ""
+				}
+			}
+			if len(unset) > 0 {
+				update["$unset"] = unset
 			}
 			bsonRep, _ := bson.Marshal(update)
 			updateModel := mongo.NewUpdateOneModel()
@@ -468,7 +495,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	// Read the hierarchy first: GTFS does not require parents to precede children.
 	stopTimezones := map[string]Stop{}
 	if err := importObjectKeepingFile[Stop](g, "stops.txt", "stop timezones", false, func(s Stop) (any, string) {
-		stopTimezones[s.ID] = Stop{Parent: s.Parent, Timezone: s.Timezone}
+		stopTimezones[s.ID] = Stop{Parent: s.Parent, Timezone: s.Timezone, Type: s.Type, Wheelchair: s.Wheelchair}
 		return nil, ""
 	}); err != nil {
 		return datasets.DataImportReport{}, fmt.Errorf("read GTFS stop timezones: %w", err)
@@ -508,6 +535,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			Active:               true,
 			Timezone:             timezone,
 		}
+		if status := gtfsInheritedWheelchairStatus(s.ID, stopTimezones); status != "" {
+			ctdfStop.Accessibility = &ctdf.AccessibilityProfile{WheelchairAccess: status}
+		}
 		if validGTFSCoordinates(s.Longitude, s.Latitude) {
 			ctdfStop.Location = &ctdf.Location{
 				Type:        "Point",
@@ -528,6 +558,11 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		return ctdfStop, stopID
 	}); err != nil {
 		return datasets.DataImportReport{}, fmt.Errorf("import GTFS stops: %w", err)
+	}
+	if dataset.SupportedObjects.Stops {
+		if err := g.importAccessibilityPathways(dataset, stopTimezones); err != nil {
+			return datasets.DataImportReport{}, fmt.Errorf("import GTFS accessibility pathways: %w", err)
+		}
 	}
 
 	//// Calendars ////
@@ -782,6 +817,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			DestinationDisplay:   g.GetTranslation("trips", "trip_headsign", "en", t.Headsign),
 			DepartureTimezone:    departureTimezone,
 			Availability:         availability,
+		}
+		if status := gtfsAccessibilityStatus(strconv.FormatInt(int64(t.WheelchairAccessible), 10)); status != "" {
+			journey.Accessibility = &ctdf.AccessibilityProfile{WheelchairAccess: status}
 		}
 		if t.VehicleJourneyCode != "" {
 			journey.OtherIdentifiers["VehicleJourneyCode"] = t.VehicleJourneyCode

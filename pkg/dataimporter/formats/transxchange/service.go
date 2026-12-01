@@ -1,6 +1,7 @@
 package transxchange
 
 type Service struct {
+	ID                   string `xml:"id,attr"`
 	CreationDateTime     string `xml:",attr"`
 	ModificationDateTime string `xml:",attr"`
 
@@ -13,6 +14,9 @@ type Service struct {
 	Mode string
 
 	OperatingProfile OperatingProfile // `xml:",innerxml" json:"-" bson:"-"`
+	Operational      struct {
+		VehicleType *VehicleType
+	}
 
 	Lines []Line `xml:"Lines>Line"`
 

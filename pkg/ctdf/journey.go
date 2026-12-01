@@ -36,12 +36,13 @@ type Journey struct {
 	OperatorRef string    `groups:"internal,departureboard-cache" bson:",omitempty"`
 	Operator    *Operator `groups:"basic,departures-llm,web-planner,web-notification" json:",omitempty" bson:"-"`
 
-	Direction            string    `groups:"detailed" json:",omitempty" bson:",omitempty"`
-	ShortName            string    `groups:"detailed" json:",omitempty" bson:",omitempty"`
-	WheelchairAccessible int8      `groups:"detailed" bson:",omitempty"`
-	BikesAllowed         int8      `groups:"detailed" bson:",omitempty"`
-	DepartureTime        time.Time `groups:"basic,departures-llm,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
-	DepartureTimezone    string    `groups:"basic,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
+	Direction            string                `groups:"detailed" json:",omitempty" bson:",omitempty"`
+	ShortName            string                `groups:"detailed" json:",omitempty" bson:",omitempty"`
+	WheelchairAccessible int8                  `groups:"detailed,web-journey,web-planner" bson:",omitempty"`
+	Accessibility        *AccessibilityProfile `groups:"detailed,web-journey,web-planner" bson:",omitempty"`
+	BikesAllowed         int8                  `groups:"detailed" bson:",omitempty"`
+	DepartureTime        time.Time             `groups:"basic,departures-llm,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
+	DepartureTimezone    string                `groups:"basic,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
 
 	Track               []Location           `groups:"detailed,web-journey" bson:"-"`
 	TrackRef            string               `groups:"internal" bson:",omitempty"`

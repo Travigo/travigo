@@ -111,29 +111,29 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		if entity.Alert != nil {
 			var alertType ctdf.ServiceAlertType
 
-			switch entity.Alert.Effect {
-			case gtfs.Alert_NO_SERVICE.Enum():
+			switch entity.Alert.GetEffect() {
+			case gtfs.Alert_NO_SERVICE:
 				alertType = ctdf.ServiceAlertTypeServiceSuspended
-			case gtfs.Alert_REDUCED_SERVICE.Enum():
+			case gtfs.Alert_REDUCED_SERVICE:
 				alertType = ctdf.ServiceAlertTypeServicePartSuspended
-			case gtfs.Alert_SIGNIFICANT_DELAYS.Enum():
+			case gtfs.Alert_SIGNIFICANT_DELAYS:
 				alertType = ctdf.ServiceAlertTypeSevereDelays
-			case gtfs.Alert_DETOUR.Enum():
+			case gtfs.Alert_DETOUR:
 				alertType = ctdf.ServiceAlertTypeWarning // TODO new type?
-			case gtfs.Alert_ADDITIONAL_SERVICE.Enum():
+			case gtfs.Alert_ADDITIONAL_SERVICE:
 				alertType = ctdf.ServiceAlertTypeInformation
-			case gtfs.Alert_MODIFIED_SERVICE.Enum():
+			case gtfs.Alert_MODIFIED_SERVICE:
 				alertType = ctdf.ServiceAlertTypeWarning
-			case gtfs.Alert_OTHER_EFFECT.Enum():
+			case gtfs.Alert_OTHER_EFFECT:
 				alertType = ctdf.ServiceAlertTypeInformation
-			case gtfs.Alert_UNKNOWN_EFFECT.Enum():
+			case gtfs.Alert_UNKNOWN_EFFECT:
 				alertType = ctdf.ServiceAlertTypeInformation
-			case gtfs.Alert_STOP_MOVED.Enum():
+			case gtfs.Alert_STOP_MOVED:
 				alertType = ctdf.ServiceAlertTypeWarning
-			case gtfs.Alert_NO_EFFECT.Enum():
+			case gtfs.Alert_NO_EFFECT:
 				alertType = ctdf.ServiceAlertTypeInformation
-			case gtfs.Alert_ACCESSIBILITY_ISSUE.Enum():
-				alertType = ctdf.ServiceAlertTypeInformation
+			case gtfs.Alert_ACCESSIBILITY_ISSUE:
+				alertType = ctdf.ServiceAlertTypeAccessibilityIssue
 			default:
 				alertType = ctdf.ServiceAlertTypeInformation
 			}
@@ -170,7 +170,10 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				description := firstAlertTranslation(entity.Alert.DescriptionText)
 
 				hash := sha256.New()
-				hash.Write([]byte(alertType))
+				// The previous enum-pointer switch sent every effect through the
+				// Information case. Keep that historical identity component so fixing
+				// alert types updates existing records instead of duplicating them.
+				hash.Write([]byte(ctdf.ServiceAlertTypeInformation))
 				hash.Write([]byte(title))
 				hash.Write([]byte(description))
 				localIDhash := fmt.Sprintf("%x", hash.Sum(nil))

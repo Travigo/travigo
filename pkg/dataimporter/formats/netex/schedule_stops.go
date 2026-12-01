@@ -142,6 +142,7 @@ func (s *Schedule) convertStops(dataset datasets.DataSet, source *ctdf.DataSourc
 		if location := netexLocation(node); location != nil {
 			stop.Location = location
 		}
+		stop.Accessibility = netexAccessibility(node)
 		if parent := firstNonEmpty(refFrom(node, "ParentSiteRef"), refFrom(node, "ParentZoneRef"), s.placeParents[ref]); parent != "" {
 			stop.Associations = append(stop.Associations, &ctdf.Association{Type: "parent", AssociatedIdentifier: netexStopIdentifier(dataset.Identifier, parent)})
 		}
@@ -179,6 +180,7 @@ func (s *Schedule) convertStops(dataset datasets.DataSet, source *ctdf.DataSourc
 		if location := netexLocation(node); location != nil {
 			stop.Location = location
 		}
+		stop.Accessibility = netexAccessibility(node)
 		if parent != "" {
 			if place := s.stopPlaces[parent]; place != nil {
 				stop.PrimaryName = firstNonEmpty(stop.PrimaryName, nodeText(place, "Name"))

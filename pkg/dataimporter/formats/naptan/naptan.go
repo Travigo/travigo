@@ -43,6 +43,21 @@ type NaPTAN struct {
 	StopAreas  []*StopArea
 }
 
+func naptanStopUpdate(stop *ctdf.Stop, clearEmptyPlatforms bool) bson.M {
+	update := bson.M{"$set": stop}
+	unset := bson.M{}
+	if stop.Accessibility == nil {
+		unset["accessibility"] = ""
+	}
+	if clearEmptyPlatforms && len(stop.Platforms) == 0 {
+		unset["platforms"] = ""
+	}
+	if len(unset) > 0 {
+		update["$unset"] = unset
+	}
+	return update
+}
+
 func (naptanDoc *NaPTAN) Validate() error {
 	if naptanDoc.CreationDateTime == "" {
 		return errors.New("CreationDateTime must be set")
@@ -50,8 +65,8 @@ func (naptanDoc *NaPTAN) Validate() error {
 	if naptanDoc.ModificationDateTime == "" {
 		return errors.New("ModificationDateTime must be set")
 	}
-	if naptanDoc.SchemaVersion != "2.4" {
-		return errors.New(fmt.Sprintf("SchemaVersion must be 2.4 but is %s", naptanDoc.SchemaVersion))
+	if naptanDoc.SchemaVersion != "2.4" && naptanDoc.SchemaVersion != "2.5" {
+		return errors.New(fmt.Sprintf("SchemaVersion must be 2.4 or 2.5 but is %s", naptanDoc.SchemaVersion))
 	}
 
 	return nil
@@ -202,7 +217,7 @@ func (naptanDoc *NaPTAN) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 
 					updateModel := mongo.NewUpdateOneModel().
 						SetFilter(bson.M{"primaryidentifier": ctdfStop.PrimaryIdentifier}).
-						SetUpdate(bson.M{"$set": ctdfStop}).
+						SetUpdate(naptanStopUpdate(ctdfStop, false)).
 						SetUpsert(true)
 
 					stopOperations = append(stopOperations, updateModel)
@@ -244,14 +259,14 @@ func (naptanDoc *NaPTAN) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 		for _, stopPoint := range stopGroupStops {
 			if platformStopTypes[stopPoint.StopClassification.StopType] {
 				stop := stopPoint.ToCTDF()
-				stationStop.Platforms = append(stationStop.Platforms, &ctdf.StopPlatform{PrimaryIdentifier: stop.PrimaryIdentifier, PrimaryName: stop.PrimaryName, Location: stop.Location})
+				stationStop.Platforms = append(stationStop.Platforms, &ctdf.StopPlatform{PrimaryIdentifier: stop.PrimaryIdentifier, PrimaryName: stop.PrimaryName, Location: stop.Location, Accessibility: stop.Accessibility})
 				stationStop.OtherIdentifiers = append(stationStop.OtherIdentifiers, stop.PrimaryIdentifier)
 			}
 		}
 
 		updateModel := mongo.NewUpdateOneModel().
 			SetFilter(bson.M{"primaryidentifier": stationStop.PrimaryIdentifier}).
-			SetUpdate(bson.M{"$set": stationStop}).
+			SetUpdate(naptanStopUpdate(stationStop, true)).
 			SetUpsert(true)
 
 		stationStopOperations = append(stationStopOperations, updateModel)

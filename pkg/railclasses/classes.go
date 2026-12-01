@@ -110,6 +110,17 @@ func Enrich(train *ctdf.RailTrain) {
 		set(&train.USBPlugs, data.USBPlugs)
 		set(&train.DisabledAccess, data.DisabledAccess)
 		set(&train.BicycleSpaces, data.BicycleSpaces)
+		if data.DisabledAccess != nil {
+			if train.Accessibility == nil {
+				train.Accessibility = &ctdf.AccessibilityProfile{}
+			}
+			status := ctdf.AccessibilityStatusNo
+			if *data.DisabledAccess {
+				status = ctdf.AccessibilityStatusYes
+			}
+			train.Accessibility.MobilityImpairedAccess = status
+			train.Accessibility.WheelchairAccess = status
+		}
 		for _, coach := range data.Carriages {
 			carriage := ctdf.RailCarriage{
 				ID: coach.ID, Occupancy: coach.Occupancy,

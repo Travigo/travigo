@@ -32,8 +32,41 @@ type StopPoint struct {
 	Location        *Location `xml:"Place>Location"`
 
 	StopClassification StopClassification
+	StopAccessibility  *StopAccessibility
 
 	StopAreas []StopPointStopAreaRef `xml:"StopAreas>StopAreaRef"`
+}
+
+type StopAccessibility struct {
+	MobilityImpairedAccess              string
+	WheelchairAccess                    string
+	StepFreeAccess                      string
+	LiftFreeAccess                      string
+	EscalatorFreeAccess                 string
+	AssistanceAvailability              string
+	AssistenceService                   string
+	ServicesAtStopAreNormallyAccessible string
+	AudibleSignalsAvailable             string
+	VisualSignsAvailable                string
+	GuideDogsAllowed                    string
+	InformationURL                      string `xml:"Info"`
+	InfoURL                             string `xml:"InfoUrl"`
+	LegacyInfoURL                       string `xml:"InfoIrl"`
+	Note                                string
+	AccessibilityNote                   string
+
+	AccessVehicle struct {
+		LowFloor                 string
+		Hoist                    string
+		Ramp                     string
+		NumberOfSteps            *int
+		BoardingHeight           string
+		GapToPlatform            string
+		HeightOfAccessArea       string
+		AutomaticDoors           string
+		AssistanceNeeded         string
+		AssistedBoardingLocation string
+	} `xml:"AccessVehicle"`
 }
 
 type StopClassification struct {
@@ -198,6 +231,7 @@ func (orig *StopPoint) ToCTDF() *ctdf.Stop {
 		Active:   strings.EqualFold(orig.Status, "active"),
 		Timezone: "Europe/London",
 	}
+	ctdfStop.Accessibility = orig.StopAccessibility.ToCTDF()
 
 	if orig.AtcoCode != "" {
 		ctdfStop.OtherIdentifiers = append(ctdfStop.OtherIdentifiers, fmt.Sprintf("gb-atco-%s", orig.AtcoCode))
@@ -223,4 +257,61 @@ func (orig *StopPoint) ToCTDF() *ctdf.Stop {
 	}
 
 	return &ctdfStop
+}
+
+func (accessibility *StopAccessibility) ToCTDF() *ctdf.AccessibilityProfile {
+	if accessibility == nil {
+		return nil
+	}
+
+	assistanceStatus, assistanceCondition := naptanAssistanceStatus(firstNonEmptyNaptan(accessibility.AssistanceAvailability, accessibility.AssistenceService))
+	profile := &ctdf.AccessibilityProfile{
+		MobilityImpairedAccess:          ctdf.ParseAccessibilityStatus(accessibility.MobilityImpairedAccess),
+		WheelchairAccess:                ctdf.ParseAccessibilityStatus(accessibility.WheelchairAccess),
+		StepFreeAccess:                  ctdf.ParseAccessibilityStatus(accessibility.StepFreeAccess),
+		LiftFreeAccess:                  ctdf.ParseAccessibilityStatus(accessibility.LiftFreeAccess),
+		EscalatorFreeAccess:             ctdf.ParseAccessibilityStatus(accessibility.EscalatorFreeAccess),
+		ServicesUsuallyAccessible:       ctdf.ParseAccessibilityStatus(accessibility.ServicesAtStopAreNormallyAccessible),
+		AssistanceAvailable:             assistanceStatus,
+		AssistanceAvailabilityCondition: assistanceCondition,
+		AudioInformation:                ctdf.ParseAccessibilityStatus(accessibility.AudibleSignalsAvailable),
+		VisualInformation:               ctdf.ParseAccessibilityStatus(accessibility.VisualSignsAvailable),
+		GuideDogsAllowed:                ctdf.ParseAccessibilityStatus(accessibility.GuideDogsAllowed),
+		LowFloor:                        ctdf.ParseAccessibilityStatus(accessibility.AccessVehicle.LowFloor),
+		Hoist:                           ctdf.ParseAccessibilityStatus(accessibility.AccessVehicle.Hoist),
+		Ramp:                            ctdf.ParseAccessibilityStatus(accessibility.AccessVehicle.Ramp),
+		NumberOfSteps:                   accessibility.AccessVehicle.NumberOfSteps,
+		BoardingHeight:                  accessibility.AccessVehicle.BoardingHeight,
+		PlatformGap:                     accessibility.AccessVehicle.GapToPlatform,
+		AutomaticDoors:                  ctdf.ParseAccessibilityStatus(accessibility.AccessVehicle.AutomaticDoors),
+		AssistanceRequired:              accessibility.AccessVehicle.AssistanceNeeded,
+		AssistedBoardingLocation:        accessibility.AccessVehicle.AssistedBoardingLocation,
+		InformationURL:                  firstNonEmptyNaptan(accessibility.InformationURL, accessibility.InfoURL, accessibility.LegacyInfoURL),
+		Note:                            firstNonEmptyNaptan(accessibility.Note, accessibility.AccessibilityNote),
+	}
+	if profile.IsEmpty() {
+		return nil
+	}
+	return profile
+}
+
+func naptanAssistanceStatus(value string) (ctdf.AccessibilityStatus, string) {
+	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.TrimSpace(value)))
+	switch normalized {
+	case "availableifbooked":
+		return ctdf.AccessibilityStatusYes, "Available if booked"
+	case "availableatcertaintimes":
+		return ctdf.AccessibilityStatusPartial, "Available at certain times"
+	default:
+		return ctdf.ParseAccessibilityStatus(value), ""
+	}
+}
+
+func firstNonEmptyNaptan(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }

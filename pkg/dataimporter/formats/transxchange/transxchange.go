@@ -38,7 +38,8 @@ type TransXChange struct {
 	CreationDateTime     string `xml:",attr"`
 	ModificationDateTime string `xml:",attr"`
 
-	StopPoints []*StopPoint
+	StopPoints   []*StopPoint
+	VehicleTypes []*VehicleType
 
 	Operators              []*Operator
 	Routes                 []*Route
@@ -58,8 +59,8 @@ func (doc *TransXChange) Validate() error {
 	if doc.ModificationDateTime == "" {
 		return errors.New("ModificationDateTime must be set")
 	}
-	if !(doc.SchemaVersion == "2.1" || doc.SchemaVersion == "2.4") {
-		return errors.New("SchemaVersion must be 2.1 or 2.4")
+	if !(doc.SchemaVersion == "2.1" || doc.SchemaVersion == "2.4" || doc.SchemaVersion == "2.5" || doc.SchemaVersion == "2.5.2") {
+		return errors.New("SchemaVersion must be 2.1, 2.4, 2.5 or 2.5.2")
 	}
 
 	return nil
@@ -100,6 +101,27 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	routeSectionReferences := map[string]*RouteSection{}
 	for _, routeSection := range doc.RouteSections {
 		routeSectionReferences[routeSection.ID] = routeSection
+	}
+
+	vehicleAccessibility := make(map[string]*ctdf.AccessibilityProfile, len(doc.VehicleTypes))
+	for _, vehicleType := range doc.VehicleTypes {
+		if vehicleType == nil || vehicleType.ID == "" {
+			continue
+		}
+		if profile := vehicleType.AccessibilityProfile(); profile != nil {
+			vehicleAccessibility[vehicleType.ID] = profile
+		}
+	}
+	serviceVehicleAccessibility := make(map[string]*ctdf.AccessibilityProfile, len(doc.Services))
+	for _, service := range doc.Services {
+		if service != nil && service.Operational.VehicleType != nil {
+			if profile := service.Operational.VehicleType.AccessibilityProfile(); profile != nil {
+				serviceVehicleAccessibility[service.ServiceCode] = profile
+				if service.ID != "" {
+					serviceVehicleAccessibility[service.ID] = profile
+				}
+			}
+		}
 	}
 
 	// TransXChange route links are shared by many journeys. Store their geometry
@@ -579,6 +601,16 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					DestinationDisplay: destinationDisplay,
 
 					Availability: availability,
+				}
+				profile := txcJourney.Operational.VehicleType.AccessibilityProfile()
+				if profile == nil {
+					profile = vehicleAccessibility[txcJourney.VehicleTypeRef]
+				}
+				if profile == nil {
+					profile = serviceVehicleAccessibility[txcJourney.ServiceRef]
+				}
+				if profile != nil {
+					ctdfJourney.Accessibility = profile
 				}
 
 				// Get the vehicle journey reference code

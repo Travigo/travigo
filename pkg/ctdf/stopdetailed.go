@@ -28,9 +28,10 @@ type StopShop struct {
 }
 
 type StopToilets struct {
-	CustomerOnly bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
-	Cost         bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
-	Accessible   bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	CustomerOnly     bool                `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	Cost             bool                `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	Accessible       bool                `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	WheelchairAccess AccessibilityStatus `groups:"basic,web-stop-detailed" bson:",omitempty"`
 
 	Male   bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
 	Female bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
@@ -47,8 +48,9 @@ type StopParking struct {
 	PrimaryName string `groups:"basic,web-stop-detailed" bson:",omitempty"`
 	Type        string `groups:"basic,web-stop-detailed" bson:",omitempty"`
 
-	Cost       bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
-	Accessible bool `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	Cost             bool                `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	Accessible       bool                `groups:"basic,web-stop-detailed" bson:",omitempty"`
+	WheelchairAccess AccessibilityStatus `groups:"basic,web-stop-detailed" bson:",omitempty"`
 
 	OperatorName       string  `groups:"basic,web-stop-detailed" bson:",omitempty"`
 	OperatorWikiDataID string  `groups:"basic,web-stop-detailed" bson:",omitempty"`

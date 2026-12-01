@@ -10,6 +10,7 @@ type VehicleJourney struct {
 	Direction          string
 	GarageRef          string
 	VehicleJourneyCode string
+	VehicleTypeRef     string
 	ServiceRef         string
 	LineRef            string
 	JourneyPatternRef  string
@@ -25,6 +26,7 @@ type VehicleJourney struct {
 	}
 
 	Operational struct {
+		VehicleType   *VehicleType
 		TicketMachine struct {
 			JourneyCode string
 		}

@@ -478,7 +478,7 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 		if len(calls) < 2 {
 			return nil, nil, nil, fmt.Errorf("ServiceJourney %q has fewer than two calls", journeyRef)
 		}
-		journey := &ctdf.Journey{PrimaryIdentifier: netexID(dataset.Identifier, "journey", journeyRef), OtherIdentifiers: map[string]string{"NeTEx": journeyRef}, CreationDateTime: now, ModificationDateTime: now, DataSource: source, ServiceRef: service.PrimaryIdentifier, OperatorRef: service.OperatorRef, Direction: firstNonEmpty(nodeText(pattern, "Name"), nodeText(journeyNode, "Direction")), ShortName: nodeText(journeyNode, "Name"), DepartureTimezone: locationName, DestinationDisplay: d.patternDestination(pattern), DepartureTime: calls[0].Departure, Availability: availability, Calls: calls}
+		journey := &ctdf.Journey{PrimaryIdentifier: netexID(dataset.Identifier, "journey", journeyRef), OtherIdentifiers: map[string]string{"NeTEx": journeyRef}, CreationDateTime: now, ModificationDateTime: now, DataSource: source, ServiceRef: service.PrimaryIdentifier, OperatorRef: service.OperatorRef, Direction: firstNonEmpty(nodeText(pattern, "Name"), nodeText(journeyNode, "Direction")), ShortName: nodeText(journeyNode, "Name"), DepartureTimezone: locationName, DestinationDisplay: d.patternDestination(pattern), DepartureTime: calls[0].Departure, Availability: availability, Calls: calls, Accessibility: netexAccessibility(journeyNode)}
 		journey.RefreshStopRefs()
 		if err := journey.ValidatePath(); err != nil {
 			return nil, nil, nil, fmt.Errorf("validate NeTEx journey %q: %w", journeyRef, err)

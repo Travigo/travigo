@@ -37,6 +37,7 @@ const (
 	ServiceAlertTypeJourneyDelayed            ServiceAlertType = "JourneyDelayed"
 	ServiceAlertTypeJourneyPartiallyCancelled ServiceAlertType = "JourneyPartiallyCancelled"
 	ServiceAlertTypeJourneyCancelled          ServiceAlertType = "JourneyCancelled"
+	ServiceAlertTypeAccessibilityIssue        ServiceAlertType = "AccessibilityIssue"
 )
 
 func AllServiceAlertTypes() []string {
@@ -45,6 +46,7 @@ func AllServiceAlertTypes() []string {
 		string(ServiceAlertTypeServiceSuspended), string(ServiceAlertTypeServicePartSuspended), string(ServiceAlertTypeSevereDelays),
 		string(ServiceAlertTypeDelays), string(ServiceAlertTypeMinorDelays), string(ServiceAlertTypePlanned),
 		string(ServiceAlertTypeJourneyDelayed), string(ServiceAlertTypeJourneyPartiallyCancelled), string(ServiceAlertTypeJourneyCancelled),
+		string(ServiceAlertTypeAccessibilityIssue),
 	}
 }
 

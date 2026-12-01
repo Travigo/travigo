@@ -30,6 +30,21 @@ type Stop struct {
 	PlatformCode string  `csv:"platform_code"`
 }
 
+type Pathway struct {
+	ID                   string  `csv:"pathway_id"`
+	FromStopID           string  `csv:"from_stop_id"`
+	ToStopID             string  `csv:"to_stop_id"`
+	Mode                 int8    `csv:"pathway_mode"`
+	IsBidirectional      int8    `csv:"is_bidirectional"`
+	Length               float64 `csv:"length"`
+	TraversalTime        int     `csv:"traversal_time"`
+	StairCount           int     `csv:"stair_count"`
+	MaximumSlope         float64 `csv:"max_slope"`
+	MinimumWidth         float64 `csv:"min_width"`
+	SignpostedAs         string  `csv:"signposted_as"`
+	ReversedSignpostedAs string  `csv:"reversed_signposted_as"`
+}
+
 type Route struct {
 	ID                string `csv:"route_id"`
 	AgencyID          string `csv:"agency_id"`

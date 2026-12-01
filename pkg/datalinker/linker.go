@@ -177,6 +177,15 @@ func (l Linker[T]) RunWithForce(force bool) error {
 
 		// Create new record
 		newRecord := primaryRecords[0]
+		if l.objectName == "stop" {
+			if linkedStop, ok := any(newRecord).(*ctdf.Stop); ok {
+				for _, record := range primaryRecords[1:] {
+					if sourceStop, ok := any(record).(*ctdf.Stop); ok {
+						mergeLinkedStopAccessibility(linkedStop, sourceStop)
+					}
+				}
+			}
+		}
 
 		// Generate an ID for the record
 		idHasher := sha256.New()
@@ -235,6 +244,139 @@ func (l Linker[T]) RunWithForce(force bool) error {
 		Dataset:      datasetversion.LinkerDataset(l.objectName),
 		LastModified: time.Now(),
 	})
+}
+
+func mergeLinkedStopAccessibility(target, source *ctdf.Stop) {
+	target.Accessibility = mergeAccessibilityProfile(target.Accessibility, source.Accessibility)
+	pathwayIDs := make(map[string]bool, len(target.AccessibilityPathways))
+	for _, pathway := range target.AccessibilityPathways {
+		pathwayIDs[pathway.Identifier] = true
+	}
+	for _, pathway := range source.AccessibilityPathways {
+		if pathwayIDs[pathway.Identifier] {
+			continue
+		}
+		target.AccessibilityPathways = append(target.AccessibilityPathways, pathway)
+		pathwayIDs[pathway.Identifier] = true
+	}
+	platformsByID := make(map[string]*ctdf.StopPlatform, len(target.Platforms))
+	for _, platform := range target.Platforms {
+		if platform != nil {
+			platformsByID[platform.PrimaryIdentifier] = platform
+		}
+	}
+	for _, platform := range source.Platforms {
+		if platform == nil {
+			continue
+		}
+		if targetPlatform := platformsByID[platform.PrimaryIdentifier]; targetPlatform != nil {
+			targetPlatform.Accessibility = mergeAccessibilityProfile(targetPlatform.Accessibility, platform.Accessibility)
+		} else {
+			target.Platforms = append(target.Platforms, platform)
+			platformsByID[platform.PrimaryIdentifier] = platform
+		}
+	}
+}
+
+func mergeAccessibilityProfile(target, source *ctdf.AccessibilityProfile) *ctdf.AccessibilityProfile {
+	if target == nil {
+		return source
+	}
+	if source == nil {
+		return target
+	}
+	if target.MobilityImpairedAccess == "" {
+		target.MobilityImpairedAccess = source.MobilityImpairedAccess
+	}
+	if target.WheelchairAccess == "" {
+		target.WheelchairAccess = source.WheelchairAccess
+	}
+	if target.StepFreeAccess == "" {
+		target.StepFreeAccess = source.StepFreeAccess
+	}
+	if target.LiftFreeAccess == "" {
+		target.LiftFreeAccess = source.LiftFreeAccess
+	}
+	if target.EscalatorFreeAccess == "" {
+		target.EscalatorFreeAccess = source.EscalatorFreeAccess
+	}
+	if target.ServicesUsuallyAccessible == "" {
+		target.ServicesUsuallyAccessible = source.ServicesUsuallyAccessible
+	}
+	if target.LowFloor == "" {
+		target.LowFloor = source.LowFloor
+	}
+	if target.Ramp == "" {
+		target.Ramp = source.Ramp
+	}
+	if target.Hoist == "" {
+		target.Hoist = source.Hoist
+	}
+	if target.AssistanceAvailable == "" && target.AssistanceAvailabilityCondition == "" {
+		target.AssistanceAvailable = source.AssistanceAvailable
+		target.AssistanceAvailabilityCondition = source.AssistanceAvailabilityCondition
+	}
+	if target.AssistanceRequired == "" {
+		target.AssistanceRequired = source.AssistanceRequired
+	}
+	if target.AssistedBoardingLocation == "" {
+		target.AssistedBoardingLocation = source.AssistedBoardingLocation
+	}
+	if target.AudioInformation == "" {
+		target.AudioInformation = source.AudioInformation
+	}
+	if target.AudioForHearingImpaired == "" {
+		target.AudioForHearingImpaired = source.AudioForHearingImpaired
+	}
+	if target.VisualInformation == "" {
+		target.VisualInformation = source.VisualInformation
+	}
+	if target.VisualForVisuallyImpaired == "" {
+		target.VisualForVisuallyImpaired = source.VisualForVisuallyImpaired
+	}
+	if target.TactileGuidance == "" {
+		target.TactileGuidance = source.TactileGuidance
+	}
+	if target.LargePrintInformation == "" {
+		target.LargePrintInformation = source.LargePrintInformation
+	}
+	if target.GuideDogsAllowed == "" {
+		target.GuideDogsAllowed = source.GuideDogsAllowed
+	}
+	if target.AutomaticDoors == "" {
+		target.AutomaticDoors = source.AutomaticDoors
+	}
+	if target.WheelchairAreas == nil {
+		target.WheelchairAreas = source.WheelchairAreas
+	}
+	if target.WheelchairBookingRequired == nil {
+		target.WheelchairBookingRequired = source.WheelchairBookingRequired
+	}
+	if target.NumberOfSteps == nil {
+		target.NumberOfSteps = source.NumberOfSteps
+	}
+	if target.BoardingHeight == "" {
+		target.BoardingHeight = source.BoardingHeight
+	}
+	if target.PlatformGap == "" {
+		target.PlatformGap = source.PlatformGap
+	}
+	if target.AccessAreaWidth == "" {
+		target.AccessAreaWidth = source.AccessAreaWidth
+	}
+	if target.AccessAreaHeight == "" {
+		target.AccessAreaHeight = source.AccessAreaHeight
+	}
+	if target.WheelchairTurningCircle == "" {
+		target.WheelchairTurningCircle = source.WheelchairTurningCircle
+	}
+	if target.Note == "" {
+		target.Note = source.Note
+	}
+	if target.InformationURL == "" {
+		target.InformationURL = source.InformationURL
+	}
+	return target
 }
 
 func copyLinkedStopsWithPublicationToken(ctx context.Context, staging *mongo.Collection, destination, token string) error {

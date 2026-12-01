@@ -84,6 +84,7 @@ func (s Source) StopDetailedQuery(stopQuery query.StopDetailed) (*ctdf.StopDetai
 					CustomerOnly:         feature.Tags["access"] == "customers",
 					Cost:                 feature.Tags["fee"] == "yes",
 					Accessible:           feature.Tags["wheelchair"] == "yes",
+					WheelchairAccess:     ctdf.ParseAccessibilityStatus(feature.Tags["wheelchair"]),
 					Male:                 feature.Tags["male"] == "yes",
 					Female:               feature.Tags["female"] == "yes",
 					OpenHoursDescription: feature.Tags["opening_hours"],
@@ -106,6 +107,7 @@ func (s Source) StopDetailedQuery(stopQuery query.StopDetailed) (*ctdf.StopDetai
 					Type:               parkingType,
 					Cost:               feature.Tags["fee"] == "yes",
 					Accessible:         feature.Tags["wheelchair"] == "yes",
+					WheelchairAccess:   ctdf.ParseAccessibilityStatus(feature.Tags["wheelchair"]),
 					OperatorName:       feature.Tags["operator"],
 					OperatorWikiDataID: feature.Tags["operator:wikidata"],
 					Association:        string(feature.Association),
@@ -127,11 +129,11 @@ func (s Source) StopDetailedQuery(stopQuery query.StopDetailed) (*ctdf.StopDetai
 }
 
 type stopBicycleParkingMergeKey struct {
-	cost        bool
-	covered     bool
-	parkingType string
-	accessible  bool
-	primaryName string
+	cost             bool
+	covered          bool
+	parkingType      string
+	wheelchairAccess ctdf.AccessibilityStatus
+	primaryName      string
 }
 
 func mergeStopBicycleParking(parking []ctdf.StopParking) []ctdf.StopParking {
@@ -139,12 +141,16 @@ func mergeStopBicycleParking(parking []ctdf.StopParking) []ctdf.StopParking {
 	mergedIndexByKey := map[stopBicycleParkingMergeKey]int{}
 
 	for _, item := range parking {
+		wheelchairAccess := item.WheelchairAccess
+		if wheelchairAccess == "" && item.Accessible {
+			wheelchairAccess = ctdf.AccessibilityStatusYes
+		}
 		key := stopBicycleParkingMergeKey{
-			cost:        item.Cost,
-			covered:     item.Covered,
-			parkingType: item.Type,
-			accessible:  item.Accessible,
-			primaryName: item.PrimaryName,
+			cost:             item.Cost,
+			covered:          item.Covered,
+			parkingType:      item.Type,
+			wheelchairAccess: wheelchairAccess,
+			primaryName:      item.PrimaryName,
 		}
 
 		index, exists := mergedIndexByKey[key]

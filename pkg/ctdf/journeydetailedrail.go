@@ -40,12 +40,13 @@ type RailTrain struct {
 
 	AirConditioning bool `groups:"detailed,web-journey,web-journey-realtime"`
 
-	WiFi           bool `groups:"detailed,web-journey,web-journey-realtime"`
-	Toilets        bool `groups:"detailed,web-journey,web-journey-realtime"`
-	PowerPlugs     bool `groups:"detailed,web-journey,web-journey-realtime"`
-	USBPlugs       bool `groups:"detailed,web-journey,web-journey-realtime"`
-	DisabledAccess bool `groups:"detailed,web-journey,web-journey-realtime"`
-	BicycleSpaces  bool `groups:"detailed,web-journey,web-journey-realtime"`
+	WiFi           bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	Toilets        bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	PowerPlugs     bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	USBPlugs       bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	DisabledAccess bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	BicycleSpaces  bool                  `groups:"detailed,web-journey,web-journey-realtime"`
+	Accessibility  *AccessibilityProfile `groups:"detailed,web-journey,web-journey-realtime" bson:",omitempty"`
 }
 
 type JourneyDetailedRailSeating string

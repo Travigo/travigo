@@ -14,6 +14,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 
 	// No element count is available up front, so use modest capacity hints.
 	transXChange.StopPoints = make([]*StopPoint, 0, 64)
+	transXChange.VehicleTypes = make([]*VehicleType, 0, 16)
 	transXChange.Operators = make([]*Operator, 0, 4)
 	transXChange.Routes = make([]*Route, 0, 16)
 	transXChange.Services = make([]*Service, 0, 4)
@@ -106,6 +107,14 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 					log.Fatal().Msgf("Error decoding item: %s", err)
 				} else {
 					transXChange.RouteSections = append(transXChange.RouteSections, &routeSection)
+				}
+			} else if ty.Name.Local == "VehicleType" {
+				var vehicleType VehicleType
+
+				if err = d.DecodeElement(&vehicleType, &ty); err != nil {
+					log.Fatal().Msgf("Error decoding vehicle type: %s", err)
+				} else {
+					transXChange.VehicleTypes = append(transXChange.VehicleTypes, &vehicleType)
 				}
 			} else if ty.Name.Local == "VehicleJourney" {
 				var vehicleJourney VehicleJourney
