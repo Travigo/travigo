@@ -24,6 +24,14 @@ type RealtimeJourneyStats struct {
 	Services       map[string]int `json:",omitempty"` // Active tracked realtime journeys by service identifier.
 }
 
+func railDetailedCarriageCount(information ctdf.JourneyDetailedRail) int {
+	count := 0
+	for _, train := range information.Trains {
+		count += len(train.Carriages)
+	}
+	return count
+}
+
 func GetRealtimeJourneys() RealtimeJourneyStats {
 	var numberActiveRealtimeJourneys int64
 	var numberActiveRealtimeJourneysWithTrack int64

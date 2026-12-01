@@ -200,9 +200,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		previousVehicleObservedAt = latestCrowdingObservedAtForSource(realtimeJourney, sourceID)
 	}
 	crowdingFresh := previousVehicleObservedAt.IsZero() || !currentTime.Before(previousVehicleObservedAt)
+	vehicleChanged := sourceDatasetID != "" && update.VehicleIdentifier != "" && previousVehicleID != "" && update.VehicleIdentifier != previousVehicleID
 	railOccupancyChanged := false
-	if sourceDatasetID != "" && update.VehicleIdentifier != "" && previousVehicleID != "" && update.VehicleIdentifier != previousVehicleID &&
-		crowdingFresh {
+	if vehicleChanged && crowdingFresh {
 		railOccupancyChanged = clearRealtimeCrowdingForSource(realtimeJourney, sourceID, currentTime)
 	}
 
