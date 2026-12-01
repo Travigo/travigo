@@ -57,9 +57,9 @@ func TestLocationFallbackFiltersServiceDateAndBatchesTracks(t *testing.T) {
 			candidate("winner", wholeRef, legRef, nil),
 			candidate("farther", wholeRef, "", nil),
 		)
-		mt.AddMockResponses(journeys, mtest.CreateCursorResponse(0, mt.DB.Name()+".journey_tracks", mtest.FirstBatch,
+		mt.AddMockResponses(journeys, journeys, mtest.CreateCursorResponse(0, mt.DB.Name()+".journey_tracks", mtest.FirstBatch,
 			track(legRef, 51), track(wholeRef, 51.001),
-		), journeys)
+		), journeys, journeys)
 
 		date := time.Date(2026, time.November, 16, 12, 0, 0, 0, time.UTC)
 		for _, attempt := range []string{"cold", "warm"} {
@@ -72,10 +72,10 @@ func TestLocationFallbackFiltersServiceDateAndBatchesTracks(t *testing.T) {
 		for _, event := range events {
 			collections = append(collections, event.Command.Lookup("find").StringValue())
 		}
-		if want := []string{"journeys", "journey_tracks", "journeys"}; !slices.Equal(collections, want) {
+		if want := []string{"journeys", "journeys", "journey_tracks", "journeys", "journeys"}; !slices.Equal(collections, want) {
 			mt.Fatalf("queried collections %v, want %v", collections, want)
 		}
-		values, err := events[1].Command.Lookup("filter", "primaryidentifier", "$in").Array().Values()
+		values, err := events[2].Command.Lookup("filter", "primaryidentifier", "$in").Array().Values()
 		if err != nil {
 			mt.Fatal(err)
 		}
@@ -124,7 +124,10 @@ func TestLocationCandidateLimitAppliesAfterAvailabilityFiltering(t *testing.T) {
 			mt.Fatal(err)
 		}
 		rows = append(rows, activeRow)
-		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, rows...))
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, rows...),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, activeRow),
+		)
 
 		date := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 		journeys, err := loadLocationCandidates([]string{"service"}, date, "", nil)

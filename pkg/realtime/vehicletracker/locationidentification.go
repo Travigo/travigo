@@ -82,12 +82,13 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.LocationCandidateQuery, time.Since(started)) }()
 	ctx := context.Background()
-	// Read only what is needed for date filtering and track-based scoring.
-	// The winning journey is loaded normally when its realtime update is applied.
+	// Screen broad results without decoding every call's track reference. Those
+	// references are loaded in a second, narrower query after date and journey
+	// structure checks leave at most maxLocationCandidates rows.
 	projection := bson.M{
 		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
 		"departuretime": 1, "departuretimezone": 1,
-		"calls.stopref": 1, "calls.start": 1, "calls.end": 1, "calls.outgoing.trackref": 1,
+		"calls.stopref": 1, "calls.start": 1, "calls.end": 1,
 		"calls.arrival": 1, "calls.departure": 1,
 	}
 	query := bson.M{
@@ -120,16 +121,7 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 		if err := cursor.Decode(&journey); err != nil || journey.PrimaryIdentifier == "" {
 			continue
 		}
-		if journey.Availability != nil && !journey.Availability.MatchDate(serviceDate) {
-			continue
-		}
-		if len(journey.Calls) == 0 || journey.ValidatePath() != nil {
-			continue
-		}
-		if sourceType == "siri-vm" && !locationJourneyMatchesSiriEndpoints(&journey, locationSIRIStopRef(information["OriginRef"]), locationSIRIStopRef(information["DestinationRef"])) {
-			continue
-		}
-		if !locationJourneyMatchesDeparture(&journey, sourceType, information) {
+		if !locationJourneyIsCandidate(&journey, serviceDate, sourceType, information) {
 			continue
 		}
 		journeys = append(journeys, &journey)
@@ -139,7 +131,74 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 			return nil, nil
 		}
 	}
-	return journeys, cursor.Err()
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
+	if len(journeys) == 0 {
+		return journeys, nil
+	}
+	return loadLocationCandidatePaths(ctx, query, journeys, serviceDate, sourceType, information)
+}
+
+func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []*ctdf.Journey, serviceDate time.Time, sourceType string, information map[string]string) ([]*ctdf.Journey, error) {
+	candidateIDs := make(map[string]struct{}, len(candidates))
+	ids := make([]string, 0, len(candidates))
+	for _, journey := range candidates {
+		if journey != nil && journey.PrimaryIdentifier != "" {
+			if _, found := candidateIDs[journey.PrimaryIdentifier]; found {
+				continue
+			}
+			candidateIDs[journey.PrimaryIdentifier] = struct{}{}
+			ids = append(ids, journey.PrimaryIdentifier)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	// Only fetch track references after the lightweight scan has reduced the
+	// candidate set. Re-read the screening fields too, then reapply the Go
+	// checks so a concurrent import cannot pair old calls with new track refs.
+	projection := bson.M{
+		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
+		"departuretime": 1, "departuretimezone": 1,
+		"calls.stopref": 1, "calls.start": 1, "calls.end": 1, "calls.outgoing.trackref": 1,
+		"calls.arrival": 1, "calls.departure": 1,
+	}
+	cursor, err := database.GetCollection("journeys").Find(ctx,
+		bson.M{"$and": bson.A{query, bson.M{"primaryidentifier": bson.M{"$in": ids}}}},
+		options.Find().SetProjection(projection).SetLimit(int64(len(ids))),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+
+	journeys := make([]*ctdf.Journey, 0, len(ids))
+	for cursor.Next(ctx) {
+		var journey ctdf.Journey
+		if err := cursor.Decode(&journey); err != nil {
+			return nil, err
+		}
+		if _, found := candidateIDs[journey.PrimaryIdentifier]; !found || !locationJourneyIsCandidate(&journey, serviceDate, sourceType, information) {
+			continue
+		}
+		journeys = append(journeys, &journey)
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
+	return journeys, nil
+}
+
+func locationJourneyIsCandidate(journey *ctdf.Journey, serviceDate time.Time, sourceType string, information map[string]string) bool {
+	if journey == nil || journey.PrimaryIdentifier == "" || (journey.Availability != nil && !journey.Availability.MatchDate(serviceDate)) ||
+		len(journey.Calls) == 0 || journey.ValidatePath() != nil {
+		return false
+	}
+	if sourceType == "siri-vm" && !locationJourneyMatchesSiriEndpoints(journey, locationSIRIStopRef(information["OriginRef"]), locationSIRIStopRef(information["DestinationRef"])) {
+		return false
+	}
+	return locationJourneyMatchesDeparture(journey, sourceType, information)
 }
 
 func locationJourneyMatchesDeparture(journey *ctdf.Journey, sourceType string, information map[string]string) bool {
