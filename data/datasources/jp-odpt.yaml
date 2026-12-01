@@ -114,7 +114,7 @@ datasets:
 # ODPT resource key: schedule:aomoricity:alllines
 - identifier: "schedule-aomoricity-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/AomoriCity/AllLines.zip?date=20260724"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/AomoriCity/AllLines.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -257,7 +257,7 @@ datasets:
 # ODPT resource key: schedule:hokkaidotakushokubus:takusyoku-highway-line
 - identifier: "schedule-hokkaidotakushokubus-takusyoku-highway-line"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_highway_line.zip?date=20261014"
+  source: "https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_highway_line.zip?date=20261118"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -290,7 +290,7 @@ datasets:
 # ODPT resource key: schedule:iyotetsubus:alllines
 - identifier: "schedule-iyotetsubus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/IyotetsuBus/AllLines.zip?date=20261025"
+  source: "https://api.odpt.org/api/v4/files/odpt/IyotetsuBus/AllLines.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -301,7 +301,7 @@ datasets:
 # ODPT resource key: schedule:izuhakonebus:izhb
 - identifier: "schedule-izuhakonebus-izhb"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261114"
+  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -356,7 +356,7 @@ datasets:
 # ODPT resource key: schedule:kan-etsutransportation:alllines
 - identifier: "schedule-kan-etsutransportation-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/Kan_etsuTransportation/AllLines.zip?date=20261116"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/Kan_etsuTransportation/AllLines.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -367,7 +367,7 @@ datasets:
 # ODPT resource key: schedule:kantobus:alllines
 - identifier: "schedule-kantobus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KantoBus/AllLines.zip?date=20261116"
+  source: "https://api.odpt.org/api/v4/files/odpt/KantoBus/AllLines.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -389,7 +389,7 @@ datasets:
 # ODPT resource key: schedule:keifukubus:keifuku-rosen
 - identifier: "schedule-keifukubus-keifuku-rosen"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/KeifukuBus/keifuku_rosen.zip?date=20261025"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KeifukuBus/keifuku_rosen.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -400,7 +400,7 @@ datasets:
 # ODPT resource key: schedule:keiobus:alllines
 - identifier: "schedule-keiobus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KeioBus/AllLines.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/KeioBus/AllLines.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -543,7 +543,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllines
 - identifier: "schedule-kyotobus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261125"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261130"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -554,7 +554,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllinesanotherversion
 - identifier: "schedule-kyotobus-alllinesanotherversion"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261125"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261130"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -609,7 +609,7 @@ datasets:
 # ODPT resource key: schedule:meimontaiyoferry:alllines
 - identifier: "schedule-meimontaiyoferry-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/MeimonTaiyoFerry/AllLines.zip?date=20261101"
+  source: "https://api.odpt.org/api/v4/files/odpt/MeimonTaiyoFerry/AllLines.zip?date=20261201"
   datasetsize: "small"
   supportedobjects:
     stops: true
@@ -774,7 +774,7 @@ datasets:
 # ODPT resource key: schedule:sendaimunicipal:bus-realtime-information
 - identifier: "schedule-sendaimunicipal-bus-realtime-information"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20261026"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20261224"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -994,7 +994,7 @@ datasets:
 # ODPT resource key: schedule:tosadentraffic:airportbus
 - identifier: "schedule-tosadentraffic-airportbus"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Airportbus.zip?date=20261101"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Airportbus.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -1005,7 +1005,7 @@ datasets:
 # ODPT resource key: schedule:tosadentraffic:regularbus
 - identifier: "schedule-tosadentraffic-regularbus"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Regularbus.zip?date=20261001"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/TosadenTraffic/Regularbus.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
