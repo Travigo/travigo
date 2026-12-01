@@ -44,6 +44,8 @@ type DataSet struct {
 type SourceAuthentication struct {
 	Query  map[string]string
 	Header map[string]string
+	// HeaderPrefix is prepended to the environment-backed value for a header.
+	HeaderPrefix map[string]string `yaml:"headerprefix"`
 	// HeaderValues contains literal, non-secret request headers.
 	HeaderValues map[string]string `yaml:"headervalues"`
 	AuthHeader   string

@@ -30,6 +30,10 @@ type Config struct {
 	OdptAPIKeySecret                string
 	TranslinkAPIKeySecret           string
 	WmataAPIKeySecret               string
+	AuTfNSWAPIKeySecret             string
+	SgLTAAPIKeySecret               string
+	BeBMCAPIKeySecret               string
+	FiFintrafficAPIKeySecret        string
 	TrimetAppIDSecret               string
 	MongoDBConnectionSecret         string
 	MongoDBDatabase                 string
@@ -64,6 +68,10 @@ func ConfigFromEnv() Config {
 		OdptAPIKeySecret:                envOrDefault("TRAVIGO_BATCH_ODPT_API_KEY_SECRET", "travigo-odtp-japan-gtfs"),
 		TranslinkAPIKeySecret:           envOrDefault("TRAVIGO_BATCH_TRANSLINK_API_KEY_SECRET", "travigo-translink-api-key"),
 		WmataAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_WMATA_API_KEY_SECRET", "travigo-wmata-api-key"),
+		AuTfNSWAPIKeySecret:             envOrDefault("TRAVIGO_BATCH_AU_TFNSW_API_KEY_SECRET", "travigo-au-tfnsw-api-key"),
+		SgLTAAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_SG_LTA_API_KEY_SECRET", "travigo-sg-lta-api-key"),
+		BeBMCAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_BE_BMC_API_KEY_SECRET", "travigo-be-bmc-api-key"),
+		FiFintrafficAPIKeySecret:        envOrDefault("TRAVIGO_BATCH_FI_FINTRAFFIC_API_KEY_SECRET", "travigo-fi-fintraffic-api-key"),
 		TrimetAppIDSecret:               envOrDefault("TRAVIGO_BATCH_TRIMET_APP_ID_SECRET", "travigo-trimet-app-id"),
 		MongoDBConnectionSecret:         envOrDefault("TRAVIGO_BATCH_MONGODB_CONNECTION_SECRET", "travigo-mongodb-admin-travigo"),
 		MongoDBDatabase:                 envOrDefault("TRAVIGO_BATCH_MONGODB_DATABASE", "travigo"),

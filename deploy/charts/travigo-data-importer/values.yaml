@@ -49,6 +49,20 @@ trimet:
 fr_idfm:
   apiKeySecret: travigo-fr-idfm-api-key
 
+# Create these Kubernetes Secrets after registering for each provider key; each
+# secret must contain an `api_key` field. The chart keeps the references optional.
+au_tfnsw:
+  apiKeySecret: travigo-au-tfnsw-api-key
+
+sg_lta:
+  apiKeySecret: travigo-sg-lta-api-key
+
+be_bmc:
+  apiKeySecret: travigo-be-bmc-api-key
+
+fi_fintraffic:
+  apiKeySecret: travigo-fi-fintraffic-api-key
+
 nationalRail:
   credentialsSecret: travigo-nationalrail-credentials
   networkRailCredentialsSecret: travigo-networkrail-credentials

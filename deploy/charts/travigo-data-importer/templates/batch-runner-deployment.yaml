@@ -100,6 +100,14 @@ spec:
               value: {{ .Values.translink.apiKeySecret | quote }}
             - name: TRAVIGO_BATCH_WMATA_API_KEY_SECRET
               value: {{ .Values.wmata.apiKeySecret | quote }}
+            - name: TRAVIGO_BATCH_AU_TFNSW_API_KEY_SECRET
+              value: {{ .Values.au_tfnsw.apiKeySecret | quote }}
+            - name: TRAVIGO_BATCH_SG_LTA_API_KEY_SECRET
+              value: {{ .Values.sg_lta.apiKeySecret | quote }}
+            - name: TRAVIGO_BATCH_BE_BMC_API_KEY_SECRET
+              value: {{ .Values.be_bmc.apiKeySecret | quote }}
+            - name: TRAVIGO_BATCH_FI_FINTRAFFIC_API_KEY_SECRET
+              value: {{ .Values.fi_fintraffic.apiKeySecret | quote }}
             - name: TRAVIGO_BATCH_TRIMET_APP_ID_SECRET
               value: {{ .Values.trimet.appIDSecret | quote }}
             - name: TRAVIGO_BATCH_MONGODB_CONNECTION_SECRET

@@ -15,3 +15,18 @@ datasets:
     services: true
     journeys: true
     operators: true
+# TODO(Fintraffic): Re-enable after portal access is available. The API-key
+# registration portal currently returns a CloudFront country-block page, so we
+# cannot obtain the key needed to use the national realtime feed.
+# - identifier: gtfs-realtime
+#   format: gtfs-realtime
+#   source: "https://mobility-api.mobility-database.fintraffic.fi/gtfs-realtime/v2/"
+#   refreshinterval: 30s
+#   linkeddataset: fi-fintraffic-gtfs-schedule
+#   importdestination: realtime-queue
+#   supportedobjects:
+#     realtimejourneys: true
+#     servicealerts: true
+#   sourceauthentication:
+#     header:
+#       x-api-key: TRAVIGO_FI_FINTRAFFIC_API_KEY

@@ -1,0 +1,227 @@
+identifier: au-transport-nsw
+region: au
+provider:
+  name: Transport for NSW
+  website: "https://opendata.transport.nsw.gov.au/"
+sourceauthentication:
+  header:
+    Authorization: TRAVIGO_AU_TFNSW_API_KEY
+  headerprefix:
+    Authorization: "apikey "
+datasets:
+- identifier: buses-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/schedule/buses"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: ferries-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/schedule/ferries/sydneyferries"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: inner-west-light-rail-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/schedule/lightrail/innerwest"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: metro-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/schedule/metro"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: nsw-trains-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/schedule/nswtrains"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: sydney-trains-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/schedule/sydneytrains"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: buses-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/realtime/buses"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-buses-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: buses-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/vehiclepos/buses"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-buses-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: buses-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/buses"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-buses-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: ferries-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/realtime/ferries/sydneyferries"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-ferries-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: ferries-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/vehiclepos/ferries/sydneyferries"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-ferries-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: ferries-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/ferries"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-ferries-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: inner-west-light-rail-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/realtime/lightrail/innerwest"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-inner-west-light-rail-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: inner-west-light-rail-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/vehiclepos/lightrail/innerwest"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-inner-west-light-rail-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: inner-west-light-rail-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/lightrail"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-inner-west-light-rail-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: metro-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/realtime/metro"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-metro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: metro-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/vehiclepos/metro"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-metro-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: metro-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/metro"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-metro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: nsw-trains-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/realtime/nswtrains"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-nsw-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: nsw-trains-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v1/gtfs/vehiclepos/nswtrains"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-nsw-trains-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: nsw-trains-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/nswtrains"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-nsw-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: sydney-trains-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/realtime/sydneytrains"
+  refreshinterval: 15s
+  linkeddataset: au-transport-nsw-sydney-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sydney-trains-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/vehiclepos/sydneytrains"
+  refreshinterval: 15s
+  linkeddataset: au-transport-nsw-sydney-trains-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sydney-trains-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.transport.nsw.gov.au/v2/gtfs/alerts/sydneytrains"
+  refreshinterval: 30s
+  linkeddataset: au-transport-nsw-sydney-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

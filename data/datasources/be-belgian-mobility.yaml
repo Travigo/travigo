@@ -45,3 +45,82 @@ datasets:
     services: true
     journeys: true
     operators: true
+- identifier: delijn-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/delijn/rt/trip-update?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-delijn-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: delijn-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/delijn/rt/service-alert?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-delijn-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: tec-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-tec-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: tec-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/service-alert?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-tec-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: tec-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/vehicle-position?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-tec-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: nmbssncb-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/trip-update?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-nmbssncb-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+- identifier: nmbssncb-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/service-alert?format=protobuf"
+  refreshinterval: 30s
+  linkeddataset: be-belgian-mobility-nmbssncb-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+  sourceauthentication:
+    header:
+      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY

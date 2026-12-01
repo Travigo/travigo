@@ -43,6 +43,30 @@ spec:
                 {{- end }}
                 - name: TRAVIGO_LOG_FORMAT
                   value: JSON
+                - name: TRAVIGO_AU_TFNSW_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.au_tfnsw.apiKeySecret }}
+                      key: api_key
+                      optional: true
+                - name: TRAVIGO_SG_LTA_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.sg_lta.apiKeySecret }}
+                      key: api_key
+                      optional: true
+                - name: TRAVIGO_BE_BMC_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.be_bmc.apiKeySecret }}
+                      key: api_key
+                      optional: true
+                - name: TRAVIGO_FI_FINTRAFFIC_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.fi_fintraffic.apiKeySecret }}
+                      key: api_key
+                      optional: true
                 - name: TRAVIGO_BODS_API_KEY
                   valueFrom:
                     secretKeyRef:

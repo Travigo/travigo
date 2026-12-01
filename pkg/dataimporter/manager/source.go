@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -80,7 +81,7 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 		return false, "", err
 	}
 	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := client.Do(req)
+	resp, err := publisherResponse(client, req, dataset)
 	if err != nil {
 		return false, "", safeHTTPError("download file", err)
 	}
@@ -137,13 +138,50 @@ func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag strin
 	}
 	// Some providers, including TfL, reject requests without this user agent.
 	req.Header.Set("User-Agent", "curl/7.54.1")
-	if etag != "" {
+	// Dynamic link APIs return a fresh signed URL on every request. Their file
+	// ETag belongs to that URL, so it must not be sent to the metadata endpoint.
+	if etag != "" && dataset.CustomConfig["downloadlinkfield"] == "" {
 		req.Header.Set("If-None-Match", etag)
 	}
 	if err := applySourceAuthentication(req, requestDataset); err != nil {
 		return nil, err
 	}
 	return req, nil
+}
+
+// publisherResponse downloads the publisher response, optionally resolving a
+// JSON field containing a short-lived HTTPS link to the actual feed file.
+func publisherResponse(client *http.Client, req *http.Request, dataset *datasets.DataSet) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	field := dataset.CustomConfig["downloadlinkfield"]
+	if field == "" || resp.StatusCode != http.StatusOK {
+		return resp, nil
+	}
+
+	var payload map[string]json.RawMessage
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
+	resp.Body.Close()
+	if decodeErr != nil {
+		return nil, fmt.Errorf("decode publisher download-link response: %w", decodeErr)
+	}
+	var link string
+	if err := json.Unmarshal(payload[field], &link); err != nil || link == "" {
+		return nil, errors.New("publisher response did not contain the configured download link")
+	}
+	target, err := url.Parse(link)
+	if err != nil || target.Scheme != "https" || target.Host == "" || target.User != nil {
+		return nil, errors.New("publisher response did not contain a valid HTTPS download link")
+	}
+
+	linkedReq, err := http.NewRequestWithContext(req.Context(), http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, safeHTTPError("create linked publisher request", err)
+	}
+	linkedReq.Header.Set("User-Agent", req.UserAgent())
+	return client.Do(linkedReq)
 }
 
 func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) error {
@@ -176,7 +214,7 @@ func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) err
 		if env[variable] == "" {
 			return fmt.Errorf("%s must be set", variable)
 		}
-		req.Header.Set(key, env[variable])
+		req.Header.Set(key, auth.HeaderPrefix[key]+env[variable])
 	}
 	if auth.AuthHeader != "" {
 		if env[auth.AuthHeader] == "" {
@@ -278,7 +316,7 @@ func tempDownloadFile(dataset *datasets.DataSet, etag string) (bool, *os.File, s
 	// transfer budgets, idle/progress limits and capped retry/backoff; retain the
 	// existing status/ETag validation and measure download time separately from import.
 	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := publisherResponse(client, req, dataset)
 
 	if err != nil {
 		return false, nil, "", safeHTTPError("download file", err)

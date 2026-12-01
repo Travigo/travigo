@@ -1,0 +1,41 @@
+identifier: sg-lta-datamall
+region: sg
+provider:
+  name: Land Transport Authority
+  website: "https://datamall.lta.gov.sg/"
+sourceauthentication:
+  header:
+    AccountKey: TRAVIGO_SG_LTA_API_KEY
+datasets:
+- identifier: train-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://datamall2.mytransport.sg/ltaodataservice/GTFSScheduleTrain"
+  refreshinterval: 24h
+  datasetsize: medium
+  customconfig:
+    downloadlinkfield: Link
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: train-gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://datamall2.mytransport.sg/ltaodataservice/GTFSRealTimeTrainServiceAlerts"
+  refreshinterval: 60s
+  linkeddataset: sg-lta-datamall-train-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    downloadlinkfield: Link
+  supportedobjects:
+    servicealerts: true
+- identifier: train-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://datamall2.mytransport.sg/ltaodataservice/GTFSRealtimeTrainTripUpdates"
+  refreshinterval: 60s
+  linkeddataset: sg-lta-datamall-train-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    downloadlinkfield: Link
+  supportedobjects:
+    realtimejourneys: true
