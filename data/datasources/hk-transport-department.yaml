@@ -1,0 +1,17 @@
+identifier: hk-transport-department
+region: hk
+provider:
+  name: Hong Kong Transport Department
+  website: "https://data.gov.hk/en-data/dataset/hk-td-tis_11-pt-headway-en"
+datasets:
+# Headway based schedules from Hong Kong's official Transport Department GTFS package.
+- identifier: pt-headway-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip"
+  refreshinterval: 336h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

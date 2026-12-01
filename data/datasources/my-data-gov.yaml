@@ -1,0 +1,188 @@
+identifier: my-data-gov
+region: my
+# Malaysia's national open API publishes the GTFS feeds under CC BY 4.0.
+provider:
+  name: Malaysia Open Data
+  website: "https://developer.data.gov.my/realtime-api/gtfs-static.en"
+datasets:
+- identifier: ktmb-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/ktmb"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: prasarana-rapid-bus-kl-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-bus-kl"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: prasarana-rapid-bus-mrtfeeder-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-bus-mrtfeeder"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: prasarana-rapid-bus-penang-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-bus-penang"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: prasarana-rapid-rail-kl-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/prasarana?category=rapid-rail-kl"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-kangar-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-kangar"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-alor-setar-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-alor-setar"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-kota-bharu-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-kota-bharu"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-kuala-terengganu-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-kuala-terengganu"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-ipoh-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-ipoh"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-seremban-a-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-seremban-a"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-seremban-b-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-seremban-b"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-melaka-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-melaka"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-johor-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-johor"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: mybas-kuching-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.data.gov.my/gtfs-static/mybas-kuching"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Realtime is vehicle positions only. Penang is omitted because its published trip and route IDs do not reliably match the static feed.
+- identifier: ktmb-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-ktmb-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: prasarana-rapid-bus-kl-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-prasarana-rapid-bus-kl-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: prasarana-rapid-bus-mrtfeeder-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-mrtfeeder"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-prasarana-rapid-bus-mrtfeeder-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true

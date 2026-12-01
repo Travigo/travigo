@@ -1,0 +1,47 @@
+identifier: be-belgian-mobility
+region: be
+# Credit Belgian Mobility Company and the underlying operator as required by the portal.
+provider:
+  name: Belgian Mobility Company
+  website: "https://data.belgianmobility.io/en/data.html"
+datasets:
+- identifier: delijn-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/delijn/static"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: stibmivb-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/stibmivb/static"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: tec-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/tec/static"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: nmbssncb-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata-discovery-gtfs-static.api.production.belgianmobility.io/api/gtfs/feed/nmbssncb/static"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

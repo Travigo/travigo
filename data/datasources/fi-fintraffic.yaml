@@ -1,0 +1,17 @@
+identifier: fi-fintraffic
+region: fi
+# The nationwide static GTFS package is public and licensed CC BY 4.0; attribute Fintraffic.
+provider:
+  name: Fintraffic
+  website: "https://www.fintraffic.fi/en/digitalservices/data-services/how"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mobility.mobility-database.fintraffic.fi/static/finland_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -111,7 +111,17 @@ func safeHTTPError(operation string, err error) error {
 }
 
 func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dataset.Source, nil)
+	requestDataset := dataset
+	if resourceName := dataset.CustomConfig["ckanlatestresource"]; resourceName != "" {
+		resourceURL, err := latestCKANResourceURL(ctx, dataset.Source, resourceName)
+		if err != nil {
+			return nil, err
+		}
+		resolved := *dataset
+		resolved.Source = resourceURL
+		requestDataset = &resolved
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestDataset.Source, nil)
 	if err != nil {
 		return nil, safeHTTPError("create publisher request", err)
 	}
@@ -120,7 +130,7 @@ func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag strin
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	if err := applySourceAuthentication(req, dataset); err != nil {
+	if err := applySourceAuthentication(req, requestDataset); err != nil {
 		return nil, err
 	}
 	return req, nil

@@ -1,0 +1,20 @@
+identifier: br-artesp
+region: br
+provider:
+  name: ARTESP
+  website: "https://dadosabertos.artesp.sp.gov.br/en/dataset/gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  # Resolve the latest monthly ZIP from CKAN and check weekly to catch it soon after publication.
+  # ARTESP documents calendar, holiday, and interpolated stop-time limitations in the feed.
+  source: "https://dadosabertos.artesp.sp.gov.br/api/3/action/package_show?id=gtfs"
+  refreshinterval: 168h
+  datasetsize: large
+  customconfig:
+    ckanlatestresource: "GTFS-ARTESP zip"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
