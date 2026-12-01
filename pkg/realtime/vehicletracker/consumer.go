@@ -158,11 +158,15 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			log.Warn().Err(err).Msg("Discarding malformed realtime event")
 			continue
 		}
+		if isJourneyUpdateEvent(vehicleUpdateEvent) {
+			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventReceived)
+		}
 		telemetry.QueueWaitEvent(vehicleUpdateEvent.SubmittedAt)
 		// Legacy queue payloads have no submission time, so discard them with stale
 		// events to let pre-upgrade backlog drain promptly.
 		if vehicleUpdateEvent.SubmittedAt.IsZero() || time.Since(vehicleUpdateEvent.SubmittedAt) > maxSubmittedEventAge {
 			telemetry.Add(telemetry.Stale, 1)
+			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventStale)
 			log.Debug().Time("submitted_at", vehicleUpdateEvent.SubmittedAt).Msg("Discarding stale realtime event")
 			continue
 		}
@@ -181,11 +185,15 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			if actualOnly {
 				journeyID, err := identifyActualJourney(vehicleUpdateEvent)
 				if err != nil {
+					recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUnmatched)
 					log.Debug().Err(err).Msg("Could not identify journey for actual stop observations")
 				} else if journeyID != "" {
+					recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventMatched)
 					if err := consumer.recordActualStopObservations(journeyID, vehicleUpdateEvent); err != nil {
 						log.Error().Err(err).Str("journey", journeyID).Msg("Failed to record actual stop observations")
 					}
+				} else {
+					recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUnmatched)
 				}
 				telemetry.HandledEvent(vehicleUpdateEvent.RecordedAt)
 				continue
@@ -208,18 +216,29 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			identifiedJourneyID := consumer.identifyVehicle(liveEvent, liveEvent.SourceType, liveEvent.VehicleLocationUpdate.IdentifyingInformation)
 
 			if identifiedJourneyID != "" {
+				recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventMatched)
 				updateStarted := time.Now()
 				if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip {
+					if !hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoUsableUpdate)
+					}
 					err := consumer.updateRealtimeJourney(identifiedJourneyID, liveEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)
-						log.Error().Err(err).Msg("Failed to update realtime journey")
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdateFailed)
+						log.Error().Err(err).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).
+							Str("local_id", vehicleUpdateEvent.LocalID).Msg("Failed to update realtime journey")
+					} else if hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdated)
 					}
 				} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly {
 					err := consumer.updateRealtimeJourneyLocationOnly(identifiedJourneyID, vehicleUpdateEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdateFailed)
 						log.Error().Err(err).Msg("Failed to update realtime journey location only")
+					} else {
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdated)
 					}
 				}
 				switch vehicleUpdateEvent.SourceType {
@@ -229,6 +248,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 					telemetry.Observe(telemetry.GTFSTripUpdate, time.Since(updateStarted))
 				}
 			} else {
+				recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUnmatched)
 				log.Debug().Interface("event", vehicleUpdateEvent.VehicleLocationUpdate.IdentifyingInformation).Msg("Couldnt identify journey")
 			}
 		} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeServiceAlert {
@@ -314,6 +334,24 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			log.Fatal().Err(err).Msg("Failed to consume realtime event")
 		}
 	}
+}
+
+func isJourneyUpdateEvent(event *VehicleUpdateEvent) bool {
+	return event != nil && (event.MessageType == VehicleUpdateEventTypeTrip || event.MessageType == VehicleUpdateEventTypeLocationOnly)
+}
+
+func realtimeEventDatasetID(event *VehicleUpdateEvent) string {
+	if event == nil || event.DataSource == nil {
+		return ""
+	}
+	return event.DataSource.DatasetID
+}
+
+func recordDatasetProcessing(event *VehicleUpdateEvent, outcome telemetry.DatasetProcessingOutcome) {
+	if !isJourneyUpdateEvent(event) {
+		return
+	}
+	telemetry.RecordDatasetProcessing(realtimeEventDatasetID(event), outcome)
 }
 
 func identifyActualJourney(event *VehicleUpdateEvent) (string, error) {

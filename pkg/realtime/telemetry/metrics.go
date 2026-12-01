@@ -2,6 +2,7 @@
 package telemetry
 
 import (
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -137,20 +138,120 @@ type Timing struct {
 func timing(m *measurement) Timing { return Timing{m.count.Load(), m.total.Load(), m.max.Load()} }
 
 type Report struct {
-	Stages              map[string]Timing             `json:"stages"`
-	Counters            map[string]int64              `json:"counters"`
-	CommittedEventAge   AgeTiming                     `json:"committed_event_age"`
-	HandledEventAge     AgeTiming                     `json:"handled_event_age"`
-	QueueWaitAge        AgeTiming                     `json:"queue_wait_age"`
-	LastHandledUnixMS   int64                         `json:"last_handled_unix_ms"`
-	TrackedJourneyLoads JourneyLoadSample             `json:"tracked_journey_load_sample"`
-	SiriMatching        map[string]SiriFallbackReport `json:"siri_matching"`
+	Stages                map[string]Timing             `json:"stages"`
+	Counters              map[string]int64              `json:"counters"`
+	DatasetProcessing     map[string]DatasetProcessing  `json:"dataset_processing"`
+	DatasetMetricsOmitted int64                         `json:"dataset_metrics_omitted"`
+	CommittedEventAge     AgeTiming                     `json:"committed_event_age"`
+	HandledEventAge       AgeTiming                     `json:"handled_event_age"`
+	QueueWaitAge          AgeTiming                     `json:"queue_wait_age"`
+	LastHandledUnixMS     int64                         `json:"last_handled_unix_ms"`
+	TrackedJourneyLoads   JourneyLoadSample             `json:"tracked_journey_load_sample"`
+	SiriMatching          map[string]SiriFallbackReport `json:"siri_matching"`
+}
+
+// DatasetProcessingOutcome describes a journey event's path through the tracker.
+type DatasetProcessingOutcome int
+
+const (
+	DatasetEventReceived DatasetProcessingOutcome = iota
+	DatasetEventStale
+	DatasetEventMatched
+	DatasetEventUnmatched
+	DatasetEventNoUsableUpdate
+	DatasetEventUpdated
+	DatasetEventUpdateFailed
+)
+
+// DatasetProcessing is cumulative, process-local journey event telemetry keyed
+// by the source dataset ID. It lets operators distinguish queue delivery,
+// matching, and persistence outcomes without storing trip-level identifiers.
+type DatasetProcessing struct {
+	Received       int64 `json:"received"`
+	Stale          int64 `json:"stale"`
+	Matched        int64 `json:"matched"`
+	Unmatched      int64 `json:"unmatched"`
+	NoUsableUpdate int64 `json:"no_usable_update"`
+	Updated        int64 `json:"updated"`
+	UpdateFailed   int64 `json:"update_failed"`
+}
+
+type datasetProcessingCounters struct {
+	received, stale, matched, unmatched   atomic.Int64
+	noUsableUpdate, updated, updateFailed atomic.Int64
+}
+
+const maxDatasetProcessingEntries = 1024
+
+var datasetProcessingCountersByID = struct {
+	sync.RWMutex
+	entries map[string]*datasetProcessingCounters
+	omitted atomic.Int64
+}{entries: make(map[string]*datasetProcessingCounters)}
+
+// RecordDatasetProcessing increments a bounded per-dataset journey counter.
+func RecordDatasetProcessing(datasetID string, outcome DatasetProcessingOutcome) {
+	if datasetID == "" {
+		return
+	}
+	datasetProcessingCountersByID.RLock()
+	counters := datasetProcessingCountersByID.entries[datasetID]
+	datasetProcessingCountersByID.RUnlock()
+	if counters == nil {
+		datasetProcessingCountersByID.Lock()
+		counters = datasetProcessingCountersByID.entries[datasetID]
+		if counters == nil {
+			if len(datasetProcessingCountersByID.entries) >= maxDatasetProcessingEntries {
+				datasetProcessingCountersByID.omitted.Add(1)
+				datasetProcessingCountersByID.Unlock()
+				return
+			}
+			counters = &datasetProcessingCounters{}
+			datasetProcessingCountersByID.entries[datasetID] = counters
+		}
+		datasetProcessingCountersByID.Unlock()
+	}
+
+	switch outcome {
+	case DatasetEventReceived:
+		counters.received.Add(1)
+	case DatasetEventStale:
+		counters.stale.Add(1)
+	case DatasetEventMatched:
+		counters.matched.Add(1)
+	case DatasetEventUnmatched:
+		counters.unmatched.Add(1)
+	case DatasetEventNoUsableUpdate:
+		counters.noUsableUpdate.Add(1)
+	case DatasetEventUpdated:
+		counters.updated.Add(1)
+	case DatasetEventUpdateFailed:
+		counters.updateFailed.Add(1)
+	}
+}
+
+func datasetProcessingSnapshot() map[string]DatasetProcessing {
+	datasetProcessingCountersByID.RLock()
+	defer datasetProcessingCountersByID.RUnlock()
+
+	result := make(map[string]DatasetProcessing, len(datasetProcessingCountersByID.entries))
+	for datasetID, counters := range datasetProcessingCountersByID.entries {
+		result[datasetID] = DatasetProcessing{
+			Received: counters.received.Load(), Stale: counters.stale.Load(),
+			Matched: counters.matched.Load(), Unmatched: counters.unmatched.Load(),
+			NoUsableUpdate: counters.noUsableUpdate.Load(), Updated: counters.updated.Load(),
+			UpdateFailed: counters.updateFailed.Load(),
+		}
+	}
+	return result
 }
 
 func Snapshot() Report {
 	r := Report{
 		Stages: map[string]Timing{}, Counters: map[string]int64{},
-		HandledEventAge: ageTiming(&age), QueueWaitAge: ageTiming(&queueWaitAge),
+		DatasetProcessing:     datasetProcessingSnapshot(),
+		DatasetMetricsOmitted: datasetProcessingCountersByID.omitted.Load(),
+		HandledEventAge:       ageTiming(&age), QueueWaitAge: ageTiming(&queueWaitAge),
 		LastHandledUnixMS: progress.Load(), CommittedEventAge: ageTiming(&committedAge),
 	}
 	for i, name := range names {

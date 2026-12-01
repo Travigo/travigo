@@ -47,8 +47,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		currentTime = time.Now()
 	}
 	update := vehicleUpdateEvent.VehicleLocationUpdate
-	if len(update.StopUpdates) == 0 && len(update.ActualStopUpdates) == 0 && update.Location.Type == "" &&
-		!hasRealtimeOccupancyData(update.Occupancy) && !hasRailCarriageData(update) && !update.ClearVehicleOccupancy {
+	if !hasRealtimeUpdateData(update) {
 		return errors.New("realtime update has no stop predictions, actuals, or location")
 	}
 	serviceDate, err := time.Parse("2006-01-02", update.Timeframe)
@@ -453,6 +452,11 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		storeVehicleJourneyHistory(ctx, historyKey, currentTime, journeyID, historyPosition.JourneyProgress)
 	}
 	return nil
+}
+
+func hasRealtimeUpdateData(update *VehicleLocationUpdate) bool {
+	return update != nil && (len(update.StopUpdates) > 0 || len(update.ActualStopUpdates) > 0 || update.Location.Type != "" ||
+		hasRealtimeOccupancyData(update.Occupancy) || hasRailCarriageData(update) || update.ClearVehicleOccupancy)
 }
 
 func hasRealtimeOccupancyData(occupancy ctdf.RealtimeJourneyOccupancy) bool {
