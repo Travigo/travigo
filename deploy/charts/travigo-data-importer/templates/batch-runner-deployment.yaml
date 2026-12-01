@@ -163,6 +163,30 @@ spec:
                   name: {{ .Values.wmata.apiKeySecret | quote }}
                   key: api_key
                   optional: true
+            - name: TRAVIGO_AU_TFNSW_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.au_tfnsw.apiKeySecret | quote }}
+                  key: api_key
+                  optional: true
+            - name: TRAVIGO_SG_LTA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.sg_lta.apiKeySecret | quote }}
+                  key: api_key
+                  optional: true
+            - name: TRAVIGO_BE_BMC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.be_bmc.apiKeySecret | quote }}
+                  key: api_key
+                  optional: true
+            - name: TRAVIGO_FI_FINTRAFFIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.fi_fintraffic.apiKeySecret | quote }}
+                  key: api_key
+                  optional: true
             - name: TRAVIGO_BATCH_ELASTICSEARCH_ADDRESS
               value: {{ .Values.elasticsearch.address | quote }}
             - name: TRAVIGO_BATCH_ELASTICSEARCH_USER_SECRET

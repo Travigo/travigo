@@ -176,6 +176,38 @@ func (s *Server) handleRunPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(parts) == 2 && parts[1] == "retry" {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		view := r.URL.Query().Get("view")
+		if view != "" && view != "summary" {
+			writeError(w, http.StatusBadRequest, "unsupported view")
+			return
+		}
+		run, err := s.runner.RetryRun(runID)
+		if err != nil {
+			status := http.StatusConflict
+			if errors.Is(err, os.ErrNotExist) {
+				status = http.StatusNotFound
+			}
+			writeError(w, status, err.Error())
+			return
+		}
+		if view == "summary" {
+			reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-run-summary"}}, run)
+			if marshalErr != nil {
+				writeError(w, http.StatusInternalServerError, marshalErr.Error())
+				return
+			}
+			writeJSON(w, http.StatusCreated, reduced)
+			return
+		}
+		writeJSON(w, http.StatusCreated, run)
+		return
+	}
+
 	if len(parts) == 4 && parts[1] == "tasks" && parts[3] == "log" {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")

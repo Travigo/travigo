@@ -171,6 +171,18 @@ func (r *Runner) CancelRun(id string) error {
 	return nil
 }
 
+// RetryRun starts a new run using the options saved on a completed run.
+func (r *Runner) RetryRun(id string) (*Run, error) {
+	original, err := r.store.LoadRun(id)
+	if err != nil {
+		return nil, err
+	}
+	if !isTerminalRunStatus(original.Status) {
+		return nil, errors.New("batch run is not complete")
+	}
+	return r.StartRun(original.Options)
+}
+
 func (r *Runner) clearActive(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
