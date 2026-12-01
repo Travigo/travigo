@@ -31,8 +31,8 @@ var identificationCache *cache.Cache[string]
 const numConsumers = 10
 const batchSize = 200
 const identificationCacheTTL = 90 * time.Minute
-const suppressedSiriMatchTTL = 5 * time.Minute
-const siriLocationRetryTTL = 30 * time.Second
+const suppressedSiriMatchTTL = 90 * time.Minute
+const siriLocationRetryTTL = 10 * time.Minute
 const gtfsJourneyOwnershipTTL = 8 * time.Hour
 const maxSubmittedEventAge = 5 * time.Minute
 const tflBusFallbackPublishTTL = 25 * time.Second
@@ -603,7 +603,7 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 		journeyID = journey
 		if sourceType == "siri-vm" && consumer.gtfsOwnsJourney(vehicleUpdateEvent, identifyingInformation, journeyID) {
 			// Reuse the match while continuing to check current GTFS ownership.
-			storeIdentificationMapping(context.Background(), vehicleUpdateEvent.LocalID, journeyID, vehicleUpdateEvent.RecordedAt, suppressedSiriMatchTTL)
+			storeIdentificationMappingWithFixedExpiry(context.Background(), vehicleUpdateEvent.LocalID, journeyID, vehicleUpdateEvent.RecordedAt, suppressedSiriMatchTTL)
 			telemetry.Add(telemetry.SiriGTFSSuppressedFresh, 1)
 			consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, false, "suppressed_by_gtfs_same_journey")
 			return ""
@@ -779,8 +779,16 @@ func touchExistingIdentificationMapping(ctx context.Context, localID string, rec
 }
 
 func storeIdentificationMapping(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration) {
+	storeIdentificationMappingWithExpiry(ctx, localID, journeyID, recordedAt, ttl, false)
+}
+
+func storeIdentificationMappingWithFixedExpiry(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration) {
+	storeIdentificationMappingWithExpiry(ctx, localID, journeyID, recordedAt, ttl, true)
+}
+
+func storeIdentificationMappingWithExpiry(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration, fixedExpiry bool) {
 	err := writeIdentificationMapping.Run(ctx, redis_client.Client, []string{realtimeIdentificationMappingKey(localID)},
-		journeyID, recordedAt.UnixNano(), ttl.Milliseconds(), ttl == suppressedSiriMatchTTL,
+		journeyID, recordedAt.UnixNano(), ttl.Milliseconds(), fixedExpiry,
 	).Err()
 	if err != nil {
 		log.Warn().Err(err).Str("local_id", localID).Msg("Failed to store realtime identification mapping")

@@ -23,7 +23,7 @@ const siriStopIDLimit = 1024
 
 // Only retain small projected candidate sets. Dates, direction and aimed
 // departure are applied after lookup so different observations can share them.
-var siriStopCandidates = lookupCache[siriCandidateRows]{limit: 128, ttl: 3 * time.Minute, missTTL: 30 * time.Second}
+var siriStopCandidates = lookupCache[siriCandidateRows]{limit: 128, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
 
 const siriStopCandidateCacheMaxBytes = 512 << 10
 

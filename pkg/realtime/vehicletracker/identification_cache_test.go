@@ -135,7 +135,7 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 		}
 
 		// A late result from a concurrent miss must not restart the cache window.
-		storeIdentificationMapping(ctx, event.LocalID, "journey-a", event.RecordedAt, suppressedSiriMatchTTL)
+		storeIdentificationMappingWithFixedExpiry(ctx, event.LocalID, "journey-a", event.RecordedAt, suppressedSiriMatchTTL)
 		storeGTFSJourneyOwnership(ctx, event, info, "journey-b")
 		identify("journey-a")
 

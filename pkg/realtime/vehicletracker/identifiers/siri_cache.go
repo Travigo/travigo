@@ -10,12 +10,17 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+const (
+	siriPositiveCacheTTL = 90 * time.Minute
+	siriNegativeCacheTTL = 10 * time.Minute
+)
+
 var (
-	siriOperators = lookupCache[*ctdf.Operator]{limit: 512, ttl: 5 * time.Minute}
-	siriServices  = lookupCache[[]string]{limit: 2048, ttl: 5 * time.Minute}
-	siriJourneys  = lookupCache[string]{limit: 8192, ttl: 5 * time.Minute, missTTL: 2 * time.Minute}
+	siriOperators = lookupCache[*ctdf.Operator]{limit: 512, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+	siriServices  = lookupCache[[]string]{limit: 2048, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+	siriJourneys  = lookupCache[string]{limit: 8192, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
 	// Cache empty reference lookups, without retaining candidate journey paths.
-	siriReferenceMisses = lookupCache[struct{}]{limit: 8192, ttl: 2 * time.Minute}
+	siriReferenceMisses = lookupCache[struct{}]{limit: 8192, ttl: siriNegativeCacheTTL}
 )
 
 type siriCacheEntry[T any] struct {
