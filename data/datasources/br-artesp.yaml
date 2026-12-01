@@ -12,7 +12,7 @@ datasets:
   refreshinterval: 168h
   datasetsize: large
   customconfig:
-    ckanlatestresource: "GTFS-ARTESP zip"
+    ckanlatestresource: "GTFS-ARTESP"
   supportedobjects:
     stops: true
     services: true
