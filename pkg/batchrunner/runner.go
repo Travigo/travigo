@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -291,7 +292,7 @@ func (r *Runner) executeStage(ctx context.Context, run *Run, runMu *sync.Mutex, 
 		switch run.Tasks[index].Status {
 		case TaskStatusSucceeded, TaskStatusSkipped, TaskStatusCancelled:
 			continue
-		case TaskStatusFailed:
+		case TaskStatusFailed, TaskStatusMissing:
 			failed = true
 			continue
 		}
@@ -328,7 +329,7 @@ func (r *Runner) executeSmartStage(ctx context.Context, run *Run, runMu *sync.Mu
 			switch task.Status {
 			case TaskStatusSucceeded, TaskStatusSkipped, TaskStatusCancelled:
 				continue
-			case TaskStatusFailed:
+			case TaskStatusFailed, TaskStatusMissing:
 				failed = true
 				continue
 			}
@@ -403,7 +404,11 @@ func (r *Runner) executeSmartStage(ctx context.Context, run *Run, runMu *sync.Mu
 			task := &run.Tasks[result.index]
 			switch {
 			case result.err != nil:
-				r.finishPreparation(run, task, TaskStatusFailed, "source preparation failed: "+result.err.Error())
+				status := TaskStatusFailed
+				if errors.Is(result.err, manager.ErrDatasetSourceNotFound) {
+					status = TaskStatusMissing
+				}
+				r.finishPreparation(run, task, status, "source preparation failed: "+result.err.Error())
 				failed = true
 			case result.token == "":
 				r.finishPreparation(run, task, TaskStatusSkipped, "dataset source is unchanged; import skipped")
@@ -617,6 +622,9 @@ func (r *Runner) executeTask(ctx context.Context, run *Run, runMu *sync.Mutex, i
 	}
 	if err != nil || exitCode != 0 {
 		run.Tasks[index].Status = TaskStatusFailed
+		if task.Kind == TaskKindDataset && (errors.Is(err, manager.ErrDatasetSourceNotFound) || taskLogHasMissingSource(task.LogPath)) {
+			run.Tasks[index].Status = TaskStatusMissing
+		}
 		run.Tasks[index].PodStatus = PodStatusFailed
 		if err != nil {
 			run.Tasks[index].Error = err.Error()
@@ -642,6 +650,34 @@ func (r *Runner) executeTask(ctx context.Context, run *Run, runMu *sync.Mutex, i
 	}
 
 	return err != nil || exitCode != 0
+}
+
+func taskLogHasMissingSource(path string) bool {
+	if path == "" {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+
+	const maxLogTail = 256 * 1024
+	info, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	if info.Size() > maxLogTail {
+		if _, err := file.Seek(info.Size()-maxLogTail, io.SeekStart); err != nil {
+			return false
+		}
+	}
+	logTail, err := io.ReadAll(io.LimitReader(file, maxLogTail))
+	if err != nil {
+		return false
+	}
+	logText := string(logTail)
+	return strings.Contains(logText, manager.ErrDatasetSourceNotFound.Error()) || strings.Contains(logText, "unexpected HTTP status 404")
 }
 
 func mergeTaskAttempt(task *Task, observation PodObservation) bool {

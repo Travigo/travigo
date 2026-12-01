@@ -24,6 +24,7 @@ const (
 	TaskStatusRunning   TaskStatus = "running"
 	TaskStatusSucceeded TaskStatus = "succeeded"
 	TaskStatusFailed    TaskStatus = "failed"
+	TaskStatusMissing   TaskStatus = "missing"
 	TaskStatusSkipped   TaskStatus = "skipped"
 	TaskStatusCancelled TaskStatus = "cancelled"
 )

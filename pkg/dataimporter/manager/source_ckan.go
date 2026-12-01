@@ -46,7 +46,7 @@ func latestCKANResourceURL(ctx context.Context, packageURL, resourceName string)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("resolve latest CKAN resource: unexpected HTTP status %s", resp.Status)
+		return "", publisherHTTPStatusError("resolve latest CKAN resource", resp.StatusCode, resp.Status)
 	}
 
 	var payload ckanPackageResponse

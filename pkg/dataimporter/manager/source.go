@@ -23,6 +23,16 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
+// ErrDatasetSourceNotFound marks a configured dataset source that returned HTTP 404.
+var ErrDatasetSourceNotFound = errors.New("dataset source missing (HTTP 404)")
+
+func publisherHTTPStatusError(operation string, statusCode int, status string) error {
+	if statusCode == http.StatusNotFound {
+		return fmt.Errorf("%s: unexpected HTTP status %s: %w", operation, status, ErrDatasetSourceNotFound)
+	}
+	return fmt.Errorf("%s: unexpected HTTP status %s", operation, status)
+}
+
 func hasPublisherGTFSVersion(dataset *datasets.DataSet) bool {
 	return dataset != nil && dataset.Format == datasets.DataSetFormatGTFSSchedule &&
 		(dataset.UnpackBundle == "" || dataset.UnpackBundle == datasets.BundleFormatNone)
@@ -82,7 +92,7 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 		return false, etag, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, "", fmt.Errorf("download file: unexpected HTTP status %s", resp.Status)
+		return false, "", publisherHTTPStatusError("download file", resp.StatusCode, resp.Status)
 	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(destination, h), resp.Body)
@@ -279,7 +289,7 @@ func tempDownloadFile(dataset *datasets.DataSet, etag string) (bool, *os.File, s
 		return false, nil, "", nil
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return false, nil, "", fmt.Errorf("download file: unexpected HTTP status %s", resp.Status)
+		return false, nil, "", publisherHTTPStatusError("download file", resp.StatusCode, resp.Status)
 	}
 
 	tmpFile, err := os.CreateTemp(os.TempDir(), "travigo-data-importer-")
