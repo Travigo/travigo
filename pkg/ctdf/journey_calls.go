@@ -10,11 +10,14 @@ import (
 // JourneyCall represents one visit to a stop. At a gap the previous segment
 // ends and a new segment starts, so no leg connects those two calls.
 type JourneyCall struct {
-	StopRef   string    `bson:"stopref" groups:"basic,departureboard-cache,web-journey"`
-	Stop      *Stop     `bson:"-" json:",omitempty" groups:"basic,web-journey"`
-	Arrival   time.Time `bson:"arrival,omitempty" groups:"basic,departureboard-cache,web-journey"`
-	Departure time.Time `bson:"departure,omitempty" groups:"basic,departureboard-cache,web-journey"`
-	Platform  string    `bson:"platform,omitempty" json:",omitempty" groups:"basic,departureboard-cache,web-journey"`
+	StopRef             string    `bson:"stopref" groups:"basic,departureboard-cache,web-journey"`
+	FormationID         string    `bson:"formationid,omitempty" json:"-" groups:"internal"`
+	GTFSStopSequence    int       `bson:"gtfsstopsequence,omitempty" json:"-" groups:"internal"`
+	HasGTFSStopSequence bool      `bson:"hasgtfsstopsequence,omitempty" json:"-" groups:"internal"`
+	Stop                *Stop     `bson:"-" json:",omitempty" groups:"basic,web-journey"`
+	Arrival             time.Time `bson:"arrival,omitempty" groups:"basic,departureboard-cache,web-journey"`
+	Departure           time.Time `bson:"departure,omitempty" groups:"basic,departureboard-cache,web-journey"`
+	Platform            string    `bson:"platform,omitempty" json:",omitempty" groups:"basic,departureboard-cache,web-journey"`
 
 	Activity []JourneyPathItemActivity `bson:"activity" groups:"basic,departureboard-cache,web-journey"`
 	Start    bool                      `bson:"start,omitempty" json:",omitempty" groups:"basic,departureboard-cache,web-journey"`

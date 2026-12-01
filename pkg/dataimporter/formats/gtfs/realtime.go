@@ -86,9 +86,15 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		trip := vehiclePosition.GetTrip()
 		var recordedAtTime time.Time
 
-		hasObservationTime := vehiclePosition != nil && vehiclePosition.Timestamp != nil
-		if hasObservationTime {
+		hasObservationTime := false
+		if tripUpdate != nil && tripUpdate.Timestamp != nil {
+			recordedAtTime = time.Unix(int64(*tripUpdate.Timestamp), 0)
+			hasObservationTime = true
+		} else if vehiclePosition != nil && vehiclePosition.Timestamp != nil {
 			recordedAtTime = time.Unix(int64(*vehiclePosition.Timestamp), 0)
+			hasObservationTime = true
+		}
+		if hasObservationTime {
 
 			recordedAtDifference := time.Now().UTC().Sub(recordedAtTime)
 
@@ -205,7 +211,6 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				if err := r.queue.PublishBytes(updateEventJSON); err != nil {
 					return datasets.DataImportReport{}, fmt.Errorf("publish GTFS-RT alert: %w", err)
 				}
-
 				serviceAlertCount += 1
 			}
 		}
@@ -252,6 +257,10 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			}
 
 			if vehiclePosition != nil {
+				if vehiclePosition.OccupancyPercentage == nil && vehiclePosition.OccupancyStatus != nil &&
+					vehiclePosition.GetOccupancyStatus() == gtfs.VehiclePosition_NO_DATA_AVAILABLE {
+					locationEvent.VehicleLocationUpdate.ClearVehicleOccupancy = true
+				}
 				if vehiclePosition.OccupancyPercentage != nil {
 					locationEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable = true
 					locationEvent.VehicleLocationUpdate.Occupancy.ActualValues = true
@@ -259,30 +268,54 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 					locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = int(vehiclePosition.GetOccupancyPercentage())
 				}
 
-				if vehiclePosition.OccupancyStatus != nil {
-					switch vehiclePosition.GetOccupancyStatus() {
-					case gtfs.VehiclePosition_EMPTY:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 0
-					case gtfs.VehiclePosition_MANY_SEATS_AVAILABLE:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 30
-					case gtfs.VehiclePosition_FEW_SEATS_AVAILABLE:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 50
-					case gtfs.VehiclePosition_STANDING_ROOM_ONLY:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 70
-					case gtfs.VehiclePosition_CRUSHED_STANDING_ROOM_ONLY:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 80
-					case gtfs.VehiclePosition_FULL:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 90
-					case gtfs.VehiclePosition_NOT_ACCEPTING_PASSENGERS:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 100
-					case gtfs.VehiclePosition_NO_DATA_AVAILABLE:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 10
-					case gtfs.VehiclePosition_NOT_BOARDABLE:
-						locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 100
+				if vehiclePosition.OccupancyStatus != nil && vehiclePosition.GetOccupancyStatus() != gtfs.VehiclePosition_NO_DATA_AVAILABLE {
+					if percentage, available := vehiclePositionOccupancyPercentage(vehiclePosition.GetOccupancyStatus()); available {
+						if vehiclePosition.OccupancyPercentage == nil {
+							locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = percentage
+							locationEvent.VehicleLocationUpdate.Occupancy.ActualValues = false
+						}
+						locationEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable = true
 					}
+				}
 
-					locationEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable = true
-					locationEvent.VehicleLocationUpdate.Occupancy.ActualValues = false
+				locationEvent.VehicleLocationUpdate.DetailedRailInformation = vehiclePositionDetailedRailInformation(vehiclePosition)
+				if len(vehiclePosition.GetMultiCarriageDetails()) > 0 && locationEvent.VehicleLocationUpdate.DetailedRailInformation == nil {
+					locationEvent.VehicleLocationUpdate.ClearRailCarriageOccupancy = true
+				}
+				if stopOccupancy, available := vehiclePositionStopOccupancy(vehiclePosition); available &&
+					(vehiclePosition.GetStopId() != "" || vehiclePosition.CurrentStopSequence != nil) {
+					stopID := ""
+					if vehiclePosition.GetStopId() != "" {
+						stopID = gtfsRealtimeStopRef(dataset.LinkedDataset, vehiclePosition.GetStopId())
+					}
+					stopUpdate := vehicletracker.VehicleLocationEventStopUpdate{
+						StopID:    stopID,
+						Occupancy: stopOccupancy,
+					}
+					if vehiclePosition.CurrentStopSequence != nil {
+						stopUpdate.StopSequence = vehiclePosition.GetCurrentStopSequence()
+						stopUpdate.HasStopSequence = true
+					}
+					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, stopUpdate)
+				} else if vehiclePosition.OccupancyPercentage == nil && vehiclePosition.OccupancyStatus != nil &&
+					vehiclePosition.GetOccupancyStatus() == gtfs.VehiclePosition_NO_DATA_AVAILABLE &&
+					(vehiclePosition.GetStopId() != "" || vehiclePosition.CurrentStopSequence != nil) {
+					clearTiming := "Arrival"
+					if vehiclePosition.GetCurrentStatus() == gtfs.VehiclePosition_STOPPED_AT {
+						clearTiming = "AtStop"
+					}
+					stopUpdate := vehicletracker.VehicleLocationEventStopUpdate{
+						ClearOccupancy:       true,
+						ClearOccupancyTiming: clearTiming,
+					}
+					if vehiclePosition.GetStopId() != "" {
+						stopUpdate.StopID = gtfsRealtimeStopRef(dataset.LinkedDataset, vehiclePosition.GetStopId())
+					}
+					if vehiclePosition.CurrentStopSequence != nil {
+						stopUpdate.StopSequence = vehiclePosition.GetCurrentStopSequence()
+						stopUpdate.HasStopSequence = true
+					}
+					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, stopUpdate)
 				}
 
 				// Diagnostic dumps disabled; restore only with bounded recording (PR033).
@@ -311,31 +344,65 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				// 	})
 				// }
 
-				locationEvent.VehicleLocationUpdate.Location = ctdf.Location{
-					Type: "Point",
-					Coordinates: []float64{
-						float64(vehiclePosition.Position.GetLongitude()),
-						float64(vehiclePosition.Position.GetLatitude()),
-					},
+				if vehiclePosition.Position != nil && vehiclePosition.Position.Longitude != nil && vehiclePosition.Position.Latitude != nil {
+					locationEvent.VehicleLocationUpdate.Location = ctdf.Location{
+						Type: "Point",
+						Coordinates: []float64{
+							float64(vehiclePosition.Position.GetLongitude()),
+							float64(vehiclePosition.Position.GetLatitude()),
+						},
+					}
+					locationEvent.VehicleLocationUpdate.Bearing = float64(vehiclePosition.Position.GetBearing())
+					withLocation += 1
 				}
-
-				locationEvent.VehicleLocationUpdate.Bearing = float64(vehiclePosition.Position.GetBearing())
 				locationEvent.VehicleLocationUpdate.VehicleIdentifier = vehiclePosition.Vehicle.GetId()
-
-				withLocation += 1
 			}
 
 			deduplicate := trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED
 			if tripUpdate != nil {
 				for _, stopTimeUpdate := range tripUpdate.GetStopTimeUpdate() {
 					deduplicate = deduplicate && stopTimeUpdate.GetScheduleRelationship() == gtfs.TripUpdate_StopTimeUpdate_SCHEDULED
-					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, vehicletracker.VehicleLocationEventStopUpdate{
-						StopID:          fmt.Sprintf("%s-stop-%s", dataset.LinkedDataset, stopTimeUpdate.GetStopId()),
+					stopID := ""
+					if stopTimeUpdate.GetStopId() != "" {
+						stopID = gtfsRealtimeStopRef(dataset.LinkedDataset, stopTimeUpdate.GetStopId())
+					}
+					if stopID == "" && stopTimeUpdate.StopSequence == nil {
+						continue
+					}
+					stopUpdate := vehicletracker.VehicleLocationEventStopUpdate{
+						StopID:          stopID,
 						ArrivalTime:     time.Unix(stopTimeUpdate.GetArrival().GetTime(), 0),
 						DepartureTime:   time.Unix(stopTimeUpdate.GetDeparture().GetTime(), 0),
 						ArrivalOffset:   int(stopTimeUpdate.GetArrival().GetDelay()),
 						DepartureOffset: int(stopTimeUpdate.GetDeparture().GetDelay()),
-					})
+					}
+					if stopTimeUpdate.Arrival != nil && stopTimeUpdate.Arrival.Delay != nil {
+						stopUpdate.HasArrivalOffset = true
+					}
+					if stopTimeUpdate.Departure != nil && stopTimeUpdate.Departure.Delay != nil {
+						stopUpdate.HasDepartureOffset = true
+					}
+					if stopTimeUpdate.StopSequence != nil {
+						stopUpdate.StopSequence = stopTimeUpdate.GetStopSequence()
+						stopUpdate.HasStopSequence = true
+					}
+					if status, available := departureOccupancyStatus(stopTimeUpdate); available {
+						if status == gtfs.VehiclePosition_NO_DATA_AVAILABLE.String() {
+							stopUpdate.ClearOccupancy = true
+							stopUpdate.ClearOccupancyTiming = "AfterDeparture"
+						} else {
+							stopUpdate.Occupancy = &ctdf.RealtimeJourneyStopOccupancy{
+								Status:         status,
+								PercentageType: "Estimated",
+								Timing:         "AfterDeparture",
+							}
+						}
+					}
+					if !isGTFSRealtimePredictionTime(stopUpdate.ArrivalTime) && !isGTFSRealtimePredictionTime(stopUpdate.DepartureTime) &&
+						!stopUpdate.HasArrivalOffset && !stopUpdate.HasDepartureOffset && stopUpdate.Occupancy == nil && !stopUpdate.ClearOccupancy {
+						continue
+					}
+					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, stopUpdate)
 				}
 
 				if vehicleID := tripUpdate.Vehicle.GetId(); vehicleID != "" {
@@ -357,7 +424,6 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				}
 				update.VehicleRegistration = bodsVehicleRegistration(tripUpdate.GetVehicle(), positionVehicle)
 			}
-
 			// Keep trip lifecycle messages on the normal publish path.
 			published, err := recentGTFSObservations.publish(r.queue, dataset.Identifier, &locationEvent,
 				hasObservationTime, deduplicate, time.Now())
@@ -402,6 +468,10 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		Msg("Submitted vehicle updates")
 
 	return datasets.DataImportReport{}, nil
+}
+
+func isGTFSRealtimePredictionTime(value time.Time) bool {
+	return !value.IsZero() && value.Year() != 1970
 }
 
 func firstAlertTranslation(value *gtfs.TranslatedString) string {

@@ -34,20 +34,21 @@ type trackedJourneyCache struct {
 }
 
 type cachedTrackedJourney struct {
-	Journey         *ctdf.Journey
-	schedule        *realtimestore.TrackerSchedule
-	StopOccurrences map[string][]int
-	StopKeys        []string
-	LastUsed        time.Time
-	journeyID       string
-	bytes           int64
-	hydrationMu     sync.Mutex
-	matching        journeyView
-	cachePosition   *list.Element
-	reused          bool
-	offsetsOnce     sync.Once
-	stopOffsets     []int
-	legOffsets      []int
+	Journey           *ctdf.Journey
+	schedule          *realtimestore.TrackerSchedule
+	StopOccurrences   map[string][]int
+	GTFSStopSequences map[uint32]int
+	StopKeys          []string
+	LastUsed          time.Time
+	journeyID         string
+	bytes             int64
+	hydrationMu       sync.Mutex
+	matching          journeyView
+	cachePosition     *list.Element
+	reused            bool
+	offsetsOnce       sync.Once
+	stopOffsets       []int
+	legOffsets        []int
 }
 
 func (entry *cachedTrackedJourney) callOffsets() {
@@ -129,12 +130,13 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		journey.Service = service
 		schedule := realtimestore.PrepareTrackerSchedule(journey)
 		entry := &cachedTrackedJourney{
-			Journey:         journey,
-			schedule:        schedule,
-			StopOccurrences: journeyStopOccurrences(journey),
-			StopKeys:        journeyDestinationKeys(journey),
-			LastUsed:        now,
-			journeyID:       journeyID,
+			Journey:           journey,
+			schedule:          schedule,
+			StopOccurrences:   journeyStopOccurrences(journey),
+			GTFSStopSequences: journeyGTFSStopSequences(journey),
+			StopKeys:          journeyDestinationKeys(journey),
+			LastUsed:          now,
+			journeyID:         journeyID,
 			// Include decoded calls, occurrence maps, and the optional matching
 			// view's copied calls. Shared stop and track caches have separate limits.
 			bytes: int64(bsonBytes)*2 + int64(len(journey.Calls))*512 + int64(schedule.EncodedSize()) + 1024,
@@ -159,6 +161,22 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		return nil, err
 	}
 	return value.(*cachedTrackedJourney), nil
+}
+
+func journeyGTFSStopSequences(journey *ctdf.Journey) map[uint32]int {
+	sequences := make(map[uint32]int)
+	for index, call := range journey.StopCalls() {
+		if !call.HasGTFSStopSequence || call.GTFSStopSequence < 0 {
+			continue
+		}
+		sequence := uint32(call.GTFSStopSequence)
+		if _, exists := sequences[sequence]; exists {
+			sequences[sequence] = -1
+			continue
+		}
+		sequences[sequence] = index
+	}
+	return sequences
 }
 
 func journeyStopOccurrences(journey *ctdf.Journey) map[string][]int {

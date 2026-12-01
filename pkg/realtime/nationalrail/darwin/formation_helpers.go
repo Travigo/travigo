@@ -3,6 +3,7 @@ package darwin
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 )
@@ -54,7 +55,25 @@ func darwinSeatingClasses(value string) []ctdf.JourneyDetailedRailSeating {
 	}
 }
 
-func applyDarwinFormationLoading(realtimeJourney *ctdf.RealtimeJourney, formationLoading FormationLoading) {
+func applyDarwinFormationLoading(realtimeJourney *ctdf.RealtimeJourney, formationLoading FormationLoading) bool {
+	if len(formationLoading.Loading) == 0 {
+		return false
+	}
+	type coachLoading struct {
+		coachNumber string
+		occupancy   int
+	}
+	validLoadings := make([]coachLoading, 0, len(formationLoading.Loading))
+	for _, loading := range formationLoading.Loading {
+		occupancy, err := strconv.Atoi(strings.TrimSpace(loading.LoadingPercentage))
+		if err != nil || occupancy < 0 || occupancy > 100 || strings.TrimSpace(loading.CoachNumber) == "" {
+			continue
+		}
+		validLoadings = append(validLoadings, coachLoading{coachNumber: loading.CoachNumber, occupancy: occupancy})
+	}
+	if len(validLoadings) == 0 {
+		return false
+	}
 	trainIndex := findDarwinRailTrain(
 		realtimeJourney.DetailedRailInformation.Trains,
 		formationLoading.FID,
@@ -69,39 +88,86 @@ func applyDarwinFormationLoading(realtimeJourney *ctdf.RealtimeJourney, formatio
 	}
 
 	train := &realtimeJourney.DetailedRailInformation.Trains[trainIndex]
-	for _, loading := range formationLoading.Loading {
-		occupancy, _ := strconv.Atoi(loading.LoadingPercentage)
+	for carriageIndex := range train.Carriages {
+		carriage := &train.Carriages[carriageIndex]
+		if carriage.OccupancyDataSourceID == "" || carriage.OccupancyDataSourceID == darwinCrowdingSourceID {
+			clearDarwinCarriageOccupancy(carriage)
+		}
+	}
+	observedAt := formationLoading.ObservedAt
+	if observedAt.IsZero() {
+		observedAt = time.Now().UTC()
+	}
+	for _, loading := range validLoadings {
 		carriageFound := false
 
 		for carriageIndex := range train.Carriages {
-			if train.Carriages[carriageIndex].ID == loading.CoachNumber {
-				train.Carriages[carriageIndex].Occupancy = occupancy
+			if train.Carriages[carriageIndex].ID == loading.coachNumber {
+				carriage := &train.Carriages[carriageIndex]
+				if carriage.OccupancyDataSourceID == "" || carriage.OccupancyDataSourceID == darwinCrowdingSourceID ||
+					!observedAt.Before(carriage.OccupancyObservedAt) {
+					setDarwinCarriageOccupancy(carriage, loading.occupancy, formationLoading.RID, observedAt)
+				}
 				carriageFound = true
 				break
 			}
 		}
 
 		if !carriageFound {
-			train.Carriages = append(train.Carriages, ctdf.RailCarriage{
-				ID:          loading.CoachNumber,
+			carriage := ctdf.RailCarriage{
+				ID:          loading.coachNumber,
 				VehicleRole: ctdf.RailCarriageVehicleRolePassenger,
-				Occupancy:   occupancy,
-			})
+				Occupancy:   -1,
+			}
+			setDarwinCarriageOccupancy(&carriage, loading.occupancy, formationLoading.RID, observedAt)
+			train.Carriages = append(train.Carriages, carriage)
 		}
 	}
+	return true
+}
+
+func clearDarwinFormationLoading(realtimeJourney *ctdf.RealtimeJourney, formationID string) bool {
+	trainIndex := findDarwinRailTrain(realtimeJourney.DetailedRailInformation.Trains, formationID, nil)
+	if trainIndex < 0 {
+		return false
+	}
+	for carriageIndex := range realtimeJourney.DetailedRailInformation.Trains[trainIndex].Carriages {
+		carriage := &realtimeJourney.DetailedRailInformation.Trains[trainIndex].Carriages[carriageIndex]
+		if carriage.OccupancyDataSourceID == "" || carriage.OccupancyDataSourceID == darwinCrowdingSourceID {
+			clearDarwinCarriageOccupancy(carriage)
+		}
+	}
+	return true
+}
+
+func setDarwinCarriageOccupancy(carriage *ctdf.RailCarriage, occupancy int, vehicleID string, observedAt time.Time) {
+	carriage.Occupancy = occupancy
+	carriage.OccupancyStatus = ""
+	carriage.OccupancyObservedAt = observedAt
+	carriage.OccupancyDataSourceID = darwinCrowdingSourceID
+	carriage.OccupancyVehicleID = vehicleID
+}
+
+func clearDarwinCarriageOccupancy(carriage *ctdf.RailCarriage) {
+	carriage.Occupancy = -1
+	carriage.OccupancyStatus = ""
+	carriage.OccupancyObservedAt = time.Time{}
+	carriage.OccupancyDataSourceID = ""
+	carriage.OccupancyVehicleID = ""
 }
 
 func findDarwinRailTrain(trains []ctdf.RailTrain, formationID string, loadings []FormationLoadingLoading) int {
 	if formationID != "" {
 		for trainIndex := range trains {
-			if trains[trainIndex].ID == formationID {
+			if strings.TrimSpace(trains[trainIndex].ID) == strings.TrimSpace(formationID) {
 				return trainIndex
 			}
 		}
+		return -1
 	}
 
-	if len(trains) == 1 {
-		return 0
+	if len(loadings) == 0 {
+		return -1
 	}
 
 	matchingTrain := -1

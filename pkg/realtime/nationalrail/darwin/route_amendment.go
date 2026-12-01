@@ -2,12 +2,15 @@ package darwin
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
+	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -18,6 +21,7 @@ type darwinCall struct {
 	arrival, departure time.Time
 	activity           []ctdf.JourneyPathItemActivity
 	platform           string
+	formationID        string
 }
 
 func scheduleClock(public, working string) time.Time {
@@ -61,7 +65,8 @@ func buildDarwinCalls(calls []darwinCall) []ctdf.JourneyCall {
 		call := ctdf.JourneyCall{
 			StopRef: source.stop.PrimaryIdentifier, Stop: source.stop,
 			Arrival: source.arrival, Departure: source.departure, Platform: source.platform,
-			Start: index == 0, End: index == len(calls)-1,
+			FormationID: source.formationID,
+			Start:       index == 0, End: index == len(calls)-1,
 		}
 		call.Activity = source.activity
 		if !call.End && destination != "" {
@@ -124,20 +129,317 @@ func publishDarwinPath(ctx context.Context, run *ctdf.RealtimeJourney, calls []c
 
 func remapDarwinStopState(run *ctdf.RealtimeJourney, updated *ctdf.Journey) {
 	old := *run
+	callIndices := remapDarwinJourneyCallIndices(old.Journey, updated)
+	syncDarwinFormationLoadingState(run, updated, callIndices, true)
 	run.Stops = nil
-	occurrences := map[string]int{}
 	for i, call := range old.Journey.StopCalls() {
 		ref := call.StopRef
-		index := darwinJourneyStopOccurrenceIndex(updated, &ctdf.Stop{PrimaryIdentifier: ref}, occurrences[ref])
-		occurrences[ref]++
-		if previous := old.RealtimeStop(ref, i); previous != nil && index >= 0 {
+		index, mapped := callIndices[i]
+		if previous := old.RealtimeStop(ref, i); previous != nil && mapped {
 			stop := *previous
 			stop.JourneyStopIndex = index
+			if nextCall := updated.StopCall(index); nextCall != nil && call.FormationID != nextCall.FormationID &&
+				stop.Occupancy != nil && stop.Occupancy.DataSourceID == darwinCrowdingSourceID {
+				stop.Occupancy = nil
+			}
 			run.SetRealtimeStop(&stop)
 		}
 	}
 	// The next location prediction will resolve the stop against the new path.
 	run.NextStopRef, run.NextStopIndex = "", 0
+}
+
+// updateDarwinFormationIDs refreshes call-level formation metadata without
+// replacing the imported timetable or its leg geometry.
+func updateDarwinFormationIDs(run *ctdf.RealtimeJourney, updated *ctdf.Journey, replaceKnown bool) bool {
+	if run == nil || run.Journey == nil || updated == nil {
+		return false
+	}
+	callIndices := darwinSamePathCallIndices(run.Journey, updated)
+	if callIndices == nil {
+		callIndices = remapDarwinJourneyCallIndices(run.Journey, updated)
+	}
+	changed := syncDarwinFormationLoadingState(run, updated, callIndices, replaceKnown)
+	for oldIndex, oldCall := range run.Journey.StopCalls() {
+		newIndex, found := callIndices[oldIndex]
+		if !found {
+			continue
+		}
+		newCall := updated.StopCall(newIndex)
+		if newCall == nil || (!replaceKnown && (oldCall.FormationID != "" || newCall.FormationID == "")) {
+			continue
+		}
+		if oldCall.FormationID != newCall.FormationID {
+			if stop := run.RealtimeStop(oldCall.StopRef, oldIndex); stop != nil && stop.Occupancy != nil &&
+				stop.Occupancy.DataSourceID == darwinCrowdingSourceID {
+				copy := *stop
+				copy.Occupancy = nil
+				run.SetRealtimeStop(&copy)
+			}
+			oldCall.FormationID = newCall.FormationID
+			changed = true
+		}
+		if replaceKnown {
+			if !newCall.Arrival.IsZero() && !oldCall.Arrival.Equal(newCall.Arrival) {
+				oldCall.Arrival = newCall.Arrival
+				changed = true
+			}
+			if !newCall.Departure.IsZero() && !oldCall.Departure.Equal(newCall.Departure) {
+				oldCall.Departure = newCall.Departure
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func syncDarwinFormationLoadingState(run *ctdf.RealtimeJourney, updated *ctdf.Journey, callIndices map[int]int, replaceKnown bool) bool {
+	if run == nil || run.Journey == nil || updated == nil {
+		return false
+	}
+	changed := false
+	if run.DarwinFormationLoadingClearPending {
+		if err := realtimestore.ClearRailDetailedLoadingSource(context.Background(), run.PrimaryIdentifier, darwinCrowdingSourceID); err != nil {
+			log.Error().Err(err).Str("journey", run.PrimaryIdentifier).Msg("Failed to retry Darwin carriage loading clear")
+			return false
+		}
+		run.DarwinFormationLoadingClearPending = false
+		run.DarwinFormationLoadingLocationByFID = nil
+		clearAllDarwinFormationLoadingLocally(run)
+		if run.Occupancy.DataSourceID == darwinCrowdingSourceID {
+			run.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+			run.DarwinFormationLoadingSummaryFID = ""
+		}
+		changed = true
+	}
+	if len(run.DarwinFormationLoadingLocationByFID) == 0 {
+		return changed
+	}
+	originalLocations := run.DarwinFormationLoadingLocationByFID
+	locations := maps.Clone(originalLocations)
+	type locationCall struct {
+		oldCall *ctdf.JourneyCall
+		newCall *ctdf.JourneyCall
+	}
+	callsByFormation := make(map[string][]locationCall)
+	for oldIndex, oldCall := range run.Journey.StopCalls() {
+		var newCall *ctdf.JourneyCall
+		if newIndex, found := callIndices[oldIndex]; found {
+			newCall = updated.StopCall(newIndex)
+		}
+		oldFormationID := strings.TrimSpace(oldCall.FormationID)
+		if oldFormationID == "" {
+			continue
+		}
+		location, found := originalLocations[oldFormationID]
+		if !found {
+			continue
+		}
+		rid := darwinFormationLoadingLocationRID(location)
+		if location != darwinFormationLoadingLocationKey(oldCall, rid) &&
+			(oldCall.Stop == nil || location != darwinFormationLoadingLocationKeyForStopRef(oldCall, oldCall.Stop.PrimaryIdentifier, rid)) {
+			continue
+		}
+		callsByFormation[oldFormationID] = append(callsByFormation[oldFormationID], locationCall{oldCall: oldCall, newCall: newCall})
+	}
+
+	for oldFormationID, location := range originalLocations {
+		calls := callsByFormation[oldFormationID]
+		// One provenance entry can identify only one call. Duplicate matching
+		// calls are ambiguous, so leave their data available until a fresh load.
+		if len(calls) > 1 {
+			continue
+		}
+		rid := darwinFormationLoadingLocationRID(location)
+		if len(calls) == 0 {
+			changed = invalidateDarwinFormationLoading(run, locations, oldFormationID, rid) || changed
+			continue
+		}
+		if !replaceKnown {
+			continue
+		}
+		call := calls[0]
+		newFormationID := ""
+		if call.newCall != nil {
+			newFormationID = strings.TrimSpace(call.newCall.FormationID)
+		}
+		if newFormationID != oldFormationID {
+			changed = invalidateDarwinFormationLoading(run, locations, oldFormationID, rid) || changed
+			continue
+		}
+
+		newLocation := darwinFormationLoadingLocationKey(call.newCall, rid)
+		if newLocation != "" && newLocation != location {
+			locations[oldFormationID] = newLocation
+			changed = true
+		}
+	}
+	if changed {
+		if len(locations) == 0 {
+			locations = nil
+		}
+		run.DarwinFormationLoadingLocationByFID = locations
+	}
+	return changed
+}
+
+func invalidateDarwinFormationLoading(run *ctdf.RealtimeJourney, locations map[string]string, formationID, rid string) bool {
+	if _, err := realtimestore.ClearRailDetailedLoadingFormationSource(context.Background(), run.PrimaryIdentifier, formationID, darwinCrowdingSourceID); err != nil {
+		log.Error().Err(err).Str("journey", run.PrimaryIdentifier).Str("fid", formationID).Msg("Failed to clear stale Darwin carriage loading")
+		locations[formationID] = "" // Keep a retry marker for the next route/status update.
+	} else {
+		delete(locations, formationID)
+	}
+	clearDarwinFormationLoading(run, formationID)
+	if run.DarwinFormationLoadingSummaryFID == formationID &&
+		run.Occupancy.DataSourceID == darwinCrowdingSourceID &&
+		(run.Occupancy.VehicleID == "" || rid == "" || run.Occupancy.VehicleID == rid) {
+		run.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+		run.DarwinFormationLoadingSummaryFID = ""
+	}
+	return true
+}
+
+func invalidateDarwinFormationLoadingForReplacement(run *ctdf.RealtimeJourney) {
+	if run == nil {
+		return
+	}
+	locations := maps.Clone(run.DarwinFormationLoadingLocationByFID)
+	if err := realtimestore.ClearRailDetailedLoadingSource(context.Background(), run.PrimaryIdentifier, darwinCrowdingSourceID); err != nil {
+		log.Error().Err(err).Str("journey", run.PrimaryIdentifier).Msg("Failed to clear carriage loading for Darwin schedule replacement")
+		run.DarwinFormationLoadingClearPending = true
+		for formationID := range locations {
+			locations[formationID] = ""
+		}
+	} else {
+		locations = nil
+		run.DarwinFormationLoadingClearPending = false
+	}
+	clearAllDarwinFormationLoadingLocally(run)
+	run.DarwinFormationLoadingLocationByFID = locations
+	if run.Occupancy.DataSourceID == darwinCrowdingSourceID {
+		run.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+		run.DarwinFormationLoadingSummaryFID = ""
+	}
+}
+
+func clearAllDarwinFormationLoadingLocally(run *ctdf.RealtimeJourney) {
+	if run == nil {
+		return
+	}
+	for trainIndex := range run.DetailedRailInformation.Trains {
+		for carriageIndex := range run.DetailedRailInformation.Trains[trainIndex].Carriages {
+			carriage := &run.DetailedRailInformation.Trains[trainIndex].Carriages[carriageIndex]
+			if carriage.OccupancyDataSourceID == "" || carriage.OccupancyDataSourceID == darwinCrowdingSourceID {
+				clearDarwinCarriageOccupancy(carriage)
+			}
+		}
+	}
+}
+
+func darwinFormationLoadingLocationKeyForStopRef(call *ctdf.JourneyCall, stopRef, rid string) string {
+	if call == nil {
+		return ""
+	}
+	copy := *call
+	copy.StopRef = stopRef
+	return darwinFormationLoadingLocationKey(&copy, rid)
+}
+
+// Same-path FID updates retain call order even when a repeated stop was
+// retimed. Use schedule position only after validating the complete call shape.
+func darwinSamePathCallIndices(before, after *ctdf.Journey) map[int]int {
+	if before == nil || after == nil {
+		return nil
+	}
+	indices := make(map[int]int)
+	count := 0
+	for index, beforeCall := range before.StopCalls() {
+		afterCall := after.StopCall(index)
+		if afterCall == nil || beforeCall.StopRef != afterCall.StopRef ||
+			beforeCall.Start != afterCall.Start || beforeCall.End != afterCall.End {
+			return nil
+		}
+		indices[index] = index
+		count++
+	}
+	afterCount := 0
+	for range after.StopCalls() {
+		afterCount++
+	}
+	if count != afterCount {
+		return nil
+	}
+	return indices
+}
+
+func remapDarwinJourneyCallIndices(oldJourney, updated *ctdf.Journey) map[int]int {
+	oldCalls := make(map[int]*ctdf.JourneyCall)
+	oldCounts := make(map[string]int)
+	for index, call := range oldJourney.StopCalls() {
+		oldCalls[index] = call
+		oldCounts[call.StopRef]++
+	}
+
+	newCalls := make(map[string][]int)
+	newCallsByIndex := make(map[int]*ctdf.JourneyCall)
+	for index, call := range updated.StopCalls() {
+		newCalls[call.StopRef] = append(newCalls[call.StopRef], index)
+		newCallsByIndex[index] = call
+	}
+
+	remapped := make(map[int]int, len(oldCalls))
+	for oldIndex, oldCall := range oldCalls {
+		candidates := newCalls[oldCall.StopRef]
+		if oldCounts[oldCall.StopRef] == 1 && len(candidates) == 1 {
+			remapped[oldIndex] = candidates[0]
+			continue
+		}
+
+		match := -1
+		for _, candidateIndex := range candidates {
+			candidate := newCallsByIndex[candidateIndex]
+			if !sameDarwinCallClock(oldCall, candidate) {
+				continue
+			}
+			if match >= 0 {
+				match = -1
+				break
+			}
+			match = candidateIndex
+		}
+		if match >= 0 {
+			remapped[oldIndex] = match
+		}
+	}
+	newIndexCounts := make(map[int]int, len(remapped))
+	for _, newIndex := range remapped {
+		newIndexCounts[newIndex]++
+	}
+	for oldIndex, newIndex := range remapped {
+		if newIndexCounts[newIndex] > 1 {
+			delete(remapped, oldIndex)
+		}
+	}
+	return remapped
+}
+
+func sameDarwinCallClock(oldCall, candidate *ctdf.JourneyCall) bool {
+	if oldCall == nil || candidate == nil || (oldCall.Arrival.IsZero() && oldCall.Departure.IsZero()) {
+		return false
+	}
+	if !oldCall.Arrival.IsZero() && (candidate.Arrival.IsZero() || !sameTimeOfDay(oldCall.Arrival, candidate.Arrival)) {
+		return false
+	}
+	if !oldCall.Departure.IsZero() && (candidate.Departure.IsZero() || !sameTimeOfDay(oldCall.Departure, candidate.Departure)) {
+		return false
+	}
+	return true
+}
+
+func sameTimeOfDay(left, right time.Time) bool {
+	return left.Hour() == right.Hour() && left.Minute() == right.Minute() &&
+		left.Second() == right.Second() && left.Nanosecond() == right.Nanosecond()
 }
 
 // Keep the imported path and its geometry when the passenger calling pattern
@@ -246,11 +548,17 @@ func reconcileDarwinRun(ctx context.Context, run *ctdf.RealtimeJourney, id, uid,
 		if darwinJourneysPathChanged(run.Journey, journey) {
 			remapDarwinStopState(run, journey)
 			run.Journey = journey
+		} else {
+			updateDarwinFormationIDs(run, journey, false)
 		}
 		return run, nil
 	}
 
 	journey.GetService()
+	if run != nil && (run.Journey == nil || run.Journey.PrimaryIdentifier != journey.PrimaryIdentifier ||
+		run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate) {
+		invalidateDarwinFormationLoadingForReplacement(run)
+	}
 	if run == nil || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate {
 		run = &ctdf.RealtimeJourney{
 			PrimaryIdentifier: id, JourneyRunDate: date, CreationDateTime: now,

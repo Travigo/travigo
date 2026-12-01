@@ -1,5 +1,7 @@
 package ctdf
 
+import "time"
+
 type JourneyDetailedRail struct {
 	Trains []RailTrain `groups:"detailed,web-journey,web-journey-realtime"`
 
@@ -71,6 +73,7 @@ func (carriage RailCarriage) CountsTowardsTrainLength() bool {
 
 type RailCarriage struct {
 	ID             string                       `groups:"basic,web-journey,web-journey-realtime"`
+	Label          string                       `groups:"basic,web-journey,web-journey-realtime"`
 	CarriageType   string                       `groups:"basic,web-journey,web-journey-realtime"`
 	VehicleRole    RailCarriageVehicleRole      `groups:"basic,web-journey,web-journey-realtime"`
 	SeatingClasses []JourneyDetailedRailSeating `groups:"basic,web-journey,web-journey-realtime"`
@@ -84,7 +87,12 @@ type RailCarriage struct {
 	LengthMM        int    `groups:"detailed,web-journey,web-journey-realtime"`
 	SeatCount       int    `groups:"detailed,web-journey,web-journey-realtime"`
 
-	Occupancy int `groups:"basic,web-journey,web-journey-realtime"`
+	Occupancy       int    `groups:"basic,web-journey,web-journey-realtime"`
+	OccupancyStatus string `groups:"basic,web-journey,web-journey-realtime"`
+
+	OccupancyObservedAt   time.Time `json:",omitempty" bson:"-" groups:"internal"`
+	OccupancyDataSourceID string    `json:",omitempty" bson:"-" groups:"internal"`
+	OccupancyVehicleID    string    `json:",omitempty" bson:"-" groups:"internal"`
 }
 
 type RailCarriageToilet struct {

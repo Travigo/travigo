@@ -942,12 +942,14 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				stopRef = fmt.Sprintf("gb-atco-%s", stopTime.StopID)
 			}
 			call := ctdf.JourneyCall{
-				StopRef:   stopRef,
-				Arrival:   arrivalTime,
-				Departure: departureTime,
-				Activity:  gtfsStopTimeActivity(stopTime),
-				Start:     index == 0,
-				End:       index == len(stopTimes)-1,
+				StopRef:             stopRef,
+				GTFSStopSequence:    stopTime.StopSequence,
+				HasGTFSStopSequence: true,
+				Arrival:             arrivalTime,
+				Departure:           departureTime,
+				Activity:            gtfsStopTimeActivity(stopTime),
+				Start:               index == 0,
+				End:                 index == len(stopTimes)-1,
 			}
 			if index+1 < len(stopTimes) && stopTimes[index+1].StopHeadsign != "" {
 				call.Outgoing = &ctdf.JourneyLeg{DestinationDisplay: stopTimes[index+1].StopHeadsign}

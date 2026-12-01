@@ -40,6 +40,9 @@ func RecordRailObservation(ctx context.Context, journey *ctdf.RealtimeJourney, o
 				return err
 			}
 
+			if !previous.ObservedAt.IsZero() && observation.ObservedAt.Before(previous.ObservedAt) {
+				return nil
+			}
 			if previous.Position != nil && !observation.ObservedAt.After(previous.Position.ObservedAt) {
 				return nil
 			}
@@ -47,6 +50,7 @@ func RecordRailObservation(ctx context.Context, journey *ctdf.RealtimeJourney, o
 			previous.Location = *point
 			previous.Position = &observation
 			previous.ObservedAt = observation.ObservedAt
+			previous.ObservedAtUnixMillis = observation.ObservedAt.UnixMilli()
 			raw, err = json.Marshal(previous)
 			if err != nil {
 				return err

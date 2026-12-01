@@ -126,10 +126,22 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 		locationEvent.VehicleLocationUpdate.VehicleRegistration = dvlaves.RegistrationFromVehicleRef(vehicleRef)
 	}
 
+	var nextStopOccupancy *ctdf.RealtimeJourneyStopOccupancy
 	// Calculate occupancy
-	if vehicle.Extensions.VehicleJourney.SeatedOccupancy != 0 {
-		totalCapacity := vehicle.Extensions.VehicleJourney.SeatedCapacity + vehicle.Extensions.VehicleJourney.WheelchairCapacity
-		totalOccupancy := vehicle.Extensions.VehicleJourney.SeatedOccupancy + vehicle.Extensions.VehicleJourney.WheelchairOccupancy
+	vehicleJourney := vehicle.Extensions.VehicleJourney
+	hasSeatedOccupancy := vehicleJourney.SeatedOccupancy != nil && vehicleJourney.SeatedCapacity != nil && *vehicleJourney.SeatedCapacity > 0 && *vehicleJourney.SeatedOccupancy >= 0
+	hasWheelchairOccupancy := vehicleJourney.WheelchairOccupancy != nil && vehicleJourney.WheelchairCapacity != nil && *vehicleJourney.WheelchairCapacity > 0 && *vehicleJourney.WheelchairOccupancy >= 0
+	wheelchairOccupancy, wheelchairCapacity := 0, 0
+	if hasWheelchairOccupancy {
+		wheelchairOccupancy, wheelchairCapacity = *vehicleJourney.WheelchairOccupancy, *vehicleJourney.WheelchairCapacity
+	}
+	vehicleStatus, vehicleStatusPercentage, vehicleStatusAvailable := siriVMOccupancy(vehicle.MonitoredVehicleJourney.Occupancy)
+	explicitlyUnknownOccupancy := siriVMExplicitUnknown(vehicle.MonitoredVehicleJourney.Occupancy)
+	locationEvent.VehicleLocationUpdate.ClearVehicleOccupancy = explicitlyUnknownOccupancy && !hasSeatedOccupancy
+	if hasSeatedOccupancy {
+		seatedOccupancy, seatedCapacity := *vehicleJourney.SeatedOccupancy, *vehicleJourney.SeatedCapacity
+		totalCapacity := seatedCapacity + wheelchairCapacity
+		totalOccupancy := seatedOccupancy + wheelchairOccupancy
 
 		locationEvent.VehicleLocationUpdate.Occupancy = ctdf.RealtimeJourneyOccupancy{
 			OccupancyAvailable: true,
@@ -139,34 +151,147 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 			Occupancy: totalOccupancy,
 
 			SeatedInformation: true,
-			SeatedCapacity:    vehicle.Extensions.VehicleJourney.SeatedCapacity,
-			SeatedOccupancy:   vehicle.Extensions.VehicleJourney.SeatedOccupancy,
+			SeatedCapacity:    seatedCapacity,
+			SeatedOccupancy:   seatedOccupancy,
 
-			WheelchairInformation: true,
-			WheelchairCapacity:    vehicle.Extensions.VehicleJourney.WheelchairCapacity,
-			WheelchairOccupancy:   vehicle.Extensions.VehicleJourney.WheelchairOccupancy,
+			WheelchairInformation: hasWheelchairOccupancy,
+			WheelchairCapacity:    wheelchairCapacity,
+			WheelchairOccupancy:   wheelchairOccupancy,
 		}
 
-		if totalCapacity > 0 && totalOccupancy > 0 {
+		if totalCapacity > 0 {
 			locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = int((float64(totalOccupancy) / float64(totalCapacity)) * 100)
+			percentage := locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy
+			nextStopOccupancy = &ctdf.RealtimeJourneyStopOccupancy{
+				Percentage:     &percentage,
+				PercentageType: "Estimated",
+				Timing:         "AfterDeparture",
+			}
 		}
-	} else if vehicle.MonitoredVehicleJourney.Occupancy != "" {
-		locationEvent.VehicleLocationUpdate.Occupancy = ctdf.RealtimeJourneyOccupancy{
-			OccupancyAvailable: true,
-			ActualValues:       false,
+		if vehicleStatusAvailable {
+			if nextStopOccupancy == nil {
+				nextStopOccupancy = &ctdf.RealtimeJourneyStopOccupancy{PercentageType: "Estimated", Timing: "AfterDeparture"}
+			}
+			nextStopOccupancy.Status = vehicleStatus
 		}
+	} else {
+		if vehicleStatusAvailable {
+			locationEvent.VehicleLocationUpdate.Occupancy = ctdf.RealtimeJourneyOccupancy{
+				OccupancyAvailable:       true,
+				ActualValues:             false,
+				TotalPercentageOccupancy: vehicleStatusPercentage,
+				WheelchairInformation:    hasWheelchairOccupancy,
+				WheelchairCapacity:       wheelchairCapacity,
+				WheelchairOccupancy:      wheelchairOccupancy,
+			}
+			nextStopOccupancy = &ctdf.RealtimeJourneyStopOccupancy{
+				Status:         vehicleStatus,
+				PercentageType: "Estimated",
+				Timing:         "AfterDeparture",
+			}
+		}
+		if hasWheelchairOccupancy && !locationEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable {
+			locationEvent.VehicleLocationUpdate.Occupancy.WheelchairInformation = true
+			locationEvent.VehicleLocationUpdate.Occupancy.WheelchairCapacity = wheelchairCapacity
+			locationEvent.VehicleLocationUpdate.Occupancy.WheelchairOccupancy = wheelchairOccupancy
+		}
+	}
 
-		switch vehicle.MonitoredVehicleJourney.Occupancy {
-		case "full":
-			locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 100
-		case "standingAvailable":
-			locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 75
-		case "seatsAvailable":
-			locationEvent.VehicleLocationUpdate.Occupancy.TotalPercentageOccupancy = 40
+	if monitoredCall := vehicle.MonitoredVehicleJourney.MonitoredCall; monitoredCall != nil {
+		stopID := formatGBStopRef(monitoredCall.StopPointRef)
+		boardingActivity := firstNonEmpty(monitoredCall.DepartureBoardingActivity, monitoredCall.NestedDepartureBoardingActivity)
+		boardingStatus := siriVMBoardingStatus(boardingActivity)
+		clearBoardingRestriction := strings.EqualFold(strings.TrimSpace(boardingActivity), "boarding")
+		clearStopOccupancy := explicitlyUnknownOccupancy && !hasSeatedOccupancy
+		if stopID != "" && (nextStopOccupancy != nil || clearStopOccupancy || boardingStatus != "" || clearBoardingRestriction) {
+			var occupancy ctdf.RealtimeJourneyStopOccupancy
+			if nextStopOccupancy != nil {
+				occupancy = *nextStopOccupancy
+			}
+			arrivalTime, _ := parseSiriDateTime(monitoredCall.ExpectedArrivalTime)
+			departureTime, _ := parseSiriDateTime(monitoredCall.ExpectedDepartureTime)
+			vehicleAtStop := strings.EqualFold(strings.TrimSpace(monitoredCall.VehicleAtStop), "true") || strings.TrimSpace(monitoredCall.VehicleAtStop) == "1"
+			if vehicleAtStop {
+				occupancy.Timing = "AtStop"
+				occupancy.PercentageType = "Measured"
+			} else {
+				occupancy.Timing = "AfterDeparture"
+				occupancy.PercentageType = "Estimated"
+			}
+			if boardingStatus != "" {
+				occupancy.Status = boardingStatus
+			}
+			var occupancyValue *ctdf.RealtimeJourneyStopOccupancy
+			if nextStopOccupancy != nil || boardingStatus != "" {
+				occupancyValue = &occupancy
+			}
+			clearTiming := ""
+			if clearStopOccupancy {
+				clearTiming = occupancy.Timing
+			}
+			locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates,
+				vehicletracker.VehicleLocationEventStopUpdate{
+					StopID:                   stopID,
+					JourneyStopIndex:         monitoredCall.Order - 1,
+					HasJourneyStopIndex:      monitoredCall.Order > 0,
+					Occupancy:                occupancyValue,
+					ClearOccupancy:           clearStopOccupancy,
+					ClearOccupancyTiming:     clearTiming,
+					ClearBoardingRestriction: clearBoardingRestriction,
+					ArrivalTime:              arrivalTime,
+					DepartureTime:            departureTime,
+				})
 		}
 	}
 
 	return &locationEvent
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func siriVMOccupancy(value string) (string, int, bool) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "empty":
+		return "EMPTY", 0, true
+	case "manyseatsavailable":
+		return "MANY_SEATS_AVAILABLE", 20, true
+	case "fewseatsavailable":
+		return "FEW_SEATS_AVAILABLE", 40, true
+	case "seatsavailable":
+		return "SEATS_AVAILABLE", 40, true
+	case "standingavailable":
+		return "STANDING_AVAILABLE", 70, true
+	case "standingroomonly":
+		return "STANDING_ROOM_ONLY", 70, true
+	case "full":
+		return "FULL", 100, true
+	case "notacceptingpassengers":
+		return "NOT_ACCEPTING_PASSENGERS", 100, true
+	case "notboardable":
+		return "NOT_BOARDABLE", 100, true
+	default:
+		return "", 0, false
+	}
+}
+
+func siriVMExplicitUnknown(value string) bool {
+	return strings.EqualFold(strings.TrimSpace(value), "unknown")
+}
+
+func siriVMBoardingStatus(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "noboarding", "passthru":
+		return "NOT_BOARDABLE"
+	default:
+		return ""
+	}
 }
 
 func parseSiriDateTime(value string) (time.Time, error) {

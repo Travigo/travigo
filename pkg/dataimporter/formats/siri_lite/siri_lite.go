@@ -228,13 +228,15 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 	actualCalls = append(actualCalls, calls...)
 	actualCalls = append(actualCalls, recordedCalls...)
 	actualUpdates := actualStopUpdates(actualCalls, dataset.LinkedDataset)
+	journeyOccupancy, clearVehicleOccupancy := siriLiteJourneyOccupancy(journey)
 	if !hasExplicitServiceDate {
 		// Response time and the first upcoming call cannot safely date a
 		// retrospective actual after midnight.
 		actualUpdates = nil
 	}
 	location := journeyLocation(journey)
-	if len(stopUpdates) == 0 && len(actualUpdates) == 0 && location.Type == "" {
+	if len(stopUpdates) == 0 && len(actualUpdates) == 0 && location.Type == "" &&
+		!journeyOccupancy.OccupancyAvailable && !journeyOccupancy.SeatedInformation && !journeyOccupancy.WheelchairInformation && !clearVehicleOccupancy {
 		return nil
 	}
 
@@ -245,6 +247,8 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 		StopUpdates:            stopUpdates,
 		ActualStopUpdates:      actualUpdates,
 		VehicleIdentifier:      vehicleRef,
+		Occupancy:              journeyOccupancy,
+		ClearVehicleOccupancy:  clearVehicleOccupancy,
 	}
 	event := &vehicletracker.VehicleUpdateEvent{
 		LocalID:               localID,
@@ -444,18 +448,28 @@ func stopUpdates(calls []map[string]any, linkedDataset string) []vehicletracker.
 		if stopID == "" {
 			continue
 		}
-		arrival := firstTime(call, "ExpectedArrivalTime", "ActualArrivalTime", "AimedArrivalTime", "ArrivalTime")
-		departure := firstTime(call, "ExpectedDepartureTime", "ActualDepartureTime", "AimedDepartureTime", "DepartureTime")
-		if arrival.IsZero() && departure.IsZero() {
+		arrival := firstTime(call, "ExpectedArrivalTime", "ActualArrivalTime", "ArrivalTime")
+		departure := firstTime(call, "ExpectedDepartureTime", "ActualDepartureTime", "DepartureTime")
+		percentageType, timing := "Estimated", "Arrival"
+		if truthy(get(call, "VehicleAtStop")) {
+			percentageType, timing = "Measured", "AtStop"
+		}
+		occupancy, clearOccupancy, clearOccupancyTiming := siriLiteStopOccupancy(call, percentageType, timing)
+		if arrival.IsZero() && departure.IsZero() && occupancy == nil && !clearOccupancy {
 			continue
 		}
 		order, _ := strconv.Atoi(text(get(call, "Order")))
 		ordered = append(ordered, orderedUpdate{
 			order: order, sequence: sequence,
 			update: vehicletracker.VehicleLocationEventStopUpdate{
-				StopID:        fmt.Sprintf("%s-stop-%s", linkedDataset, stopID),
-				ArrivalTime:   arrival,
-				DepartureTime: departure,
+				StopID:               fmt.Sprintf("%s-stop-%s", linkedDataset, stopID),
+				JourneyStopIndex:     order - 1,
+				HasJourneyStopIndex:  order > 0,
+				ArrivalTime:          arrival,
+				DepartureTime:        departure,
+				Occupancy:            occupancy,
+				ClearOccupancy:       clearOccupancy,
+				ClearOccupancyTiming: clearOccupancyTiming,
 			},
 		})
 	}
@@ -476,6 +490,151 @@ func stopUpdates(calls []map[string]any, linkedDataset string) []vehicletracker.
 		updates = append(updates, item.update)
 	}
 	return updates
+}
+
+func siriLiteStopOccupancy(value map[string]any, percentageType, timing string) (*ctdf.RealtimeJourneyStopOccupancy, bool, string) {
+	clearTiming := ""
+	if expectedDeparture := mapValue(value, "ExpectedDepartureOccupancy"); expectedDeparture != nil {
+		if occupancy, unknown := siriLiteOccupancyForScope(expectedDeparture, "Estimated", "AfterDeparture"); occupancy != nil {
+			return occupancy, false, ""
+		} else if unknown {
+			clearTiming = "AfterDeparture"
+		}
+	}
+	occupancy, unknown := siriLiteOccupancyForScope(value, percentageType, timing)
+	if unknown {
+		if clearTiming != "" && clearTiming != timing {
+			return nil, true, ""
+		}
+		return nil, true, timing
+	}
+	return occupancy, clearTiming != "", clearTiming
+}
+
+func siriLiteOccupancyForScope(value map[string]any, percentageType, timing string) (*ctdf.RealtimeJourneyStopOccupancy, bool) {
+	percentageValue := firstNonEmpty(text(get(value, "OccupancyPercentage")), text(get(value, "Percentage")))
+	rawStatus := firstNonEmpty(
+		text(get(value, "Occupancy")),
+		text(get(value, "OccupancyLevel")),
+		text(get(value, "LoadStatus")),
+	)
+	status := siriLiteOccupancyStatus(rawStatus)
+	occupancy := &ctdf.RealtimeJourneyStopOccupancy{Status: status, PercentageType: percentageType, Timing: timing}
+	if percentageValue != "" {
+		percentage := number(percentageValue)
+		if !math.IsNaN(percentage) && !math.IsInf(percentage, 0) && percentage >= 0 && percentage <= 100 {
+			wholePercentage := int(math.Round(percentage))
+			occupancy.Percentage = &wholePercentage
+		}
+	}
+	if occupancy.Percentage == nil && occupancy.Status == "" {
+		return nil, normalize(rawStatus) == "unknown"
+	}
+	return occupancy, false
+}
+
+func siriLiteJourneyOccupancy(journey map[string]any) (ctdf.RealtimeJourneyOccupancy, bool) {
+	occupancy := ctdf.RealtimeJourneyOccupancy{}
+	vehicleJourney := mapValue(mapValue(journey, "Extensions"), "VehicleJourney")
+	seatedOccupancy := number(firstNonEmpty(text(get(journey, "SeatedOccupancy")), text(get(vehicleJourney, "SeatedOccupancy"))))
+	seatedCapacity := number(firstNonEmpty(text(get(journey, "SeatedCapacity")), text(get(vehicleJourney, "SeatedCapacity"))))
+	wheelchairOccupancy := number(firstNonEmpty(text(get(journey, "WheelchairOccupancy")), text(get(vehicleJourney, "WheelchairOccupancy"))))
+	wheelchairCapacity := number(firstNonEmpty(text(get(journey, "WheelchairCapacity")), text(get(vehicleJourney, "WheelchairCapacity"))))
+	hasSeatedOccupancy := !math.IsNaN(seatedOccupancy) && seatedOccupancy >= 0 && !math.IsNaN(seatedCapacity) && seatedCapacity > 0
+	hasWheelchairOccupancy := !math.IsNaN(wheelchairOccupancy) && wheelchairOccupancy >= 0 && !math.IsNaN(wheelchairCapacity) && wheelchairCapacity > 0
+	if hasSeatedOccupancy {
+		occupancy.SeatedInformation = true
+		occupancy.SeatedOccupancy = int(seatedOccupancy)
+		occupancy.SeatedCapacity = int(seatedCapacity)
+	}
+	if hasWheelchairOccupancy {
+		occupancy.WheelchairInformation = true
+		occupancy.WheelchairOccupancy = int(wheelchairOccupancy)
+		occupancy.WheelchairCapacity = int(wheelchairCapacity)
+	}
+	if occupancy.SeatedInformation {
+		occupancy.OccupancyAvailable = true
+		occupancy.ActualValues = true
+		occupancy.Occupancy = occupancy.SeatedOccupancy + occupancy.WheelchairOccupancy
+		occupancy.Capacity = occupancy.SeatedCapacity + occupancy.WheelchairCapacity
+		if occupancy.Capacity > 0 {
+			occupancy.TotalPercentageOccupancy = occupancy.Occupancy * 100 / occupancy.Capacity
+		}
+		return occupancy, false
+	}
+
+	stopOccupancy, explicitUnknown := siriLiteOccupancyForScope(journey, "Estimated", "Arrival")
+	if stopOccupancy == nil && vehicleJourney != nil {
+		var nestedUnknown bool
+		stopOccupancy, nestedUnknown = siriLiteOccupancyForScope(vehicleJourney, "Estimated", "Arrival")
+		explicitUnknown = explicitUnknown || nestedUnknown
+	}
+	if stopOccupancy == nil {
+		return occupancy, explicitUnknown
+	}
+	occupancy.OccupancyAvailable = true
+	occupancy.ActualValues = stopOccupancy.Percentage != nil
+	if stopOccupancy.Percentage != nil {
+		occupancy.TotalPercentageOccupancy = *stopOccupancy.Percentage
+	} else {
+		occupancy.TotalPercentageOccupancy = siriLiteStatusPercentage(stopOccupancy.Status)
+	}
+	return occupancy, false
+}
+
+func truthy(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case string:
+		return strings.EqualFold(strings.TrimSpace(typed), "true")
+	default:
+		return false
+	}
+}
+
+func siriLiteOccupancyStatus(value string) string {
+	switch normalize(value) {
+	case "empty":
+		return "EMPTY"
+	case "manyseatsavailable":
+		return "MANY_SEATS_AVAILABLE"
+	case "fewseatsavailable":
+		return "FEW_SEATS_AVAILABLE"
+	case "seatsavailable":
+		return "SEATS_AVAILABLE"
+	case "standingavailable":
+		return "STANDING_AVAILABLE"
+	case "standingroomonly":
+		return "STANDING_ROOM_ONLY"
+	case "full":
+		return "FULL"
+	case "notacceptingpassengers":
+		return "NOT_ACCEPTING_PASSENGERS"
+	case "notboardable":
+		return "NOT_BOARDABLE"
+	default:
+		return ""
+	}
+}
+
+func siriLiteStatusPercentage(status string) int {
+	switch status {
+	case "EMPTY":
+		return 0
+	case "MANY_SEATS_AVAILABLE":
+		return 20
+	case "FEW_SEATS_AVAILABLE":
+		return 40
+	case "SEATS_AVAILABLE":
+		return 40
+	case "STANDING_AVAILABLE", "STANDING_ROOM_ONLY":
+		return 70
+	case "FULL", "NOT_ACCEPTING_PASSENGERS", "NOT_BOARDABLE":
+		return 100
+	default:
+		return 0
+	}
 }
 
 // actualStopUpdates accepts only fields explicitly labelled as actual by the

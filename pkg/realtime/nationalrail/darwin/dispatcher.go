@@ -3,6 +3,7 @@ package darwin
 import (
 	"hash/fnv"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,11 +37,14 @@ func (inlineDispatcher) Submit(_ string, work func()) {
 }
 
 type darwinDispatcher struct {
-	shards    []chan func()
-	wg        sync.WaitGroup
-	mu        sync.RWMutex
-	closed    bool
-	closeOnce sync.Once
+	shards         []chan func()
+	wg             sync.WaitGroup
+	mu             sync.RWMutex
+	closed         bool
+	closeOnce      sync.Once
+	aliasMu        sync.Mutex
+	aliases        map[string]darwinRunAlias
+	lastAliasSweep time.Time
 
 	submitted atomic.Int64
 	completed atomic.Int64
@@ -64,7 +68,8 @@ func newDarwinDispatcher(workers, queueDepth int) *darwinDispatcher {
 	}
 
 	dispatcher := &darwinDispatcher{
-		shards: make([]chan func(), workers),
+		shards:  make([]chan func(), workers),
+		aliases: make(map[string]darwinRunAlias),
 	}
 	for index := range dispatcher.shards {
 		shard := make(chan func(), perShard)
@@ -171,8 +176,107 @@ func darwinRunKey(ssd, uid, rid string) string {
 	return "run:unknown:" + ssd
 }
 
-// darwinFormationKey keeps allocation and occupancy writes for one run on the
-// same shard, in submission order.
+// darwinFormationKey is the shared dispatcher key for all updates addressed by
+// RID. Formation and schedule/status messages must use the same queue so an
+// earlier schedule or route amendment is applied before its stop loading.
 func darwinFormationKey(rid string) string {
 	return "formation:" + rid
+}
+
+type darwinRunAlias struct {
+	key      string
+	lastSeen time.Time
+}
+
+type darwinRunAliasResolver interface {
+	rememberRunAlias(ssd, uid, rid string)
+	hasRunAlias(rid string) bool
+	dispatchRIDKey(rid string) string
+	dispatchRunKey(ssd, uid, rid string) string
+}
+
+// rememberDarwinRunAlias binds a RID to the schedule/status queue for the
+// canonical SSD+UID journey. Formation messages only carry RID, so this alias
+// lets them join the queue that mutates the same realtime record.
+func (d *darwinDispatcher) rememberRunAlias(ssd, uid, rid string) {
+	rid = strings.TrimSpace(rid)
+	if rid == "" {
+		return
+	}
+	now := time.Now()
+	key := darwinRunKey(ssd, uid, rid)
+	d.aliasMu.Lock()
+	if now.Sub(d.lastAliasSweep) > time.Hour {
+		for staleRID, alias := range d.aliases {
+			if now.Sub(alias.lastSeen) > 48*time.Hour {
+				delete(d.aliases, staleRID)
+			}
+		}
+		d.lastAliasSweep = now
+	}
+	d.aliases[rid] = darwinRunAlias{key: key, lastSeen: now}
+	d.aliasMu.Unlock()
+}
+
+func (d *darwinDispatcher) dispatchRIDKey(rid string) string {
+	rid = strings.TrimSpace(rid)
+	if rid == "" {
+		return darwinFormationKey(rid)
+	}
+	d.aliasMu.Lock()
+	if alias, exists := d.aliases[rid]; exists {
+		alias.lastSeen = time.Now()
+		d.aliases[rid] = alias
+		d.aliasMu.Unlock()
+		return alias.key
+	}
+	d.aliasMu.Unlock()
+	return darwinFormationKey(rid)
+}
+
+func (d *darwinDispatcher) hasRunAlias(rid string) bool {
+	rid = strings.TrimSpace(rid)
+	d.aliasMu.Lock()
+	_, exists := d.aliases[rid]
+	d.aliasMu.Unlock()
+	return exists
+}
+
+func (d *darwinDispatcher) dispatchRunKey(ssd, uid, rid string) string {
+	rid = strings.TrimSpace(rid)
+	if rid != "" {
+		if key := d.dispatchRIDKey(rid); key != darwinFormationKey(rid) {
+			return key
+		}
+	}
+	return darwinRunKey(ssd, uid, rid)
+}
+
+func rememberDarwinRunAlias(dispatcher workDispatcher, ssd, uid, rid string) {
+	rid = strings.TrimSpace(rid)
+	if resolver, ok := dispatcher.(darwinRunAliasResolver); ok {
+		resolver.rememberRunAlias(ssd, uid, rid)
+	}
+}
+
+func hasDarwinRunAlias(dispatcher workDispatcher, rid string) bool {
+	rid = strings.TrimSpace(rid)
+	resolver, ok := dispatcher.(darwinRunAliasResolver)
+	return ok && resolver.hasRunAlias(rid)
+}
+
+func darwinDispatchRIDKey(dispatcher workDispatcher, rid string) string {
+	rid = strings.TrimSpace(rid)
+	if resolver, ok := dispatcher.(darwinRunAliasResolver); ok {
+		return resolver.dispatchRIDKey(rid)
+	}
+	return darwinFormationKey(rid)
+}
+
+func darwinDispatchRunKey(dispatcher workDispatcher, ssd, uid, rid string) string {
+	rid = strings.TrimSpace(rid)
+	if resolver, ok := dispatcher.(darwinRunAliasResolver); ok {
+		return resolver.dispatchRunKey(ssd, uid, rid)
+	}
+	return darwinRunKey(ssd, uid, rid)
 }

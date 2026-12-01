@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -20,10 +21,11 @@ import (
 )
 
 type storedVehicleLocation struct {
-	Location   ctdf.Location    `json:"location"`
-	Position   *RailObservation `json:"position,omitempty"`
-	Bearing    float64          `json:"bearing"`
-	ObservedAt time.Time        `json:"observedAt"`
+	Location             ctdf.Location    `json:"location"`
+	Position             *RailObservation `json:"position,omitempty"`
+	Bearing              float64          `json:"bearing"`
+	ObservedAt           time.Time        `json:"observedAt"`
+	ObservedAtUnixMillis int64            `json:"observedAtUnixMillis,omitempty"`
 }
 
 const (
@@ -34,11 +36,50 @@ const (
 	railAllocationTTL = 24 * time.Hour
 )
 
+const locationObservedAtLua = `
+local function locationObservedAtMillis(value)
+	if type(value) ~= 'table' then return 0 end
+	local numeric = tonumber(value.observedAtUnixMillis)
+	if numeric and numeric > 0 then return numeric end
+	local observedAt = value.observedAt
+	if type(observedAt) ~= 'string' then return 0 end
+	local year, month, day, hour, minute, second, tail = string.match(observedAt, '^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$')
+	if not year then return 0 end
+	local offsetSeconds = 0
+	if string.sub(tail, -1) == 'Z' then
+		tail = string.sub(tail, 1, -2)
+	else
+		local zone = string.sub(tail, -6)
+		local sign, offsetHour, offsetMinute = string.match(zone, '^([+-])(%d%d):(%d%d)$')
+		if not sign then return 0 end
+		offsetSeconds = (tonumber(offsetHour) * 60 + tonumber(offsetMinute)) * 60
+		if sign == '-' then offsetSeconds = -offsetSeconds end
+		tail = string.sub(tail, 1, -7)
+	end
+	local millisecond = 0
+	if tail ~= '' then
+		local fraction = string.match(tail, '^%.(%d+)$')
+		if not fraction then return 0 end
+		millisecond = tonumber(string.sub(fraction .. '000', 1, 3))
+	end
+	local y, m, d = tonumber(year), tonumber(month), tonumber(day)
+	if m <= 2 then y = y - 1 end
+	local era = math.floor(y / 400)
+	local yearOfEra = y - era * 400
+	local adjustedMonth = m + (m > 2 and -3 or 9)
+	local dayOfYear = math.floor((153 * adjustedMonth + 2) / 5) + d - 1
+	local dayOfEra = yearOfEra * 365 + math.floor(yearOfEra / 4) - math.floor(yearOfEra / 100) + dayOfYear
+	local days = era * 146097 + dayOfEra - 719468
+	local seconds = days * 86400 + tonumber(hour) * 3600 + tonumber(minute) * 60 + tonumber(second) - offsetSeconds
+	return seconds * 1000 + millisecond
+end
+`
+
 // ErrRealtimeJourneyConflict means a realtime journey snapshot was superseded
 // before it could be saved.
 var ErrRealtimeJourneyConflict = errors.New("realtime journey changed during update")
 
-var saveRealtimeJourneySnapshotScript = redis.NewScript(recordDailyJourneyStatsLua + `
+var saveRealtimeJourneySnapshotScript = redis.NewScript(recordDailyJourneyStatsLua + locationObservedAtLua + `
 local current = redis.call('GET', KEYS[1])
 if (current or '') ~= ARGV[1] then
 	return 0
@@ -62,12 +103,24 @@ for index = 4, mappingEnd do
 end
 
 if ARGV[10] then
-	redis.call('SET', KEYS[2], ARGV[10], 'EX', ttl)
-	-- Keep the overlay even if the geo-index update fails.
-	if ARGV[11] then
-		redis.pcall('GEOADD', KEYS[3], ARGV[11], ARGV[12], ARGV[4])
-	else
-		redis.pcall('ZREM', KEYS[3], ARGV[4])
+	local incoming = cjson.decode(ARGV[10])
+	local incomingObservedAt = locationObservedAtMillis(incoming)
+	local existingObservedAt = 0
+	local existingRaw = redis.call('GET', KEYS[2])
+	if existingRaw then
+		local ok, existing = pcall(cjson.decode, existingRaw)
+		if ok and type(existing) == 'table' then
+			existingObservedAt = locationObservedAtMillis(existing)
+		end
+	end
+	if existingObservedAt == 0 or incomingObservedAt == 0 or incomingObservedAt >= existingObservedAt then
+		redis.call('SET', KEYS[2], ARGV[10], 'EX', ttl)
+		-- Keep the overlay even if the geo-index update fails.
+		if ARGV[11] then
+			redis.pcall('GEOADD', KEYS[3], ARGV[11], ARGV[12], ARGV[4])
+		else
+			redis.pcall('ZREM', KEYS[3], ARGV[4])
+		end
 	end
 end
 
@@ -75,6 +128,54 @@ if tracksDailyStats and recordDailyJourneyStats(KEYS[mappingEnd + 1], KEYS[mappi
 	return 2
 end
 
+return 1
+`)
+
+var saveRailAllocationIfNewerScript = redis.NewScript(locationObservedAtLua + `
+local incoming = cjson.decode(ARGV[1])
+local incomingObservedAt = locationObservedAtMillis(incoming)
+local incomingReceivedAt = tonumber(incoming.receivedAtUnixMillis) or 0
+local incomingReceivedOrder = tostring(incoming.receivedAtOrder or '')
+local incomingProviderWatermark = tonumber(ARGV[3]) or 0
+local existingObservedAt = 0
+local existingReceivedAt = 0
+local existingReceivedOrder = ''
+local existingProviderWatermark = 0
+local existingRaw = redis.call('GET', KEYS[1])
+if existingRaw then
+	local ok, existing = pcall(cjson.decode, existingRaw)
+	if ok and type(existing) == 'table' then
+		existingObservedAt = locationObservedAtMillis(existing)
+		existingReceivedAt = tonumber(existing.receivedAtUnixMillis) or 0
+		existingReceivedOrder = tostring(existing.receivedAtOrder or '')
+		existingProviderWatermark = tonumber(existing.providerObservedAtWatermarkUnixMillis) or 0
+	end
+	local storedWatermark = tonumber(redis.call('GET', KEYS[2])) or 0
+	if storedWatermark > existingProviderWatermark then existingProviderWatermark = storedWatermark end
+end
+
+local function receiptIsNewer()
+	if incomingReceivedAt > existingReceivedAt then return true end
+	if incomingReceivedAt < existingReceivedAt then return false end
+	return incomingReceivedOrder > existingReceivedOrder
+end
+
+if existingObservedAt > existingProviderWatermark then existingProviderWatermark = existingObservedAt end
+if incomingObservedAt > incomingProviderWatermark then incomingProviderWatermark = incomingObservedAt end
+local shouldWrite = true
+if existingRaw then
+	if incomingObservedAt > 0 and existingProviderWatermark > 0 and incomingObservedAt < existingProviderWatermark then
+		shouldWrite = false
+	elseif incomingObservedAt <= existingProviderWatermark or existingProviderWatermark == 0 then
+		shouldWrite = receiptIsNewer()
+	end
+end
+local providerWatermark = math.max(existingProviderWatermark, incomingProviderWatermark)
+if providerWatermark > 0 then
+	redis.call('SET', KEYS[2], tostring(providerWatermark), 'EX', ARGV[2])
+end
+if not shouldWrite then return 0 end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
 return 1
 `)
 
@@ -91,6 +192,10 @@ func realtimeJourneyDetailsKey(identifier string) string {
 
 func realtimeJourneyRailDetailedKey(detailType string, identifier string) string {
 	return fmt.Sprintf("realtime-journey:raildetailed:%s/%s", detailType, identifier)
+}
+
+func realtimeJourneyRailAllocationWatermarkKey(identifier string) string {
+	return realtimeJourneyRailDetailedKey("allocation-watermark", identifier)
 }
 
 func realtimeJourneyLocationKey(identifier string) string {
@@ -182,9 +287,10 @@ func (snapshot *RealtimeJourneySnapshot) SetLocation(location ctdf.Location, bea
 		observedAt = time.Now()
 	}
 	value, err := json.Marshal(storedVehicleLocation{
-		Location:   location,
-		Bearing:    bearing,
-		ObservedAt: observedAt,
+		Location:             location,
+		Bearing:              bearing,
+		ObservedAt:           observedAt,
+		ObservedAtUnixMillis: observedAt.UnixMilli(),
 	})
 	if err != nil {
 		return err
@@ -449,6 +555,28 @@ func cloneRealtimeJourney(journey *ctdf.RealtimeJourney) *ctdf.RealtimeJourney {
 		return journey
 	}
 	clone.VehicleRefs = maps.Clone(journey.VehicleRefs)
+	clone.VehicleRefObservedAt = maps.Clone(journey.VehicleRefObservedAt)
+	if journey.Journey != nil && clone.Journey != nil {
+		callCount := min(len(journey.Journey.Calls), len(clone.Journey.Calls))
+		for index := 0; index < callCount; index++ {
+			clone.Journey.Calls[index].FormationID = journey.Journey.Calls[index].FormationID
+			clone.Journey.Calls[index].GTFSStopSequence = journey.Journey.Calls[index].GTFSStopSequence
+			clone.Journey.Calls[index].HasGTFSStopSequence = journey.Journey.Calls[index].HasGTFSStopSequence
+		}
+	}
+	clone.DarwinFormationLoadingObservedAt = journey.DarwinFormationLoadingObservedAt
+	clone.DarwinFormationLoadingLocationByFID = maps.Clone(journey.DarwinFormationLoadingLocationByFID)
+	clone.DarwinFormationLoadingSummaryFID = journey.DarwinFormationLoadingSummaryFID
+	clone.DarwinFormationLoadingClearPending = journey.DarwinFormationLoadingClearPending
+	clone.Occupancy = journey.Occupancy
+	for key, previousStop := range journey.Stops {
+		clonedStop := clone.Stops[key]
+		if previousStop == nil || previousStop.Occupancy == nil || clonedStop == nil || clonedStop.Occupancy == nil {
+			continue
+		}
+		occupancy := *previousStop.Occupancy
+		clonedStop.Occupancy = &occupancy
+	}
 	return &clone
 }
 
@@ -476,8 +604,18 @@ func queueRealtimeJourneyMappings(ctx context.Context, pipe redis.Pipeliner, rea
 }
 
 func UpdateRailDetailedAllocation(ctx context.Context, identifier string, detailedRailInformation ctdf.JourneyDetailedRail) error {
-	if railDetailedCarriageCount(detailedRailInformation) == 0 {
-		return redis_client.Client.Del(ctx, realtimeJourneyRailDetailedKey("allocation", identifier)).Err()
+	receivedAt := time.Now().UTC()
+	_, err := UpdateRailDetailedAllocationAt(ctx, identifier, detailedRailInformation, time.Time{}, time.Time{}, receivedAt, fmt.Sprintf("%020d", receivedAt.UnixNano()))
+	return err
+}
+
+// UpdateRailDetailedAllocationAt stores an allocation only when its provider
+// timestamp watermark or receipt order permits it. The comparison and write
+// are atomic so un-timestamped updates cannot erase the last provider-time
+// watermark and delayed retries cannot replace newer formations.
+func UpdateRailDetailedAllocationAt(ctx context.Context, identifier string, detailedRailInformation ctdf.JourneyDetailedRail, observedAt, providerObservedAtWatermark, receivedAt time.Time, receivedAtOrder string) (bool, error) {
+	if receivedAt.IsZero() {
+		return false, errors.New("rail allocation receipt time is required")
 	}
 
 	detailedRailInformation.Trains = slices.Clone(detailedRailInformation.Trains)
@@ -489,18 +627,51 @@ func UpdateRailDetailedAllocation(ctx context.Context, identifier string, detail
 		}
 	}
 
-	detailedRailInformationJSON, err := json.Marshal(storedRailAllocation{
-		JourneyDetailedRail: enrichRailDetailedAllocation(detailedRailInformation),
-		Enriched:            true,
-	})
+	receivedAt = receivedAt.UTC()
+	if receivedAtOrder == "" {
+		receivedAtOrder = fmt.Sprintf("%020d", receivedAt.UnixNano())
+	}
+	allocation := storedRailAllocation{
+		JourneyDetailedRail:  enrichRailDetailedAllocation(detailedRailInformation),
+		Enriched:             true,
+		ReceivedAtUnixMillis: receivedAt.UnixMilli(),
+		ReceivedAtOrder:      receivedAtOrder,
+	}
+	if !observedAt.IsZero() {
+		observedAt = observedAt.UTC()
+		allocation.ObservedAt = &observedAt
+		allocation.ObservedAtUnixMillis = observedAt.UnixMilli()
+	}
+	providerObservedAtWatermarkUnixMillis := int64(0)
+	if !providerObservedAtWatermark.IsZero() {
+		providerObservedAtWatermarkUnixMillis = providerObservedAtWatermark.UTC().UnixMilli()
+	}
+	detailedRailInformationJSON, err := json.Marshal(allocation)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	return redis_client.Client.Set(ctx, realtimeJourneyRailDetailedKey("allocation", identifier), detailedRailInformationJSON, railAllocationTTL).Err()
+	updated, err := saveRailAllocationIfNewerScript.Run(
+		ctx,
+		redis_client.Client,
+		[]string{
+			realtimeJourneyRailDetailedKey("allocation", identifier),
+			realtimeJourneyRailAllocationWatermarkKey(identifier),
+		},
+		detailedRailInformationJSON,
+		int(railAllocationTTL.Seconds()),
+		providerObservedAtWatermarkUnixMillis,
+	).Int()
+	if err != nil {
+		return false, err
+	}
+	return updated == 1, nil
 }
 
 func UpdateRailDetailedLoading(ctx context.Context, identifier string, detailedRailInformation ctdf.JourneyDetailedRail) error {
+	if identifier == "" {
+		return nil
+	}
 	loadingInformation := ctdf.JourneyDetailedRail{}
 	for _, train := range detailedRailInformation.Trains {
 		loadingTrain := ctdf.RailTrain{
@@ -509,20 +680,21 @@ func UpdateRailDetailedLoading(ctx context.Context, identifier string, detailedR
 		}
 
 		for _, carriage := range train.Carriages {
-			if carriage.Occupancy < 0 {
+			if carriage.Occupancy < 0 && carriage.OccupancyDataSourceID == "" {
 				continue
 			}
 
-			vehicleRole := carriage.VehicleRole
-			if vehicleRole == "" {
-				vehicleRole = ctdf.RailCarriageVehicleRolePassenger
-			}
-
 			loadingTrain.Carriages = append(loadingTrain.Carriages, ctdf.RailCarriage{
-				ID:          carriage.ID,
-				VehicleID:   carriage.VehicleID,
-				VehicleRole: vehicleRole,
-				Occupancy:   carriage.Occupancy,
+				ID:                    carriage.ID,
+				Label:                 carriage.Label,
+				VehicleID:             carriage.VehicleID,
+				VehicleRole:           carriage.VehicleRole,
+				VehiclePosition:       carriage.VehiclePosition,
+				Occupancy:             carriage.Occupancy,
+				OccupancyStatus:       carriage.OccupancyStatus,
+				OccupancyObservedAt:   carriage.OccupancyObservedAt,
+				OccupancyDataSourceID: carriage.OccupancyDataSourceID,
+				OccupancyVehicleID:    carriage.OccupancyVehicleID,
 			})
 		}
 
@@ -532,28 +704,197 @@ func UpdateRailDetailedLoading(ctx context.Context, identifier string, detailedR
 	}
 
 	if len(loadingInformation.Trains) == 0 {
-		return redis_client.Client.Del(ctx, realtimeJourneyRailDetailedKey("loading", identifier)).Err()
+		return nil
 	}
 
-	loadingInformationJSON, err := json.Marshal(loadingInformation)
-	if err != nil {
-		return err
+	key := realtimeJourneyRailDetailedKey("loading", identifier)
+	for attempt := 0; attempt < 5; attempt++ {
+		err := redis_client.Client.Watch(ctx, func(tx *redis.Tx) error {
+			merged := loadingInformation
+			if raw, err := tx.Get(ctx, key).Bytes(); err == nil {
+				var current ctdf.JourneyDetailedRail
+				if err := json.Unmarshal(raw, &current); err != nil {
+					return err
+				}
+				merged = mergeRailDetailed(current, loadingInformation)
+			} else if !errors.Is(err, redis.Nil) {
+				return err
+			}
+			encoded, err := json.Marshal(merged)
+			if err != nil {
+				return err
+			}
+			_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+				pipe.Set(ctx, key, encoded, realtimeJourneyTTL(ctx, identifier))
+				return nil
+			})
+			return err
+		}, key)
+		if !errors.Is(err, redis.TxFailedErr) {
+			return err
+		}
 	}
-
-	return redis_client.Client.Set(
-		ctx,
-		realtimeJourneyRailDetailedKey("loading", identifier),
-		loadingInformationJSON,
-		realtimeJourneyTTL(ctx, identifier),
-	).Err()
+	return redis.TxFailedErr
 }
 
-func railDetailedCarriageCount(detailedRailInformation ctdf.JourneyDetailedRail) int {
-	count := 0
-	for _, train := range detailedRailInformation.Trains {
-		count += len(train.Carriages)
+// ClearRailDetailedLoadingFormation removes one train's loading overlay while
+// preserving any other formation occupancies on the journey.
+func ClearRailDetailedLoadingFormation(ctx context.Context, identifier, formationID string) (bool, error) {
+	if identifier == "" || strings.TrimSpace(formationID) == "" {
+		return false, nil
 	}
-	return count
+	formationID = strings.TrimSpace(formationID)
+	key := realtimeJourneyRailDetailedKey("loading", identifier)
+	ttl := realtimeJourneyTTL(ctx, identifier)
+	for attempt := 0; attempt < 5; attempt++ {
+		changed := false
+		err := redis_client.Client.Watch(ctx, func(tx *redis.Tx) error {
+			raw, err := tx.Get(ctx, key).Bytes()
+			if errors.Is(err, redis.Nil) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			var loading ctdf.JourneyDetailedRail
+			if err := json.Unmarshal(raw, &loading); err != nil {
+				return err
+			}
+			trains := make([]ctdf.RailTrain, 0, len(loading.Trains))
+			for _, train := range loading.Trains {
+				if strings.TrimSpace(train.ID) == formationID {
+					changed = true
+					continue
+				}
+				trains = append(trains, train)
+			}
+			if !changed {
+				return nil
+			}
+			if len(trains) == 0 {
+				_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+					pipe.Del(ctx, key)
+					return nil
+				})
+				return err
+			}
+			loading.Trains = trains
+			updated, err := json.Marshal(loading)
+			if err != nil {
+				return err
+			}
+			_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+				pipe.Set(ctx, key, updated, ttl)
+				return nil
+			})
+			return err
+		}, key)
+		if !errors.Is(err, redis.TxFailedErr) {
+			return changed && err == nil, err
+		}
+	}
+	return false, redis.TxFailedErr
+}
+
+// ClearRailDetailedLoading removes the carriage loading overlay when the
+// realtime run's formation is no longer valid.
+func ClearRailDetailedLoading(ctx context.Context, identifier string) error {
+	if identifier == "" {
+		return nil
+	}
+	return redis_client.Client.Del(ctx, realtimeJourneyRailDetailedKey("loading", identifier)).Err()
+}
+
+// ClearRailDetailedLoadingSource removes one provider's occupancy while
+// retaining carriage data reported by other providers.
+func ClearRailDetailedLoadingSource(ctx context.Context, identifier, sourceID string) error {
+	_, err := clearRailDetailedLoadingSource(ctx, identifier, "", sourceID, time.Time{})
+	return err
+}
+
+// ClearRailDetailedLoadingSourceAt ignores a clear older than the currently
+// stored observation, so an out-of-order event cannot erase newer occupancy.
+func ClearRailDetailedLoadingSourceAt(ctx context.Context, identifier, sourceID string, observedAt time.Time) error {
+	_, err := clearRailDetailedLoadingSource(ctx, identifier, "", sourceID, observedAt)
+	return err
+}
+
+// ClearRailDetailedLoadingFormationSource removes one provider's loading for a
+// single formation while retaining all other providers and formations.
+func ClearRailDetailedLoadingFormationSource(ctx context.Context, identifier, formationID, sourceID string) (bool, error) {
+	return clearRailDetailedLoadingSource(ctx, identifier, formationID, sourceID, time.Time{})
+}
+
+// ClearRailDetailedLoadingFormationSourceAt preserves newer loading for the
+// same formation when an older update arrives later.
+func ClearRailDetailedLoadingFormationSourceAt(ctx context.Context, identifier, formationID, sourceID string, observedAt time.Time) (bool, error) {
+	return clearRailDetailedLoadingSource(ctx, identifier, formationID, sourceID, observedAt)
+}
+
+func clearRailDetailedLoadingSource(ctx context.Context, identifier, formationID, sourceID string, observedAt time.Time) (bool, error) {
+	if identifier == "" || sourceID == "" {
+		return false, nil
+	}
+	key := realtimeJourneyRailDetailedKey("loading", identifier)
+	formationID = strings.TrimSpace(formationID)
+	for attempt := 0; attempt < 5; attempt++ {
+		changed := false
+		err := redis_client.Client.Watch(ctx, func(tx *redis.Tx) error {
+			raw, err := tx.Get(ctx, key).Bytes()
+			if errors.Is(err, redis.Nil) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			var loading ctdf.JourneyDetailedRail
+			if err := json.Unmarshal(raw, &loading); err != nil {
+				return err
+			}
+			trains := make([]ctdf.RailTrain, 0, len(loading.Trains))
+			for _, train := range loading.Trains {
+				if formationID != "" && strings.TrimSpace(train.ID) != formationID {
+					trains = append(trains, train)
+					continue
+				}
+				carriages := make([]ctdf.RailCarriage, 0, len(train.Carriages))
+				for _, carriage := range train.Carriages {
+					staleEnough := observedAt.IsZero() || carriage.OccupancyObservedAt.IsZero() || !carriage.OccupancyObservedAt.After(observedAt)
+					if carriage.OccupancyDataSourceID == sourceID && staleEnough {
+						changed = true
+						continue
+					}
+					carriages = append(carriages, carriage)
+				}
+				if len(carriages) > 0 {
+					train.Carriages = carriages
+					trains = append(trains, train)
+				}
+			}
+			if !changed {
+				return nil
+			}
+			loading.Trains = trains
+			_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+				if len(trains) == 0 {
+					pipe.Del(ctx, key)
+				} else {
+					encoded, marshalErr := json.Marshal(loading)
+					if marshalErr != nil {
+						return marshalErr
+					}
+					pipe.Set(ctx, key, encoded, realtimeJourneyTTL(ctx, identifier))
+				}
+				return nil
+			})
+			return err
+		}, key)
+		if errors.Is(err, redis.TxFailedErr) {
+			continue
+		}
+		return changed && err == nil, err
+	}
+	return false, redis.TxFailedErr
 }
 
 func IndexTFLDepartureBoardJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJourney) error {
@@ -625,6 +966,29 @@ func UpdateLocationDescription(ctx context.Context, identifier string, descripti
 	return redis_client.Client.Set(ctx, realtimeJourneyLocationDescriptionKey(identifier), description, realtimeJourneyTTL(ctx, identifier)).Err()
 }
 
+var updateLocationScript = redis.NewScript(locationObservedAtLua + `
+local incoming = cjson.decode(ARGV[1])
+local incomingObservedAt = locationObservedAtMillis(incoming)
+local existingRaw = redis.call('GET', KEYS[1])
+if existingRaw then
+	local ok, existing = pcall(cjson.decode, existingRaw)
+	if ok and type(existing) == 'table' then
+		local existingObservedAt = locationObservedAtMillis(existing)
+		if existingObservedAt > 0 and incomingObservedAt > 0 and incomingObservedAt < existingObservedAt then
+			return 0
+		end
+	end
+end
+
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+if ARGV[3] == '1' then
+	redis.pcall('GEOADD', KEYS[2], ARGV[4], ARGV[5], ARGV[6])
+else
+	redis.pcall('ZREM', KEYS[2], ARGV[6])
+end
+return 1
+`)
+
 func UpdateLocation(ctx context.Context, identifier string, location ctdf.Location, bearing float64, observedAt ...time.Time) error {
 	return updateLocation(ctx, identifier, location, bearing, realtimeJourneyTTL(ctx, identifier), observedAt...)
 }
@@ -643,28 +1007,26 @@ func updateLocation(ctx context.Context, identifier string, location ctdf.Locati
 		updatedAt = observedAt[0]
 	}
 	locationJSON, err := json.Marshal(storedVehicleLocation{
-		Location:   location,
-		Bearing:    bearing,
-		ObservedAt: updatedAt,
+		Location:             location,
+		Bearing:              bearing,
+		ObservedAt:           updatedAt,
+		ObservedAtUnixMillis: updatedAt.UnixMilli(),
 	})
 	if err != nil {
 		return err
 	}
 
-	_, err = redis_client.Client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
-		pipe.Set(ctx, realtimeJourneyLocationKey(identifier), locationJSON, timeoutDuration)
-		if location.Type != "Point" || len(location.Coordinates) < 2 {
-			pipe.ZRem(ctx, realtimeJourneyLocationGeoIndexKey(), identifier)
-			return nil
-		}
-
-		pipe.GeoAdd(ctx, realtimeJourneyLocationGeoIndexKey(), &redis.GeoLocation{
-			Name:      identifier,
-			Longitude: location.Coordinates[0],
-			Latitude:  location.Coordinates[1],
-		})
-		return nil
-	})
+	point := location.Type == "Point" && len(location.Coordinates) >= 2
+	longitude, latitude := float64(0), float64(0)
+	pointFlag := "0"
+	if point {
+		longitude, latitude = location.Coordinates[0], location.Coordinates[1]
+		pointFlag = "1"
+	}
+	_, err = updateLocationScript.Run(ctx, redis_client.Client,
+		[]string{realtimeJourneyLocationKey(identifier), realtimeJourneyLocationGeoIndexKey()},
+		locationJSON, timeoutDuration.Milliseconds(), pointFlag, longitude, latitude, identifier,
+	).Result()
 	return err
 }
 

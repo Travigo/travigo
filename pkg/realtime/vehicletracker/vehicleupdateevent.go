@@ -41,7 +41,10 @@ type VehicleLocationUpdate struct {
 	// updates remain separate so they cannot become performance outcomes.
 	ActualStopUpdates []VehicleLocationEventActualStopUpdate
 
-	Occupancy ctdf.RealtimeJourneyOccupancy
+	Occupancy                  ctdf.RealtimeJourneyOccupancy
+	DetailedRailInformation    *ctdf.JourneyDetailedRail
+	ClearVehicleOccupancy      bool
+	ClearRailCarriageOccupancy bool
 
 	VehicleIdentifier   string
 	VehicleDataProvider string `json:",omitempty"`
@@ -49,13 +52,23 @@ type VehicleLocationUpdate struct {
 }
 
 type VehicleLocationEventStopUpdate struct {
-	StopID string
+	StopID                   string
+	JourneyStopIndex         int
+	HasJourneyStopIndex      bool
+	StopSequence             uint32
+	HasStopSequence          bool
+	Occupancy                *ctdf.RealtimeJourneyStopOccupancy
+	ClearOccupancy           bool
+	ClearOccupancyTiming     string
+	ClearBoardingRestriction bool
 
 	ArrivalTime   time.Time
 	DepartureTime time.Time
 
-	ArrivalOffset   int
-	DepartureOffset int
+	ArrivalOffset      int
+	DepartureOffset    int
+	HasArrivalOffset   bool
+	HasDepartureOffset bool
 }
 
 type VehicleLocationEventActualStopUpdate struct {

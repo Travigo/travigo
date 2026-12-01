@@ -13,36 +13,44 @@ import (
 )
 
 type storedRealtimeJourney struct {
-	PrimaryIdentifier          string                              `json:"id"`
-	OtherIdentifiers           map[string]string                   `json:"oi,omitempty"`
-	ActivelyTracked            bool                                `json:"at"`
-	Journey                    *storedJourney                      `json:"j,omitempty"`
-	Service                    *storedService                      `json:"s,omitempty"`
-	JourneyRunDate             time.Time                           `json:"jrd,omitempty"`
-	SourceTripID               string                              `json:"tid,omitempty"`
-	CreationDateTime           time.Time                           `json:"cdt,omitempty"`
-	ModificationDateTime       time.Time                           `json:"mdt"`
-	TimeoutDurationMinutes     int                                 `json:"to,omitempty"`
-	DataSource                 *ctdf.DataSourceReference           `json:"ds,omitempty"`
-	VehicleLocation            *ctdf.Location                      `json:"vl,omitempty"`
-	VehicleLocationDesc        string                              `json:"vld,omitempty"`
-	VehicleBearing             float64                             `json:"vb,omitempty"`
-	DepartedStopRef            string                              `json:"dep,omitempty"`
-	NextStopRef                string                              `json:"next,omitempty"`
-	NextStopIndex              int                                 `json:"nexti,omitempty"`
-	Stops                      map[string]*storedRealtimeStop      `json:"st,omitempty"`
-	Offset                     time.Duration                       `json:"off,omitempty"`
-	Reliability                ctdf.RealtimeJourneyReliabilityType `json:"rel,omitempty"`
-	VehicleRef                 string                              `json:"veh,omitempty"`
-	VehicleRefs                map[string]string                   `json:"vehs,omitempty"`
-	VehicleRegistration        string                              `json:"vrn,omitempty"`
-	Cancelled                  bool                                `json:"can,omitempty"`
-	SuppressFromDepartures     bool                                `json:"sfd,omitempty"`
-	SuppressFromDepartureDates []string                            `json:"sfdd,omitempty"`
-	ReplacedByJourneyRef       string                              `json:"rbr,omitempty"`
-	Occupancy                  *ctdf.RealtimeJourneyOccupancy      `json:"occ,omitempty"`
-	DetailedRail               *ctdf.JourneyDetailedRail           `json:"rail,omitempty"`
-	DetailedBus                *ctdf.JourneyDetailedBus            `json:"bus,omitempty"`
+	PrimaryIdentifier                   string                              `json:"id"`
+	OtherIdentifiers                    map[string]string                   `json:"oi,omitempty"`
+	ActivelyTracked                     bool                                `json:"at"`
+	Journey                             *storedJourney                      `json:"j,omitempty"`
+	Service                             *storedService                      `json:"s,omitempty"`
+	JourneyRunDate                      time.Time                           `json:"jrd,omitempty"`
+	SourceTripID                        string                              `json:"tid,omitempty"`
+	CreationDateTime                    time.Time                           `json:"cdt,omitempty"`
+	ModificationDateTime                time.Time                           `json:"mdt"`
+	TimeoutDurationMinutes              int                                 `json:"to,omitempty"`
+	DataSource                          *ctdf.DataSourceReference           `json:"ds,omitempty"`
+	VehicleLocation                     *ctdf.Location                      `json:"vl,omitempty"`
+	VehicleLocationDesc                 string                              `json:"vld,omitempty"`
+	VehicleBearing                      float64                             `json:"vb,omitempty"`
+	DepartedStopRef                     string                              `json:"dep,omitempty"`
+	NextStopRef                         string                              `json:"next,omitempty"`
+	NextStopIndex                       int                                 `json:"nexti,omitempty"`
+	Stops                               map[string]*storedRealtimeStop      `json:"st,omitempty"`
+	Offset                              time.Duration                       `json:"off,omitempty"`
+	Reliability                         ctdf.RealtimeJourneyReliabilityType `json:"rel,omitempty"`
+	VehicleRef                          string                              `json:"veh,omitempty"`
+	VehicleRefs                         map[string]string                   `json:"vehs,omitempty"`
+	VehicleRefObservedAt                map[string]time.Time                `json:"vehat,omitempty"`
+	VehicleRegistration                 string                              `json:"vrn,omitempty"`
+	Cancelled                           bool                                `json:"can,omitempty"`
+	SuppressFromDepartures              bool                                `json:"sfd,omitempty"`
+	SuppressFromDepartureDates          []string                            `json:"sfdd,omitempty"`
+	ReplacedByJourneyRef                string                              `json:"rbr,omitempty"`
+	Occupancy                           *ctdf.RealtimeJourneyOccupancy      `json:"occ,omitempty"`
+	OccupancyObservedAt                 time.Time                           `json:"occat,omitempty"`
+	OccupancyDataSourceID               string                              `json:"occds,omitempty"`
+	OccupancyVehicleID                  string                              `json:"occveh,omitempty"`
+	DarwinFormationLoadingObservedAt    time.Time                           `json:"dfloat,omitempty"`
+	DarwinFormationLoadingLocationByFID map[string]string                   `json:"dfloc,omitempty"`
+	DarwinFormationLoadingSummaryFID    string                              `json:"dflsumfid,omitempty"`
+	DarwinFormationLoadingClearPending  bool                                `json:"dflcp,omitempty"`
+	DetailedRail                        *ctdf.JourneyDetailedRail           `json:"rail,omitempty"`
+	DetailedBus                         *ctdf.JourneyDetailedBus            `json:"bus,omitempty"`
 }
 
 type storedJourney struct {
@@ -62,17 +70,20 @@ type storedJourney struct {
 // Realtime snapshots keep timetable calls and track refs without hydrated
 // stops, track coordinates or request-only data.
 type storedJourneyCall struct {
-	StopRef            string                         `json:"s"`
-	Arrival            *time.Time                     `json:"a,omitempty"`
-	Departure          *time.Time                     `json:"d,omitempty"`
-	Platform           string                         `json:"p,omitempty"`
-	Activity           []ctdf.JourneyPathItemActivity `json:"x,omitempty"`
-	Start              bool                           `json:"start,omitempty"`
-	End                bool                           `json:"end,omitempty"`
-	Distance           int                            `json:"di,omitempty"`
-	DestinationDisplay string                         `json:"dd,omitempty"`
-	TrackRef           string                         `json:"tr,omitempty"`
-	PassingPath        []string                       `json:"pp,omitempty"`
+	StopRef             string                         `json:"s"`
+	FormationID         string                         `json:"fid,omitempty"`
+	GTFSStopSequence    int                            `json:"gs,omitempty"`
+	HasGTFSStopSequence bool                           `json:"hgs,omitempty"`
+	Arrival             *time.Time                     `json:"a,omitempty"`
+	Departure           *time.Time                     `json:"d,omitempty"`
+	Platform            string                         `json:"p,omitempty"`
+	Activity            []ctdf.JourneyPathItemActivity `json:"x,omitempty"`
+	Start               bool                           `json:"start,omitempty"`
+	End                 bool                           `json:"end,omitempty"`
+	Distance            int                            `json:"di,omitempty"`
+	DestinationDisplay  string                         `json:"dd,omitempty"`
+	TrackRef            string                         `json:"tr,omitempty"`
+	PassingPath         []string                       `json:"pp,omitempty"`
 }
 
 type storedService struct {
@@ -93,13 +104,17 @@ type storedOperator struct {
 }
 
 type storedRealtimeStop struct {
-	StopRef          string                           `json:"sr,omitempty"`
-	JourneyStopIndex int                              `json:"si,omitempty"`
-	Platform         string                           `json:"p,omitempty"`
-	ArrivalTime      time.Time                        `json:"a,omitempty"`
-	DepartureTime    time.Time                        `json:"d,omitempty"`
-	TimeType         ctdf.RealtimeJourneyStopTimeType `json:"t,omitempty"`
-	Cancelled        bool                             `json:"c,omitempty"`
+	StopRef               string                             `json:"sr,omitempty"`
+	JourneyStopIndex      int                                `json:"si,omitempty"`
+	Occupancy             *ctdf.RealtimeJourneyStopOccupancy `json:"o,omitempty"`
+	OccupancyObservedAt   time.Time                          `json:"oa,omitempty"`
+	OccupancyDataSourceID string                             `json:"ods,omitempty"`
+	OccupancyVehicleID    string                             `json:"ov,omitempty"`
+	Platform              string                             `json:"p,omitempty"`
+	ArrivalTime           time.Time                          `json:"a,omitempty"`
+	DepartureTime         time.Time                          `json:"d,omitempty"`
+	TimeType              ctdf.RealtimeJourneyStopTimeType   `json:"t,omitempty"`
+	Cancelled             bool                               `json:"c,omitempty"`
 }
 
 // TrackerSchedule holds the unchanged timetable portion of the Redis document.
@@ -174,31 +189,36 @@ func storedRealtimeJourneyFromCTDF(realtimeJourney *ctdf.RealtimeJourney) *store
 
 func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney) *storedRealtimeJourney {
 	stored := &storedRealtimeJourney{
-		PrimaryIdentifier:          realtimeJourney.PrimaryIdentifier,
-		OtherIdentifiers:           realtimeJourney.OtherIdentifiers,
-		ActivelyTracked:            realtimeJourney.ActivelyTracked,
-		Service:                    storedServiceFromCTDF(realtimeJourney.Service),
-		JourneyRunDate:             realtimeJourney.JourneyRunDate,
-		SourceTripID:               realtimeJourney.SourceTripID,
-		CreationDateTime:           realtimeJourney.CreationDateTime,
-		ModificationDateTime:       realtimeJourney.ModificationDateTime,
-		TimeoutDurationMinutes:     realtimeJourney.TimeoutDurationMinutes,
-		DataSource:                 realtimeJourney.DataSource,
-		VehicleLocationDesc:        realtimeJourney.VehicleLocationDescription,
-		VehicleBearing:             realtimeJourney.VehicleBearing,
-		DepartedStopRef:            realtimeJourney.DepartedStopRef,
-		NextStopRef:                realtimeJourney.NextStopRef,
-		NextStopIndex:              realtimeJourney.NextStopIndex,
-		Stops:                      storedRealtimeStopsFromCTDF(realtimeJourney.Stops),
-		Offset:                     realtimeJourney.Offset,
-		Reliability:                realtimeJourney.Reliability,
-		VehicleRef:                 realtimeJourney.VehicleRef,
-		VehicleRefs:                realtimeJourney.VehicleRefs,
-		VehicleRegistration:        realtimeJourney.VehicleRegistration,
-		Cancelled:                  realtimeJourney.Cancelled,
-		SuppressFromDepartures:     realtimeJourney.SuppressFromDepartures,
-		SuppressFromDepartureDates: realtimeJourney.SuppressFromDepartureDates,
-		ReplacedByJourneyRef:       realtimeJourney.ReplacedByJourneyRef,
+		PrimaryIdentifier:                   realtimeJourney.PrimaryIdentifier,
+		OtherIdentifiers:                    realtimeJourney.OtherIdentifiers,
+		ActivelyTracked:                     realtimeJourney.ActivelyTracked,
+		Service:                             storedServiceFromCTDF(realtimeJourney.Service),
+		JourneyRunDate:                      realtimeJourney.JourneyRunDate,
+		SourceTripID:                        realtimeJourney.SourceTripID,
+		CreationDateTime:                    realtimeJourney.CreationDateTime,
+		ModificationDateTime:                realtimeJourney.ModificationDateTime,
+		TimeoutDurationMinutes:              realtimeJourney.TimeoutDurationMinutes,
+		DataSource:                          realtimeJourney.DataSource,
+		VehicleLocationDesc:                 realtimeJourney.VehicleLocationDescription,
+		VehicleBearing:                      realtimeJourney.VehicleBearing,
+		DepartedStopRef:                     realtimeJourney.DepartedStopRef,
+		NextStopRef:                         realtimeJourney.NextStopRef,
+		NextStopIndex:                       realtimeJourney.NextStopIndex,
+		Stops:                               storedRealtimeStopsFromCTDF(realtimeJourney.Stops),
+		DarwinFormationLoadingObservedAt:    realtimeJourney.DarwinFormationLoadingObservedAt,
+		DarwinFormationLoadingLocationByFID: realtimeJourney.DarwinFormationLoadingLocationByFID,
+		DarwinFormationLoadingSummaryFID:    realtimeJourney.DarwinFormationLoadingSummaryFID,
+		DarwinFormationLoadingClearPending:  realtimeJourney.DarwinFormationLoadingClearPending,
+		Offset:                              realtimeJourney.Offset,
+		Reliability:                         realtimeJourney.Reliability,
+		VehicleRef:                          realtimeJourney.VehicleRef,
+		VehicleRefs:                         realtimeJourney.VehicleRefs,
+		VehicleRefObservedAt:                realtimeJourney.VehicleRefObservedAt,
+		VehicleRegistration:                 realtimeJourney.VehicleRegistration,
+		Cancelled:                           realtimeJourney.Cancelled,
+		SuppressFromDepartures:              realtimeJourney.SuppressFromDepartures,
+		SuppressFromDepartureDates:          realtimeJourney.SuppressFromDepartureDates,
+		ReplacedByJourneyRef:                realtimeJourney.ReplacedByJourneyRef,
 	}
 
 	// Timestamped rail positions belong to the location overlay. Copying the
@@ -210,6 +230,9 @@ func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney)
 	if hasOccupancy(realtimeJourney.Occupancy) {
 		occupancy := realtimeJourney.Occupancy
 		stored.Occupancy = &occupancy
+		stored.OccupancyObservedAt = occupancy.ObservedAt
+		stored.OccupancyDataSourceID = occupancy.DataSourceID
+		stored.OccupancyVehicleID = occupancy.VehicleID
 	}
 	if realtimeJourney.DetailedMotorvehicleInformation != (ctdf.JourneyDetailedBus{}) {
 		details := realtimeJourney.DetailedMotorvehicleInformation
@@ -258,6 +281,9 @@ func storedJourneyCallsFromCTDF(calls []ctdf.JourneyCall) []storedJourneyCall {
 		call := &calls[index]
 		item := &stored[index]
 		item.StopRef = call.StopRef
+		item.FormationID = call.FormationID
+		item.GTFSStopSequence = call.GTFSStopSequence
+		item.HasGTFSStopSequence = call.HasGTFSStopSequence
 		if !call.Arrival.IsZero() {
 			item.Arrival = &call.Arrival
 		}
@@ -317,15 +343,22 @@ func storedRealtimeStopsFromCTDF(stops map[string]*ctdf.RealtimeJourneyStops) ma
 			continue
 		}
 
-		storedStops[key] = &storedRealtimeStop{
+		storedStop := &storedRealtimeStop{
 			StopRef:          stop.StopRef,
 			JourneyStopIndex: stop.JourneyStopIndex,
+			Occupancy:        stop.Occupancy,
 			Platform:         stop.Platform,
 			ArrivalTime:      stop.ArrivalTime,
 			DepartureTime:    stop.DepartureTime,
 			TimeType:         stop.TimeType,
 			Cancelled:        stop.Cancelled,
 		}
+		if stop.Occupancy != nil {
+			storedStop.OccupancyObservedAt = stop.Occupancy.ObservedAt
+			storedStop.OccupancyDataSourceID = stop.Occupancy.DataSourceID
+			storedStop.OccupancyVehicleID = stop.Occupancy.VehicleID
+		}
+		storedStops[key] = storedStop
 	}
 
 	return storedStops
@@ -337,32 +370,37 @@ func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney 
 	}
 
 	realtimeJourney := &ctdf.RealtimeJourney{
-		PrimaryIdentifier:          stored.PrimaryIdentifier,
-		OtherIdentifiers:           stored.OtherIdentifiers,
-		ActivelyTracked:            stored.ActivelyTracked,
-		Journey:                    stored.Journey.toCTDF(),
-		Service:                    stored.Service.toCTDF(),
-		JourneyRunDate:             stored.JourneyRunDate,
-		SourceTripID:               stored.SourceTripID,
-		CreationDateTime:           stored.CreationDateTime,
-		ModificationDateTime:       stored.ModificationDateTime,
-		TimeoutDurationMinutes:     stored.TimeoutDurationMinutes,
-		DataSource:                 stored.DataSource,
-		VehicleLocationDescription: stored.VehicleLocationDesc,
-		VehicleBearing:             stored.VehicleBearing,
-		DepartedStopRef:            stored.DepartedStopRef,
-		NextStopRef:                stored.NextStopRef,
-		NextStopIndex:              stored.NextStopIndex,
-		Stops:                      stored.realtimeStops(),
-		Offset:                     stored.Offset,
-		Reliability:                stored.Reliability,
-		VehicleRef:                 stored.VehicleRef,
-		VehicleRefs:                stored.VehicleRefs,
-		VehicleRegistration:        stored.VehicleRegistration,
-		Cancelled:                  stored.Cancelled,
-		SuppressFromDepartures:     stored.SuppressFromDepartures,
-		SuppressFromDepartureDates: stored.SuppressFromDepartureDates,
-		ReplacedByJourneyRef:       stored.ReplacedByJourneyRef,
+		PrimaryIdentifier:                   stored.PrimaryIdentifier,
+		OtherIdentifiers:                    stored.OtherIdentifiers,
+		ActivelyTracked:                     stored.ActivelyTracked,
+		Journey:                             stored.Journey.toCTDF(),
+		Service:                             stored.Service.toCTDF(),
+		JourneyRunDate:                      stored.JourneyRunDate,
+		SourceTripID:                        stored.SourceTripID,
+		CreationDateTime:                    stored.CreationDateTime,
+		ModificationDateTime:                stored.ModificationDateTime,
+		TimeoutDurationMinutes:              stored.TimeoutDurationMinutes,
+		DataSource:                          stored.DataSource,
+		VehicleLocationDescription:          stored.VehicleLocationDesc,
+		VehicleBearing:                      stored.VehicleBearing,
+		DepartedStopRef:                     stored.DepartedStopRef,
+		NextStopRef:                         stored.NextStopRef,
+		NextStopIndex:                       stored.NextStopIndex,
+		Stops:                               stored.realtimeStops(),
+		DarwinFormationLoadingObservedAt:    stored.DarwinFormationLoadingObservedAt,
+		DarwinFormationLoadingLocationByFID: stored.DarwinFormationLoadingLocationByFID,
+		DarwinFormationLoadingSummaryFID:    stored.DarwinFormationLoadingSummaryFID,
+		DarwinFormationLoadingClearPending:  stored.DarwinFormationLoadingClearPending,
+		Offset:                              stored.Offset,
+		Reliability:                         stored.Reliability,
+		VehicleRef:                          stored.VehicleRef,
+		VehicleRefs:                         stored.VehicleRefs,
+		VehicleRefObservedAt:                stored.VehicleRefObservedAt,
+		VehicleRegistration:                 stored.VehicleRegistration,
+		Cancelled:                           stored.Cancelled,
+		SuppressFromDepartures:              stored.SuppressFromDepartures,
+		SuppressFromDepartureDates:          stored.SuppressFromDepartureDates,
+		ReplacedByJourneyRef:                stored.ReplacedByJourneyRef,
 	}
 
 	if stored.VehicleLocation != nil {
@@ -370,6 +408,9 @@ func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney 
 	}
 	if stored.Occupancy != nil {
 		realtimeJourney.Occupancy = *stored.Occupancy
+		realtimeJourney.Occupancy.ObservedAt = stored.OccupancyObservedAt
+		realtimeJourney.Occupancy.DataSourceID = stored.OccupancyDataSourceID
+		realtimeJourney.Occupancy.VehicleID = stored.OccupancyVehicleID
 	}
 	if stored.DetailedRail != nil {
 		realtimeJourney.DetailedRailInformation = *stored.DetailedRail
@@ -420,6 +461,9 @@ func (stored *storedJourney) calls() []ctdf.JourneyCall {
 	for index, item := range stored.Calls {
 		call := &calls[index]
 		call.StopRef = item.StopRef
+		call.FormationID = item.FormationID
+		call.GTFSStopSequence = item.GTFSStopSequence
+		call.HasGTFSStopSequence = item.HasGTFSStopSequence
 		if item.Arrival != nil {
 			call.Arrival = *item.Arrival
 		}
@@ -482,11 +526,17 @@ func (stored *storedRealtimeJourney) realtimeStops() map[string]*ctdf.RealtimeJo
 		stops[key] = &ctdf.RealtimeJourneyStops{
 			StopRef:          stop.StopRef,
 			JourneyStopIndex: stop.JourneyStopIndex,
+			Occupancy:        stop.Occupancy,
 			Platform:         stop.Platform,
 			ArrivalTime:      stop.ArrivalTime,
 			DepartureTime:    stop.DepartureTime,
 			TimeType:         stop.TimeType,
 			Cancelled:        stop.Cancelled,
+		}
+		if stops[key].Occupancy != nil {
+			stops[key].Occupancy.ObservedAt = stop.OccupancyObservedAt
+			stops[key].Occupancy.DataSourceID = stop.OccupancyDataSourceID
+			stops[key].Occupancy.VehicleID = stop.OccupancyVehicleID
 		}
 	}
 

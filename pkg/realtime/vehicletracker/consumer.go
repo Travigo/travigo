@@ -172,7 +172,11 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			actualOnly := vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip &&
 				hasActualUpdates &&
 				len(vehicleUpdateEvent.VehicleLocationUpdate.StopUpdates) == 0 &&
-				vehicleUpdateEvent.VehicleLocationUpdate.Location.Type == ""
+				vehicleUpdateEvent.VehicleLocationUpdate.Location.Type == "" &&
+				!vehicleUpdateEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable &&
+				!hasRailCarriageData(vehicleUpdateEvent.VehicleLocationUpdate) &&
+				!vehicleUpdateEvent.VehicleLocationUpdate.ClearVehicleOccupancy &&
+				!vehicleUpdateEvent.VehicleLocationUpdate.ClearRailCarriageOccupancy
 			if actualOnly {
 				journeyID, err := identifyActualJourney(vehicleUpdateEvent)
 				if err != nil {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -16,6 +19,8 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
+const darwinCrowdingSourceID = "gb-nationalrail:gb-nationalrail-darwinpush"
+
 type PushPortData struct {
 	TrainStatuses      []TrainStatus
 	Schedules          []Schedule
@@ -26,6 +31,30 @@ type PushPortData struct {
 
 	// GeneratedAt is the feed timestamp from the Pport element when present.
 	GeneratedAt time.Time
+}
+
+func resolveDarwinRunAlias(dispatcher workDispatcher, rid string) {
+	rid = strings.TrimSpace(rid)
+	if rid == "" || hasDarwinRunAlias(dispatcher, rid) {
+		return
+	}
+	resolver, ok := dispatcher.(darwinRunAliasResolver)
+	if !ok {
+		return
+	}
+	realtimeJourney, err := realtimestore.FindByMapping(context.Background(), "nationalrailrid", rid)
+	if err != nil || realtimeJourney == nil {
+		return
+	}
+	const realtimeIDPrefix = "gb-nationalrailrealtime-"
+	if !strings.HasPrefix(realtimeJourney.PrimaryIdentifier, realtimeIDPrefix) {
+		return
+	}
+	identity := strings.TrimPrefix(realtimeJourney.PrimaryIdentifier, realtimeIDPrefix)
+	serviceDate, uid, found := strings.Cut(identity, ":")
+	if found && serviceDate != "" && uid != "" {
+		resolver.rememberRunAlias(serviceDate, uid, rid)
+	}
 }
 
 // UpdateRealtimeJourneys submits each item in the frame for bounded,
@@ -46,11 +75,34 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 	}
 
 	observeDarwinFeedLag(p.GeneratedAt, now, len(p.Schedules), len(p.TrainStatuses))
+	observedAt := p.GeneratedAt
+	rids := make(map[string]struct{})
+	for _, schedule := range p.Schedules {
+		rids[strings.TrimSpace(schedule.RID)] = struct{}{}
+	}
+	for _, trainStatus := range p.TrainStatuses {
+		rids[strings.TrimSpace(trainStatus.RID)] = struct{}{}
+	}
+	for _, scheduleFormation := range p.ScheduleFormations {
+		rids[strings.TrimSpace(scheduleFormation.RID)] = struct{}{}
+	}
+	for _, formationLoading := range p.FormationLoadings {
+		rids[strings.TrimSpace(formationLoading.RID)] = struct{}{}
+	}
+	for rid := range rids {
+		resolveDarwinRunAlias(dispatcher, rid)
+	}
+	for _, schedule := range p.Schedules {
+		rememberDarwinRunAlias(dispatcher, schedule.SSD, schedule.UID, schedule.RID)
+	}
+	for _, trainStatus := range p.TrainStatuses {
+		rememberDarwinRunAlias(dispatcher, trainStatus.SSD, trainStatus.UID, trainStatus.RID)
+	}
 
 	// Schedules
 	for _, schedule := range p.Schedules {
 		schedule := schedule
-		dispatcher.Submit(darwinRunKey(schedule.SSD, schedule.UID, schedule.RID), func() {
+		dispatcher.Submit(darwinDispatchRunKey(dispatcher, schedule.SSD, schedule.UID, schedule.RID), func() {
 			source := *datasource
 			updateDarwinSchedule(now, &source, schedule)
 		})
@@ -61,7 +113,7 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 	// overlap TRUST movement updates in another process.
 	for _, trainStatus := range p.TrainStatuses {
 		trainStatus := trainStatus
-		dispatcher.Submit(darwinRunKey(trainStatus.SSD, trainStatus.UID, trainStatus.RID), func() {
+		dispatcher.Submit(darwinDispatchRunKey(dispatcher, trainStatus.SSD, trainStatus.UID, trainStatus.RID), func() {
 			source := *datasource
 			updateDarwinTrainStatus(now, &source, trainStatus)
 		})
@@ -86,18 +138,46 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 	}
 
 	// Schedule formation
-	for _, scheduleFormation := range p.ScheduleFormations {
+	lastScheduleFormationByRID := make(map[string]int, len(p.ScheduleFormations))
+	for index, scheduleFormation := range p.ScheduleFormations {
+		if scheduleFormation.RID != "" && len(scheduleFormation.Formations) > 0 {
+			lastScheduleFormationByRID[scheduleFormation.RID] = index
+		}
+	}
+	for index, scheduleFormation := range p.ScheduleFormations {
 		scheduleFormation := scheduleFormation
-		dispatcher.Submit(darwinFormationKey(scheduleFormation.RID), func() {
+		if len(scheduleFormation.Formations) == 0 {
+			continue
+		}
+		if scheduleFormation.RID != "" && lastScheduleFormationByRID[scheduleFormation.RID] != index {
+			continue
+		}
+		scheduleFormation.ObservedAt = observedAt
+		scheduleFormation.ProviderObservedAtWatermark = observedAt
+		scheduleFormation.ReceivedAt = now
+		scheduleFormation.ReceiptOrder = nextDarwinFormationReceiptOrder(now)
+		dispatcher.Submit(darwinDispatchRIDKey(dispatcher, scheduleFormation.RID), func() {
 			updateDarwinScheduleFormation(now, scheduleFormation)
 		})
 	}
 
 	// Formation Loading. Formations are submitted before loadings and share the
 	// same RID key, so allocation is written before occupancy for a run.
+	stopLoadings := make(map[string][]FormationLoadingLoading)
+	for _, formationLoading := range p.FormationLoadings {
+		if strings.TrimSpace(formationLoading.RID) == "" || strings.TrimSpace(formationLoading.TPL) == "" {
+			continue
+		}
+		key := darwinFormationLoadingBatchKey(formationLoading)
+		stopLoadings[key] = append(stopLoadings[key], formationLoading.Loading...)
+	}
 	for _, formationLoading := range p.FormationLoadings {
 		formationLoading := formationLoading
-		dispatcher.Submit(darwinFormationKey(formationLoading.RID), func() {
+		formationLoading.ObservedAt = observedAt
+		if strings.TrimSpace(formationLoading.RID) != "" && strings.TrimSpace(formationLoading.TPL) != "" {
+			formationLoading.StopLoading = append([]FormationLoadingLoading(nil), stopLoadings[darwinFormationLoadingBatchKey(formationLoading)]...)
+		}
+		dispatcher.Submit(darwinDispatchRIDKey(dispatcher, formationLoading.RID), func() {
 			updateDarwinFormationLoading(formationLoading)
 		})
 	}
@@ -146,7 +226,8 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 	var calls []darwinCall
 
 	for journeyStopIndex, scheduleStop := range passengerCalls {
-		stop := stopCache.Get(fmt.Sprintf("gb-tiploc-%s", scheduleStop.Tiploc))
+		tiploc := strings.TrimSpace(scheduleStop.Tiploc)
+		stop := stopCache.Get(fmt.Sprintf("gb-tiploc-%s", tiploc))
 
 		if stop == nil {
 			log.Error().Str("tiploc", scheduleStop.Tiploc).Msg("Failed to find stop for schedule update")
@@ -157,6 +238,7 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 			stop: stop, arrival: scheduleClock(scheduleStop.PublicArrival, scheduleStop.WorkingArrival),
 			departure: scheduleClock(scheduleStop.PublicDeparture, scheduleStop.WorkingDeparture),
 			activity:  darwinCallActivity(scheduleStop.Activity), platform: scheduleStop.Platform,
+			formationID: strings.TrimSpace(scheduleStop.FID),
 		})
 		scheduleCancellations[ctdf.RealtimeJourneyStopKey(stop.PrimaryIdentifier, journeyStopIndex)] = darwinScheduleCancellation{stopRef: stop.PrimaryIdentifier, journeyStopIndex: journeyStopIndex, cancelled: scheduleStop.Cancelled == "true"}
 		if scheduleStop.Cancelled == "true" {
@@ -175,10 +257,14 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 
 	if len(calls) == len(passengerCalls) {
 		journeyCalls := buildDarwinCalls(calls)
-		if len(journeyCalls) > 0 && darwinPathChanged(realtimeJourney.Journey, journeyCalls) {
-			if err := publishDarwinPath(context.Background(), realtimeJourney, journeyCalls, schedule.SSD); err != nil {
-				log.Error().Err(err).Str("journey", realtimeJourneyID).Msg("Failed to publish Darwin route amendment")
-				return
+		if len(journeyCalls) > 0 {
+			if darwinPathChanged(realtimeJourney.Journey, journeyCalls) {
+				if err := publishDarwinPath(context.Background(), realtimeJourney, journeyCalls, schedule.SSD); err != nil {
+					log.Error().Err(err).Str("journey", realtimeJourneyID).Msg("Failed to publish Darwin route amendment")
+					return
+				}
+			} else {
+				updateDarwinFormationIDs(realtimeJourney, &ctdf.Journey{Calls: journeyCalls}, true)
 			}
 		}
 	}
@@ -452,6 +538,15 @@ func updateDarwinScheduleFormation(now time.Time, scheduleFormation ScheduleForm
 		log.Error().Msg("Skipping Darwin formation without RID")
 		return
 	}
+	if scheduleFormation.ReceivedAt.IsZero() {
+		scheduleFormation.ReceivedAt = now
+	}
+	if scheduleFormation.ReceiptOrder == "" {
+		scheduleFormation.ReceiptOrder = nextDarwinFormationReceiptOrder(scheduleFormation.ReceivedAt)
+	}
+	if scheduleFormation.ProviderObservedAtWatermark.IsZero() {
+		scheduleFormation.ProviderObservedAtWatermark = scheduleFormation.ObservedAt
+	}
 
 	err := applyDarwinScheduleFormation(context.Background(), scheduleFormation)
 	if err == nil {
@@ -493,8 +588,20 @@ func applyDarwinScheduleFormation(ctx context.Context, scheduleFormation Schedul
 
 	realtimeJourney.DetailedRailInformation.Trains = buildDarwinRailTrains(scheduleFormation)
 
-	if err := realtimestore.UpdateRailDetailedAllocation(ctx, realtimeJourney.PrimaryIdentifier, realtimeJourney.DetailedRailInformation); err != nil {
+	updated, err := realtimestore.UpdateRailDetailedAllocationAt(
+		ctx,
+		realtimeJourney.PrimaryIdentifier,
+		realtimeJourney.DetailedRailInformation,
+		scheduleFormation.ObservedAt,
+		scheduleFormation.ProviderObservedAtWatermark,
+		scheduleFormation.ReceivedAt,
+		scheduleFormation.ReceiptOrder,
+	)
+	if err != nil {
 		return fmt.Errorf("update rail allocation %s: %w", realtimeJourney.PrimaryIdentifier, err)
+	}
+	if !updated {
+		return nil
 	}
 
 	log.Info().
@@ -505,6 +612,11 @@ func applyDarwinScheduleFormation(ctx context.Context, scheduleFormation Schedul
 }
 
 func updateDarwinFormationLoading(formationLoading FormationLoading) {
+	observedAt := formationLoading.ObservedAt
+	if observedAt.IsZero() {
+		observedAt = time.Now().UTC()
+	}
+	formationLoading.ObservedAt = observedAt
 	realtimeJourney, _ := realtimestore.FindByMapping(context.Background(), "nationalrailrid", formationLoading.RID)
 
 	if realtimeJourney == nil {
@@ -516,34 +628,9 @@ func updateDarwinFormationLoading(formationLoading FormationLoading) {
 		return
 	}
 
-	log.Info().
-		Str("realtimejourneyid", realtimeJourney.PrimaryIdentifier).
-		Msg("Updated occupancy")
-
-	applyDarwinFormationLoading(realtimeJourney, formationLoading)
-	realtimestore.UpdateRailDetailedLoading(context.Background(), realtimeJourney.PrimaryIdentifier, realtimeJourney.DetailedRailInformation)
-
-	// Calculate the total train occupancy based on percentage of all carriages
-	totalOccupancy := 0
-	totalCapacity := 0
-
-	for _, train := range realtimeJourney.DetailedRailInformation.Trains {
-		for _, carriage := range train.Carriages {
-			if carriage.Occupancy < 0 {
-				continue
-			}
-			totalCapacity += 100
-			totalOccupancy += carriage.Occupancy
-		}
-	}
-
-	if totalCapacity > 0 {
-		realtimeJourney.Occupancy = ctdf.RealtimeJourneyOccupancy{
-			OccupancyAvailable:       true,
-			ActualValues:             false,
-			TotalPercentageOccupancy: int((float64(totalOccupancy) / float64(totalCapacity)) * 100),
-		}
-	}
+	formationID := strings.TrimSpace(formationLoading.FID)
+	formationLoading.FID = formationID
+	formationLoading.TPL = strings.TrimSpace(formationLoading.TPL)
 
 	snapshot, err := realtimestore.FindForMergeUpdate(context.Background(), realtimeJourney.PrimaryIdentifier)
 	if err != nil {
@@ -553,10 +640,179 @@ func updateDarwinFormationLoading(formationLoading FormationLoading) {
 	if snapshot.Journey == nil {
 		return
 	}
-	snapshot.Journey.Occupancy = realtimeJourney.Occupancy
+	if !snapshot.Journey.DarwinFormationLoadingObservedAt.IsZero() && observedAt.Before(snapshot.Journey.DarwinFormationLoadingObservedAt) {
+		return
+	}
+	formationStopIndex := -1
+	var formationStop *ctdf.Stop
+	if formationLoading.TPL != "" {
+		formationStop = stopCache.Get(fmt.Sprintf("gb-tiploc-%s", formationLoading.TPL))
+		formationStopIndex = darwinFormationJourneyStopIndex(snapshot.Journey.Journey, formationStop, formationLoading)
+	}
+	call := snapshot.Journey.Journey.StopCall(formationStopIndex)
+	if formationStopIndex < 0 || call == nil || call.FormationID == "" || call.FormationID != formationID {
+		return
+	}
+	if snapshot.Journey.DarwinFormationLoadingClearPending {
+		if err := realtimestore.ClearRailDetailedLoadingSource(context.Background(), realtimeJourney.PrimaryIdentifier, darwinCrowdingSourceID); err != nil {
+			log.Error().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Failed to retry Darwin carriage loading clear")
+			return
+		}
+		snapshot.Journey.DarwinFormationLoadingClearPending = false
+		snapshot.Journey.DarwinFormationLoadingLocationByFID = nil
+		if snapshot.Journey.Occupancy.DataSourceID == darwinCrowdingSourceID {
+			snapshot.Journey.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+			snapshot.Journey.DarwinFormationLoadingSummaryFID = ""
+		}
+		snapshot.Journey.DetailedRailInformation = ctdf.JourneyDetailedRail{}
+		realtimestore.ApplyRailDetailed(context.Background(), snapshot.Journey)
+	} else {
+		// Merge snapshots omit the two rail detail overlays; restore the hydrated
+		// value from the direct journey read before changing the loading sidecar.
+		snapshot.Journey.DetailedRailInformation = realtimeJourney.DetailedRailInformation
+	}
+	snapshot.Journey.DarwinFormationLoadingObservedAt = observedAt
+	log.Info().
+		Str("realtimejourneyid", realtimeJourney.PrimaryIdentifier).
+		Msg("Updated occupancy")
+
+	formationUpdated := false
+	if len(formationLoading.Loading) > 0 {
+		formationUpdated = applyDarwinFormationLoading(snapshot.Journey, formationLoading)
+	}
+	locationKey := darwinFormationLoadingLocationKey(call, formationLoading.RID)
+	locations := maps.Clone(snapshot.Journey.DarwinFormationLoadingLocationByFID)
+	metadataChanged := false
+	if len(formationLoading.Loading) == 0 {
+		lastLocation, hasFormationLocation := locations[formationID]
+		if formationID != "" && locationKey != "" && hasFormationLocation && lastLocation == locationKey {
+			clearDarwinFormationLoading(snapshot.Journey, formationID)
+			formationUpdated = true
+			delete(locations, formationID)
+			metadataChanged = true
+		}
+	} else if formationUpdated && formationID != "" {
+		if locationKey != "" {
+			if locations == nil {
+				locations = make(map[string]string)
+			}
+			locations[formationID] = locationKey
+			metadataChanged = true
+		} else if _, hasPreviousLocation := locations[formationID]; hasPreviousLocation {
+			delete(locations, formationID)
+			metadataChanged = true
+		}
+	}
+	if metadataChanged {
+		if len(locations) == 0 {
+			locations = nil
+		}
+		snapshot.Journey.DarwinFormationLoadingLocationByFID = locations
+	}
+
+	// The top-level value describes the latest known train-wide load. Stop
+	// values below use only the loadings reported for this TPL in this frame.
+	totalOccupancy := 0
+	totalCapacity := -1
+	if formationUpdated {
+		totalCapacity = 0
+		for _, train := range snapshot.Journey.DetailedRailInformation.Trains {
+			if strings.TrimSpace(train.ID) != formationID {
+				continue
+			}
+			for _, carriage := range train.Carriages {
+				if carriage.Occupancy < 0 || carriage.OccupancyDataSourceID != darwinCrowdingSourceID {
+					continue
+				}
+				totalCapacity += 100
+				totalOccupancy += carriage.Occupancy
+			}
+		}
+	}
+	if formationUpdated {
+		if _, err := realtimestore.ClearRailDetailedLoadingFormationSourceAt(
+			context.Background(), realtimeJourney.PrimaryIdentifier, formationID, darwinCrowdingSourceID, observedAt,
+		); err != nil {
+			log.Error().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Str("fid", formationID).Msg("Failed to replace Darwin carriage loading")
+			return
+		}
+		if err := realtimestore.UpdateRailDetailedLoading(context.Background(), realtimeJourney.PrimaryIdentifier, snapshot.Journey.DetailedRailInformation); err != nil {
+			log.Error().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Failed to save Darwin carriage loading")
+			return
+		}
+	}
+	if formationUpdated && totalCapacity > 0 {
+		occupancy := ctdf.RealtimeJourneyOccupancy{
+			OccupancyAvailable:       true,
+			ActualValues:             false,
+			TotalPercentageOccupancy: int((float64(totalOccupancy) / float64(totalCapacity)) * 100),
+			ObservedAt:               observedAt,
+			DataSourceID:             darwinCrowdingSourceID,
+			VehicleID:                formationLoading.RID,
+		}
+		if snapshot.Journey.Occupancy.ObservedAt.IsZero() || !observedAt.Before(snapshot.Journey.Occupancy.ObservedAt) {
+			snapshot.Journey.Occupancy = occupancy
+			snapshot.Journey.DarwinFormationLoadingSummaryFID = formationID
+		}
+	} else if formationUpdated && totalCapacity == 0 && snapshot.Journey.Occupancy.DataSourceID == darwinCrowdingSourceID &&
+		(snapshot.Journey.Occupancy.VehicleID == "" || snapshot.Journey.Occupancy.VehicleID == formationLoading.RID) &&
+		snapshot.Journey.DarwinFormationLoadingSummaryFID == formationID &&
+		(snapshot.Journey.Occupancy.ObservedAt.IsZero() || !observedAt.Before(snapshot.Journey.Occupancy.ObservedAt)) {
+		snapshot.Journey.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+		snapshot.Journey.DarwinFormationLoadingSummaryFID = ""
+	}
+	if formationStopIndex >= 0 {
+		if call != nil {
+			realtimeStop := snapshot.Journey.RealtimeStop(call.StopRef, formationStopIndex)
+			if realtimeStop == nil {
+				realtimeStop = &ctdf.RealtimeJourneyStops{
+					StopRef:          call.StopRef,
+					JourneyStopIndex: formationStopIndex,
+					TimeType:         ctdf.RealtimeJourneyStopTimeEstimatedFuture,
+				}
+			}
+			stopLoadings := formationLoading.StopLoading
+			if stopLoadings == nil {
+				stopLoadings = formationLoading.Loading
+			}
+			canApplyStopLoad := realtimeStop.Occupancy == nil || realtimeStop.Occupancy.ObservedAt.IsZero() || !observedAt.Before(realtimeStop.Occupancy.ObservedAt)
+			if canApplyStopLoad {
+				if percentage, available := darwinFormationLoadingPercentage(stopLoadings); available {
+					realtimeStop.Occupancy = &ctdf.RealtimeJourneyStopOccupancy{
+						Percentage:     &percentage,
+						PercentageType: "Estimated",
+						Timing:         "AtStop",
+						ObservedAt:     observedAt,
+						DataSourceID:   darwinCrowdingSourceID,
+						VehicleID:      formationLoading.RID,
+					}
+				} else if len(stopLoadings) == 0 && realtimeStop.Occupancy != nil && realtimeStop.Occupancy.DataSourceID == darwinCrowdingSourceID &&
+					(realtimeStop.Occupancy.VehicleID == "" || realtimeStop.Occupancy.VehicleID == formationLoading.RID) {
+					realtimeStop.Occupancy = nil
+				}
+			}
+			snapshot.Journey.SetRealtimeStop(realtimeStop)
+		}
+	}
 	if err := realtimestore.SaveRealtimeJourneyMerged(context.Background(), snapshot); err != nil {
 		log.Error().Err(err).Str("journey", realtimeJourney.PrimaryIdentifier).Msg("Failed to save Darwin formation loading")
 	}
+}
+
+func darwinFormationLoadingPercentage(loadings []FormationLoadingLoading) (int, bool) {
+	total, count := 0, 0
+	for _, loading := range loadings {
+		percentage, err := strconv.Atoi(strings.TrimSpace(loading.LoadingPercentage))
+		if err != nil || percentage < 0 || percentage > 100 {
+			continue
+		}
+		total += percentage
+		count++
+	}
+	if count == 0 {
+		return 0, false
+	}
+	return int(math.Round(float64(total) / float64(count))), true
 }
 
 var lastDarwinLagWarning atomic.Int64

@@ -50,9 +50,10 @@ type RealtimeJourney struct {
 
 	Reliability RealtimeJourneyReliabilityType `groups:"basic,web-board,web-journey,web-journey-realtime"`
 
-	VehicleRef          string            `groups:"internal,web-journey,web-journey-realtime"`
-	VehicleRefs         map[string]string `json:"-" bson:"-"` // Most recent non-empty vehicle reference by dataset.
-	VehicleRegistration string            `groups:"internal" json:",omitempty" bson:",omitempty"`
+	VehicleRef           string               `groups:"internal,web-journey,web-journey-realtime"`
+	VehicleRefs          map[string]string    `json:"-" bson:"-"`                   // Most recent non-empty vehicle reference by dataset.
+	VehicleRefObservedAt map[string]time.Time `json:"-" bson:"-" groups:"internal"` // Latest feed event time by dataset.
+	VehicleRegistration  string               `groups:"internal" json:",omitempty" bson:",omitempty"`
 
 	Cancelled bool `groups:"basic,web-journey,web-journey-realtime"`
 
@@ -62,7 +63,11 @@ type RealtimeJourney struct {
 	SuppressFromDepartureDates []string `groups:"internal"`
 	ReplacedByJourneyRef       string   `groups:"basic"`
 
-	Occupancy RealtimeJourneyOccupancy `groups:"detailed,web-journey,web-journey-realtime"`
+	Occupancy                           RealtimeJourneyOccupancy `groups:"detailed,web-journey,web-journey-realtime"`
+	DarwinFormationLoadingObservedAt    time.Time                `json:"-" bson:"-" groups:"internal"`
+	DarwinFormationLoadingLocationByFID map[string]string        `json:"-" bson:"-" groups:"internal"`
+	DarwinFormationLoadingSummaryFID    string                   `json:"-" bson:"-" groups:"internal"`
+	DarwinFormationLoadingClearPending  bool                     `json:"-" bson:"-" groups:"internal"`
 
 	// Detailed realtime journey information
 	DetailedRailInformation         JourneyDetailedRail `groups:"detailed,web-journey,web-journey-realtime"`
@@ -71,23 +76,45 @@ type RealtimeJourney struct {
 
 // RecordVehicleRef retains each feed's identifier in its own namespace.
 func (r *RealtimeJourney) RecordVehicleRef(ref string, source *DataSourceReference) {
+	r.RecordVehicleRefAt(ref, source, time.Time{})
+}
+
+// RecordVehicleRefAt retains each dataset's latest observation time and latest non-empty vehicle identifier.
+func (r *RealtimeJourney) RecordVehicleRefAt(ref string, source *DataSourceReference, observedAt time.Time) {
 	if len(r.VehicleRefs) == 0 && r.VehicleRef != "" && r.DataSource != nil && r.DataSource.DatasetID != "" {
 		r.VehicleRefs = map[string]string{r.DataSource.DatasetID: r.VehicleRef}
 	}
-	if ref == "" {
+	if source == nil || source.DatasetID == "" {
+		if ref != "" {
+			r.VehicleRef = ref
+		}
 		return
 	}
-	r.VehicleRef = ref
-	if source == nil || source.DatasetID == "" || r.VehicleRefs[source.DatasetID] == ref {
+	datasetID := source.DatasetID
+	previousObservedAt := r.VehicleRefObservedAt[datasetID]
+	if !observedAt.IsZero() && !previousObservedAt.IsZero() && observedAt.Before(previousObservedAt) {
 		return
 	}
-	// Tracker snapshots share the previous value for event comparison.
-	references := maps.Clone(r.VehicleRefs)
-	if references == nil {
-		references = make(map[string]string)
+	if ref != "" {
+		r.VehicleRef = ref
 	}
-	references[source.DatasetID] = ref
-	r.VehicleRefs = references
+	if ref != "" && r.VehicleRefs[datasetID] != ref {
+		// Tracker snapshots share the previous value for event comparison.
+		references := maps.Clone(r.VehicleRefs)
+		if references == nil {
+			references = make(map[string]string)
+		}
+		references[datasetID] = ref
+		r.VehicleRefs = references
+	}
+	if !observedAt.IsZero() && (previousObservedAt.IsZero() || observedAt.After(previousObservedAt)) {
+		observations := maps.Clone(r.VehicleRefObservedAt)
+		if observations == nil {
+			observations = make(map[string]time.Time)
+		}
+		observations[datasetID] = observedAt
+		r.VehicleRefObservedAt = observations
+	}
 }
 
 func (r *RealtimeJourney) SuppressesBoardAt(date time.Time) bool {
@@ -123,6 +150,23 @@ type RealtimeJourneyOccupancy struct {
 	Occupancy           int `groups:"basic"`
 	SeatedOccupancy     int `groups:"basic,web-journey,web-journey-realtime"`
 	WheelchairOccupancy int `groups:"basic,web-journey,web-journey-realtime"`
+
+	ObservedAt   time.Time `json:"-" bson:"observedat,omitempty" groups:"internal"`
+	DataSourceID string    `json:"-" bson:"datasourceid,omitempty" groups:"internal"`
+	VehicleID    string    `json:"-" bson:"vehicleid,omitempty" groups:"internal"`
+}
+
+// RealtimeJourneyStopOccupancy describes the load for one call. PercentageType
+// preserves whether a value is a reported measurement, an estimate, or only a
+// provider threshold.
+type RealtimeJourneyStopOccupancy struct {
+	Status         string    `groups:"basic,web-journey,web-journey-realtime"`
+	Percentage     *int      `json:",omitempty" groups:"basic,web-journey,web-journey-realtime" bson:",omitempty"`
+	PercentageType string    `groups:"basic,web-journey,web-journey-realtime"`
+	Timing         string    `groups:"basic,web-journey,web-journey-realtime"`
+	ObservedAt     time.Time `json:"-" bson:"observedat,omitempty" groups:"internal"`
+	DataSourceID   string    `json:"-" bson:"datasourceid,omitempty" groups:"internal"`
+	VehicleID      string    `json:"-" bson:"vehicleid,omitempty" groups:"internal"`
 }
 
 type RealtimeJourneyReliabilityType string
@@ -207,6 +251,8 @@ type RealtimeJourneyStops struct {
 	TimeType RealtimeJourneyStopTimeType `groups:"basic,web-journey,web-journey-realtime"`
 
 	Cancelled bool `groups:"basic,web-journey,web-journey-realtime"`
+
+	Occupancy *RealtimeJourneyStopOccupancy `groups:"basic,web-journey,web-journey-realtime" bson:",omitempty"`
 }
 
 func RealtimeJourneyStopKey(stopRef string, journeyStopIndex int) string {

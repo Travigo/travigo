@@ -17,10 +17,10 @@ type VehicleActivity struct {
 			}
 
 			VehicleUniqueId     string
-			SeatedOccupancy     int
-			SeatedCapacity      int
-			WheelchairOccupancy int
-			WheelchairCapacity  int
+			SeatedOccupancy     *int
+			SeatedCapacity      *int
+			WheelchairOccupancy *int
+			WheelchairCapacity  *int
 			OccupancyThresholds string
 		}
 	}
@@ -51,9 +51,22 @@ type MonitoredVehicleJourney struct {
 		Longitude float64
 		Latitude  float64
 	}
-	Bearing   float64
-	Occupancy string
+	Bearing       float64
+	Occupancy     string
+	MonitoredCall *MonitoredCall
 
 	BlockRef   string
 	VehicleRef string
+}
+
+type MonitoredCall struct {
+	StopPointRef                    string
+	Order                           int
+	VehicleAtStop                   string
+	DepartureBoardingActivity       string
+	NestedDepartureBoardingActivity string `xml:"DepartureStatus>DepartureBoardingActivity"`
+	ExpectedArrivalTime             string
+	ExpectedDepartureTime           string
+	AimedArrivalTime                string
+	AimedDepartureTime              string
 }

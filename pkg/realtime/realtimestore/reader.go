@@ -543,7 +543,12 @@ func getRailDetailedPart(ctx context.Context, detailType string, identifier stri
 // Keep the original JSON shape so older readers can decode new allocations.
 type storedRailAllocation struct {
 	ctdf.JourneyDetailedRail
-	Enriched bool `json:"enriched,omitempty"`
+	Enriched                              bool       `json:"enriched,omitempty"`
+	ObservedAt                            *time.Time `json:"observedAt,omitempty"`
+	ObservedAtUnixMillis                  int64      `json:"observedAtUnixMillis,omitempty"`
+	ReceivedAtUnixMillis                  int64      `json:"receivedAtUnixMillis,omitempty"`
+	ReceivedAtOrder                       string     `json:"receivedAtOrder,omitempty"`
+	ProviderObservedAtWatermarkUnixMillis int64      `json:"providerObservedAtWatermarkUnixMillis,omitempty"`
 }
 
 func decodeRailDetailedPart(raw string, allocation bool) (ctdf.JourneyDetailedRail, error) {
@@ -664,6 +669,25 @@ func mergeRailDetailed(allocation ctdf.JourneyDetailedRail, loading ctdf.Journey
 }
 
 func matchingRailTrainIndex(trains []ctdf.RailTrain, loadingTrain ctdf.RailTrain) int {
+	if anonymousRailOccupancyTrain(loadingTrain) {
+		matchingScope := -1
+		for trainIndex := range trains {
+			if !sameAnonymousRailOccupancyScope(trains[trainIndex], loadingTrain) {
+				continue
+			}
+			if matchingScope >= 0 {
+				return -1
+			}
+			matchingScope = trainIndex
+		}
+		if matchingScope >= 0 {
+			return matchingScope
+		}
+		if len(trains) == 1 && len(trains[0].Carriages) == len(loadingTrain.Carriages) {
+			return 0
+		}
+		return -1
+	}
 	if loadingTrain.ID != "" {
 		for trainIndex := range trains {
 			if trains[trainIndex].ID == loadingTrain.ID {
@@ -692,14 +716,38 @@ func matchingRailTrainIndex(trains []ctdf.RailTrain, loadingTrain ctdf.RailTrain
 }
 
 func mergeRailTrainLoading(train *ctdf.RailTrain, loading ctdf.RailTrain) {
+	if sameAnonymousRailOccupancyScope(*train, loading) && len(train.Carriages) != len(loading.Carriages) {
+		if anonymousRailOccupancyObservedAt(train.Carriages).After(anonymousRailOccupancyObservedAt(loading.Carriages)) {
+			return
+		}
+		train.Carriages = append([]ctdf.RailCarriage(nil), loading.Carriages...)
+		return
+	}
+	if anonymousRailOccupancyTrain(loading) && len(train.Carriages) == len(loading.Carriages) {
+		for carriageIndex, loadingCarriage := range loading.Carriages {
+			copyRailCarriageLoading(&train.Carriages[carriageIndex], loadingCarriage)
+		}
+		return
+	}
+	if len(train.Carriages) == len(loading.Carriages) && positionOnlyRailOccupancyTrain(loading) {
+		for carriageIndex, loadingCarriage := range loading.Carriages {
+			copyRailCarriageLoading(&train.Carriages[carriageIndex], loadingCarriage)
+		}
+		return
+	}
+
 	carriageIndexes := map[string]int{}
 	vehicleIndexes := map[string]int{}
+	positionIndexes := map[int]int{}
 	for carriageIndex, carriage := range train.Carriages {
 		if carriage.ID != "" {
 			carriageIndexes[carriage.ID] = carriageIndex
 		}
 		if carriage.VehicleID != "" {
 			vehicleIndexes[carriage.VehicleID] = carriageIndex
+		}
+		if carriage.VehiclePosition > 0 {
+			positionIndexes[carriage.VehiclePosition] = carriageIndex
 		}
 	}
 
@@ -708,19 +756,124 @@ func mergeRailTrainLoading(train *ctdf.RailTrain, loading ctdf.RailTrain) {
 		if !found && loadingCarriage.VehicleID != "" {
 			carriageIndex, found = vehicleIndexes[loadingCarriage.VehicleID]
 		}
+		if !found && loadingCarriage.VehiclePosition > 0 {
+			carriageIndex, found = positionIndexes[loadingCarriage.VehiclePosition]
+		}
 		if found {
-			train.Carriages[carriageIndex].Occupancy = loadingCarriage.Occupancy
+			copyRailCarriageLoading(&train.Carriages[carriageIndex], loadingCarriage)
 			if train.Carriages[carriageIndex].VehicleRole == "" && loadingCarriage.VehicleRole != "" {
 				train.Carriages[carriageIndex].VehicleRole = loadingCarriage.VehicleRole
 			}
 			continue
 		}
-
-		if loadingCarriage.VehicleRole == "" {
-			loadingCarriage.VehicleRole = ctdf.RailCarriageVehicleRolePassenger
+		if loadingCarriageHasNewerSourceRecord(*train, loadingCarriage) {
+			continue
 		}
+
 		train.Carriages = append(train.Carriages, loadingCarriage)
 	}
+}
+
+func loadingCarriageHasNewerSourceRecord(train ctdf.RailTrain, incoming ctdf.RailCarriage) bool {
+	if incoming.OccupancyDataSourceID == "" {
+		return false
+	}
+	for _, carriage := range train.Carriages {
+		if carriage.OccupancyDataSourceID == incoming.OccupancyDataSourceID &&
+			carriage.OccupancyObservedAt.After(incoming.OccupancyObservedAt) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameAnonymousRailOccupancyScope(first, second ctdf.RailTrain) bool {
+	if !anonymousRailOccupancyTrain(first) || !anonymousRailOccupancyTrain(second) {
+		return false
+	}
+	firstSource := first.Carriages[0].OccupancyDataSourceID
+	firstVehicle := first.Carriages[0].OccupancyVehicleID
+	secondSource := second.Carriages[0].OccupancyDataSourceID
+	secondVehicle := second.Carriages[0].OccupancyVehicleID
+	if firstSource == "" || firstSource != secondSource || firstVehicle != secondVehicle {
+		return false
+	}
+	for _, carriage := range first.Carriages {
+		if carriage.OccupancyDataSourceID != firstSource || carriage.OccupancyVehicleID != firstVehicle {
+			return false
+		}
+	}
+	for _, carriage := range second.Carriages {
+		if carriage.OccupancyDataSourceID != secondSource || carriage.OccupancyVehicleID != secondVehicle {
+			return false
+		}
+	}
+	return true
+}
+
+func anonymousRailOccupancyObservedAt(carriages []ctdf.RailCarriage) time.Time {
+	var latest time.Time
+	for _, carriage := range carriages {
+		if carriage.OccupancyObservedAt.After(latest) {
+			latest = carriage.OccupancyObservedAt
+		}
+	}
+	return latest
+}
+
+func copyRailCarriageOccupancy(destination *ctdf.RailCarriage, loading ctdf.RailCarriage) {
+	destination.Occupancy = loading.Occupancy
+	destination.OccupancyStatus = loading.OccupancyStatus
+	destination.OccupancyObservedAt = loading.OccupancyObservedAt
+	destination.OccupancyDataSourceID = loading.OccupancyDataSourceID
+	destination.OccupancyVehicleID = loading.OccupancyVehicleID
+}
+
+func copyRailCarriageLoading(destination *ctdf.RailCarriage, loading ctdf.RailCarriage) {
+	if !loadingCarriageIsNewer(*destination, loading) {
+		if destination.Label == "" {
+			destination.Label = loading.Label
+		}
+		return
+	}
+	copyRailCarriageOccupancy(destination, loading)
+	if destination.Label == "" {
+		destination.Label = loading.Label
+	}
+}
+
+func loadingCarriageIsNewer(current, incoming ctdf.RailCarriage) bool {
+	if current.OccupancyDataSourceID == "" {
+		return true
+	}
+	if incoming.OccupancyObservedAt.IsZero() {
+		return current.OccupancyObservedAt.IsZero()
+	}
+	return current.OccupancyObservedAt.IsZero() || !incoming.OccupancyObservedAt.Before(current.OccupancyObservedAt)
+}
+
+func anonymousRailOccupancyTrain(train ctdf.RailTrain) bool {
+	if train.ID != "" || train.Position != 0 || len(train.Carriages) == 0 {
+		return false
+	}
+	for index, carriage := range train.Carriages {
+		if carriage.ID != "" || carriage.VehicleID != "" || carriage.VehiclePosition != index+1 || carriage.OccupancyDataSourceID == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func positionOnlyRailOccupancyTrain(train ctdf.RailTrain) bool {
+	if len(train.Carriages) == 0 {
+		return false
+	}
+	for _, carriage := range train.Carriages {
+		if carriage.ID != "" || carriage.VehicleID != "" || carriage.VehiclePosition <= 0 || carriage.OccupancyDataSourceID == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // Temporary name it FromRedis to avoid confusion with the mongo version of this function

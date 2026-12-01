@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -19,17 +20,24 @@ func (consumer *BatchConsumer) updateRealtimeJourney(journeyID string, vehicleUp
 	err := consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent)
 	if errors.Is(err, realtimestore.ErrRealtimeJourneyConflict) {
 		// Only compare against the watermark of this feed's admitted stream.
-		if vehicleUpdateEvent.LocalID != "" {
-			key := realtimeIdentificationMappingKey(vehicleUpdateEvent.LocalID)
-			latest, readErr := redis_client.Client.HGet(context.Background(), key, "last_updated").Int64()
-			if readErr == nil && latest > vehicleUpdateEvent.RecordedAt.UnixNano() {
-				return nil
-			}
+		if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, vehicleUpdateEvent.RecordedAt) {
+			return nil
 		}
 		// Recompute against the winning write while this delivery is still held.
 		return consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent)
 	}
 	return err
+}
+
+func realtimeEventSuperseded(localID string, observedAt time.Time) bool {
+	if localID == "" {
+		return false
+	}
+	if observedAt.IsZero() {
+		observedAt = time.Now()
+	}
+	latest, err := redis_client.Client.HGet(context.Background(), realtimeIdentificationMappingKey(localID), "last_updated").Int64()
+	return err == nil && latest > observedAt.UnixNano()
 }
 
 func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicleUpdateEvent *VehicleUpdateEvent) error {
@@ -39,7 +47,8 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		currentTime = time.Now()
 	}
 	update := vehicleUpdateEvent.VehicleLocationUpdate
-	if len(update.StopUpdates) == 0 && len(update.ActualStopUpdates) == 0 && update.Location.Type == "" {
+	if len(update.StopUpdates) == 0 && len(update.ActualStopUpdates) == 0 && update.Location.Type == "" &&
+		!hasRealtimeOccupancyData(update.Occupancy) && !hasRailCarriageData(update) && !update.ClearVehicleOccupancy {
 		return errors.New("realtime update has no stop predictions, actuals, or location")
 	}
 	serviceDate, err := time.Parse("2006-01-02", update.Timeframe)
@@ -54,8 +63,23 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if cachedJourney.Journey == nil {
 		return errors.New("tracked journey could not be loaded")
 	}
+	resolvedStopUpdates := make([]resolvedStopUpdate, 0, len(update.StopUpdates))
+	for _, stopUpdate := range update.StopUpdates {
+		resolvedStopUpdates = append(resolvedStopUpdates, resolvedStopUpdate{
+			update:           stopUpdate,
+			journeyStopIndex: resolveStopUpdateIndex(cachedJourney, stopUpdate),
+		})
+	}
+	hasTimingPredictions := false
+	for _, resolved := range resolvedStopUpdates {
+		if resolved.journeyStopIndex >= 0 && stopUpdateHasTimePrediction(resolved.update) {
+			hasTimingPredictions = true
+			break
+		}
+	}
 	performanceDateValid := cachedJourney.Journey.Availability == nil || cachedJourney.Journey.Availability.MatchDate(serviceDate)
-	if len(update.ActualStopUpdates) > 0 && len(update.StopUpdates) == 0 && update.Location.Type == "" {
+	if len(update.ActualStopUpdates) > 0 && len(update.StopUpdates) == 0 && update.Location.Type == "" &&
+		!hasRealtimeOccupancyData(update.Occupancy) && !hasRailCarriageData(update) && !update.ClearVehicleOccupancy {
 		// Retrospective actual-only messages contribute performance evidence but
 		// must not create or refresh a live realtime journey snapshot.
 		if !performanceDateValid {
@@ -87,8 +111,14 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		return err
 	}
 	realtimeJourney := snapshot.Journey
+	if realtimeJourney != nil {
+		realtimestore.ApplyRailDetailed(ctx, realtimeJourney)
+	}
+	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !hasPositiveCrowdingData(cachedJourney, update) {
+		return nil
+	}
 	realtimeJourneyReliability := ctdf.RealtimeJourneyReliabilityLocationWithoutTrack
-	if len(update.StopUpdates) > 0 {
+	if hasTimingPredictions {
 		realtimeJourneyReliability = ctdf.RealtimeJourneyReliabilityExternalProvided
 	}
 
@@ -129,6 +159,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		}
 		newRealtimeJourney = true
 	} else {
+		if !hasTimingPredictions {
+			realtimeJourneyReliability = realtimeJourney.Reliability
+		}
 		realtimeJourney.Journey = journey
 		realtimeJourney.Service = journey.Service
 		if realtimeJourney.VehicleRegistration != "" && update.VehicleRegistration != "" &&
@@ -137,10 +170,44 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			realtimeJourney.DetailedMotorvehicleInformation = ctdf.JourneyDetailedBus{}
 		}
 	}
+	if newRealtimeJourney {
+		realtimestore.ApplyRailDetailed(ctx, realtimeJourney)
+	}
 	realtimeJourney.JourneyRunDate = serviceDate
+	sourceDatasetID, sourceID := crowdingSourceIDs(vehicleUpdateEvent.DataSource)
+	previousVehicleID := realtimeJourney.VehicleRefs[sourceDatasetID]
+	previousVehicleObservedAt := realtimeJourney.VehicleRefObservedAt[sourceDatasetID]
+	if previousVehicleID == "" && realtimeJourney.DataSource != nil && realtimeJourney.DataSource.DatasetID == sourceDatasetID {
+		previousVehicleID = realtimeJourney.VehicleRef
+	}
+	if previousVehicleID == "" {
+		if realtimeJourney.Occupancy.DataSourceID == sourceID {
+			previousVehicleID = realtimeJourney.Occupancy.VehicleID
+		}
+		if previousVehicleID == "" {
+			previousVehicleID = railCarriageVehicleForSource(realtimeJourney, sourceID)
+		}
+		if previousVehicleID == "" {
+			for _, stop := range realtimeJourney.Stops {
+				if stop != nil && stop.Occupancy != nil && stop.Occupancy.DataSourceID == sourceID {
+					previousVehicleID = stop.Occupancy.VehicleID
+					break
+				}
+			}
+		}
+	}
+	if previousVehicleObservedAt.IsZero() {
+		previousVehicleObservedAt = latestCrowdingObservedAtForSource(realtimeJourney, sourceID)
+	}
+	crowdingFresh := previousVehicleObservedAt.IsZero() || !currentTime.Before(previousVehicleObservedAt)
+	railOccupancyChanged := false
+	if sourceDatasetID != "" && update.VehicleIdentifier != "" && previousVehicleID != "" && update.VehicleIdentifier != previousVehicleID &&
+		crowdingFresh {
+		railOccupancyChanged = clearRealtimeCrowdingForSource(realtimeJourney, sourceID, currentTime)
+	}
 
 	offset := realtimeJourney.Offset
-	if len(update.StopUpdates) > 0 {
+	if hasTimingPredictions {
 		offset = 0
 	}
 	var historyPosition journeyPositionMatch
@@ -152,7 +219,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	journeyStopUpdates := map[string]*ctdf.RealtimeJourneyStops{}
 	nextStopIndex := -1
 	// GPS can generate estimates when the feed supplies no stop predictions.
-	if len(update.StopUpdates) == 0 && positionMatched {
+	if !hasTimingPredictions && positionMatched {
 		pathIndex := historyPosition.PathIndex
 		origin, destination := cachedJourney.legEndpoints(journey, pathIndex)
 		nextStopIndex = pathIndex + 1
@@ -193,16 +260,16 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 				journeyStopUpdates[ctdf.RealtimeJourneyStopKey(stopUpdate.StopRef, stopUpdate.JourneyStopIndex)] = stopUpdate
 			}
 		}
-	} else {
-		nextOccurrence := map[string]int{}
-		for _, stopUpdate := range vehicleUpdateEvent.VehicleLocationUpdate.StopUpdates {
-			occurrences := cachedJourney.StopOccurrences[stopUpdate.StopID]
-			occurrence := nextOccurrence[stopUpdate.StopID]
-			if occurrence >= len(occurrences) {
+	} else if hasTimingPredictions {
+		for _, resolved := range resolvedStopUpdates {
+			stopUpdate := resolved.update
+			if !stopUpdateHasTimePrediction(stopUpdate) {
 				continue
 			}
-			journeyStopIndex := occurrences[occurrence]
-			nextOccurrence[stopUpdate.StopID] = occurrence + 1
+			journeyStopIndex := resolved.journeyStopIndex
+			if journeyStopIndex < 0 {
+				continue
+			}
 			arrivalTime := stopUpdate.ArrivalTime
 			departureTime := stopUpdate.DepartureTime
 			call := cachedJourney.stopCall(journey, journeyStopIndex)
@@ -221,28 +288,100 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			}
 
 			realtimeStop := &ctdf.RealtimeJourneyStops{
-				StopRef:          stopUpdate.StopID,
+				StopRef:          call.StopRef,
 				JourneyStopIndex: journeyStopIndex,
 				TimeType:         ctdf.RealtimeJourneyStopTimeEstimatedFuture,
 
 				ArrivalTime:   arrivalTime,
 				DepartureTime: departureTime,
 			}
-			journeyStopUpdates[ctdf.RealtimeJourneyStopKey(realtimeStop.StopRef, realtimeStop.JourneyStopIndex)] = realtimeStop
+			key := ctdf.RealtimeJourneyStopKey(realtimeStop.StopRef, realtimeStop.JourneyStopIndex)
+			if existing := journeyStopUpdates[key]; existing != nil {
+				if realtimeStop.ArrivalTime.IsZero() || realtimeStop.ArrivalTime.Year() == 1970 {
+					realtimeStop.ArrivalTime = existing.ArrivalTime
+				}
+				if realtimeStop.DepartureTime.IsZero() || realtimeStop.DepartureTime.Year() == 1970 {
+					realtimeStop.DepartureTime = existing.DepartureTime
+				}
+			}
+			journeyStopUpdates[key] = realtimeStop
 		}
 
 		if positionMatched {
 			nextStopIndex = historyPosition.PathIndex + 1
 		}
 	}
+	clearedStopOccupancy := make(map[string]struct{})
+	for _, resolved := range resolvedStopUpdates {
+		if !crowdingFresh {
+			continue
+		}
+		if resolved.journeyStopIndex < 0 || (resolved.update.Occupancy == nil && !resolved.update.ClearOccupancy && !resolved.update.ClearBoardingRestriction) {
+			continue
+		}
+		call := cachedJourney.stopCall(journey, resolved.journeyStopIndex)
+		if call == nil {
+			continue
+		}
+		key := ctdf.RealtimeJourneyStopKey(call.StopRef, resolved.journeyStopIndex)
+		stop := journeyStopUpdates[key]
+		if stop == nil {
+			if existing := realtimeJourney.RealtimeStop(call.StopRef, resolved.journeyStopIndex); existing != nil {
+				copy := *existing
+				stop = &copy
+			}
+		}
+		if stop == nil && resolved.update.Occupancy == nil &&
+			(resolved.update.ClearOccupancy || resolved.update.ClearBoardingRestriction) {
+			continue
+		}
+		if stop == nil {
+			stop = &ctdf.RealtimeJourneyStops{
+				StopRef: call.StopRef, JourneyStopIndex: resolved.journeyStopIndex,
+				TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture,
+			}
+		}
+		if stop.Occupancy == nil {
+			if existing := realtimeJourney.RealtimeStop(call.StopRef, resolved.journeyStopIndex); existing != nil {
+				stop.Occupancy = existing.Occupancy
+			}
+		}
+		if resolved.update.ClearOccupancy {
+			if stop.Occupancy != nil && stop.Occupancy.DataSourceID == sourceID &&
+				(resolved.update.ClearOccupancyTiming == "" || stop.Occupancy.Timing == resolved.update.ClearOccupancyTiming) &&
+				(stop.Occupancy.VehicleID == "" || update.VehicleIdentifier == "" || stop.Occupancy.VehicleID == update.VehicleIdentifier) &&
+				(stop.Occupancy.ObservedAt.IsZero() || !currentTime.Before(stop.Occupancy.ObservedAt)) {
+				stop.Occupancy = nil
+				clearedStopOccupancy[key] = struct{}{}
+			}
+		}
+		if resolved.update.ClearBoardingRestriction {
+			if clearRealtimeStopBoardingRestriction(stop, sourceID, update.VehicleIdentifier, currentTime) && stop.Occupancy == nil {
+				clearedStopOccupancy[key] = struct{}{}
+			}
+		}
+		if resolved.update.Occupancy != nil {
+			incoming := *resolved.update.Occupancy
+			incoming.ObservedAt = currentTime
+			incoming.DataSourceID = sourceID
+			incoming.VehicleID = update.VehicleIdentifier
+			stop.Occupancy = mergeStopOccupancy(stop.Occupancy, &incoming)
+			delete(clearedStopOccupancy, key)
+		}
+		journeyStopUpdates[key] = stop
+	}
 
 	if realtimeJourney.Stops == nil {
 		realtimeJourney.Stops = map[string]*ctdf.RealtimeJourneyStops{}
 	}
 	for key, stop := range journeyStopUpdates {
+		_, explicitlyCleared := clearedStopOccupancy[key]
+		if existing := realtimeJourney.RealtimeStop(stop.StopRef, stop.JourneyStopIndex); existing != nil && stop.Occupancy == nil && !explicitlyCleared {
+			stop.Occupancy = existing.Occupancy
+		}
 		realtimeJourney.Stops[key] = stop
 	}
-	if nextStopIndex < 0 && len(journeyStopUpdates) > 0 {
+	if nextStopIndex < 0 && (hasTimingPredictions || positionMatched) && len(journeyStopUpdates) > 0 {
 		inferred := nextStopAt(realtimeJourney, cachedJourney.StopOccurrences, serviceDate, journeyTimezone, currentTime)
 		// Time estimates alone must not move a tracked run backwards.
 		if realtimeJourney.NextStopRef == "" || inferred >= realtimeJourney.NextStopIndex {
@@ -261,11 +400,25 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		}
 	}
 
-	realtimeJourney.ModificationDateTime = currentTime
-	realtimeJourney.Occupancy = vehicleUpdateEvent.VehicleLocationUpdate.Occupancy
+	if realtimeJourney.ModificationDateTime.IsZero() || currentTime.After(realtimeJourney.ModificationDateTime) {
+		realtimeJourney.ModificationDateTime = currentTime
+	}
+	if crowdingFresh {
+		applyRealtimeJourneyOccupancy(realtimeJourney, update.Occupancy, update.ClearVehicleOccupancy, sourceID, update.VehicleIdentifier, currentTime)
+		railOccupancyChanged = applyRailCarriageOccupancy(
+			realtimeJourney,
+			update.DetailedRailInformation,
+			update.ClearRailCarriageOccupancy,
+			sourceID,
+			update.VehicleIdentifier,
+			currentTime,
+		) || railOccupancyChanged
+	}
 	realtimeJourney.Reliability = realtimeJourneyReliability
-	realtimeJourney.RecordVehicleRef(update.VehicleIdentifier, vehicleUpdateEvent.DataSource)
-	realtimeJourney.DataSource = vehicleUpdateEvent.DataSource
+	if crowdingFresh {
+		realtimeJourney.RecordVehicleRefAt(update.VehicleIdentifier, vehicleUpdateEvent.DataSource, currentTime)
+		realtimeJourney.DataSource = vehicleUpdateEvent.DataSource
+	}
 
 	realtimeJourney.Offset = offset
 
@@ -282,12 +435,244 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		// the admission watermark with the commit.
 		return saveErr
 	}
+	if railOccupancyChanged {
+		if update.ClearRailCarriageOccupancy || vehicleChanged {
+			if err := realtimestore.ClearRailDetailedLoadingSourceAt(ctx, realtimeJourneyIdentifier, sourceID, currentTime); err != nil {
+				return err
+			}
+		}
+		if update.DetailedRailInformation != nil {
+			if err := realtimestore.UpdateRailDetailedLoading(ctx, realtimeJourneyIdentifier, realtimeJourney.DetailedRailInformation); err != nil {
+				return err
+			}
+		}
+	}
 	telemetry.CommittedEvent(currentTime)
 
 	if historyKey != "" && historyPosition.HasTrackMatch {
 		storeVehicleJourneyHistory(ctx, historyKey, currentTime, journeyID, historyPosition.JourneyProgress)
 	}
 	return nil
+}
+
+func hasRealtimeOccupancyData(occupancy ctdf.RealtimeJourneyOccupancy) bool {
+	return occupancy.OccupancyAvailable || occupancy.SeatedInformation || occupancy.WheelchairInformation
+}
+
+func applyRealtimeJourneyOccupancy(realtimeJourney *ctdf.RealtimeJourney, incoming ctdf.RealtimeJourneyOccupancy, clear bool, sourceID, vehicleID string, observedAt time.Time) {
+	if realtimeJourney == nil {
+		return
+	}
+	if hasRealtimeOccupancyData(incoming) {
+		incoming.ObservedAt = observedAt
+		incoming.DataSourceID = sourceID
+		incoming.VehicleID = vehicleID
+		if shouldAcceptCrowding(realtimeJourney.Occupancy.ObservedAt, incoming.ObservedAt) {
+			if incoming.OccupancyAvailable || !realtimeJourney.Occupancy.OccupancyAvailable {
+				realtimeJourney.Occupancy = incoming
+				realtimeJourney.DarwinFormationLoadingSummaryFID = ""
+			} else {
+				current := realtimeJourney.Occupancy
+				if incoming.SeatedInformation {
+					current.SeatedInformation = true
+					current.SeatedOccupancy = incoming.SeatedOccupancy
+					current.SeatedCapacity = incoming.SeatedCapacity
+				}
+				if incoming.WheelchairInformation {
+					current.WheelchairInformation = true
+					current.WheelchairOccupancy = incoming.WheelchairOccupancy
+					current.WheelchairCapacity = incoming.WheelchairCapacity
+				}
+				realtimeJourney.Occupancy = current
+			}
+		}
+	}
+	if !clear || incoming.OccupancyAvailable || realtimeJourney.Occupancy.DataSourceID != sourceID ||
+		(realtimeJourney.Occupancy.VehicleID != "" && vehicleID != "" && realtimeJourney.Occupancy.VehicleID != vehicleID) ||
+		(!realtimeJourney.Occupancy.ObservedAt.IsZero() && observedAt.Before(realtimeJourney.Occupancy.ObservedAt)) {
+		return
+	}
+
+	if incoming.SeatedInformation || incoming.WheelchairInformation {
+		incoming.OccupancyAvailable = false
+		incoming.ActualValues = false
+		incoming.TotalPercentageOccupancy = 0
+		incoming.Capacity = 0
+		incoming.Occupancy = 0
+		incoming.ObservedAt = observedAt
+		incoming.DataSourceID = sourceID
+		incoming.VehicleID = vehicleID
+		realtimeJourney.Occupancy = incoming
+	} else {
+		realtimeJourney.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+	}
+	realtimeJourney.DarwinFormationLoadingSummaryFID = ""
+}
+
+type resolvedStopUpdate struct {
+	update           VehicleLocationEventStopUpdate
+	journeyStopIndex int
+}
+
+func stopUpdateHasTimePrediction(update VehicleLocationEventStopUpdate) bool {
+	return isRealtimePredictionTime(update.ArrivalTime) || isRealtimePredictionTime(update.DepartureTime) ||
+		update.ArrivalOffset != 0 || update.DepartureOffset != 0 || update.HasArrivalOffset || update.HasDepartureOffset
+}
+
+func isRealtimePredictionTime(value time.Time) bool {
+	return !value.IsZero() && value.Year() != 1970
+}
+
+func resolveStopUpdateIndex(cachedJourney *cachedTrackedJourney, update VehicleLocationEventStopUpdate) int {
+	if cachedJourney == nil || cachedJourney.Journey == nil {
+		return -1
+	}
+	index := -1
+	if update.HasJourneyStopIndex {
+		if call := cachedJourney.stopCall(cachedJourney.Journey, update.JourneyStopIndex); call != nil && (update.StopID == "" || call.StopRef == update.StopID) {
+			index = update.JourneyStopIndex
+		}
+	}
+	if index < 0 && update.HasStopSequence {
+		if sequenceIndex, exists := cachedJourney.GTFSStopSequences[update.StopSequence]; exists && sequenceIndex >= 0 {
+			if call := cachedJourney.stopCall(cachedJourney.Journey, sequenceIndex); call != nil && (update.StopID == "" || call.StopRef == update.StopID) {
+				index = sequenceIndex
+			}
+		}
+	}
+	if index >= 0 {
+		return index
+	}
+	if update.StopID == "" {
+		return -1
+	}
+	occurrences := cachedJourney.StopOccurrences[update.StopID]
+	if len(occurrences) == 1 {
+		return occurrences[0]
+	}
+	if update.HasJourneyStopIndex || update.HasStopSequence {
+		// An explicit but unmatched locator must not silently select the first
+		// call when a journey visits the same stop more than once.
+		return -1
+	}
+	// A stop ID without an occurrence locator is ambiguous on a loop.
+	return -1
+}
+
+func crowdingSourceIDs(source *ctdf.DataSourceReference) (datasetID, sourceID string) {
+	if source == nil {
+		return "", ""
+	}
+	datasetID = source.DatasetID
+	if datasetID != "" {
+		sourceID = source.ProviderID + ":" + datasetID
+	}
+	return datasetID, sourceID
+}
+
+func clearRealtimeCrowdingForSource(journey *ctdf.RealtimeJourney, sourceID string, observedAt time.Time) bool {
+	if journey == nil || sourceID == "" {
+		return false
+	}
+	changed := false
+	if journey.Occupancy.DataSourceID == sourceID {
+		journey.Occupancy = ctdf.RealtimeJourneyOccupancy{}
+		journey.DarwinFormationLoadingSummaryFID = ""
+		changed = true
+	}
+	changed = clearRailCarriageOccupancyForSource(journey, sourceID, "", observedAt) || changed
+	for key, stop := range journey.Stops {
+		if stop != nil && stop.Occupancy != nil && stop.Occupancy.DataSourceID == sourceID {
+			copy := *stop
+			copy.Occupancy = nil
+			journey.Stops[key] = &copy
+			changed = true
+		}
+	}
+	return changed
+}
+
+func latestCrowdingObservedAtForSource(journey *ctdf.RealtimeJourney, sourceID string) time.Time {
+	if journey == nil || sourceID == "" {
+		return time.Time{}
+	}
+	latest := time.Time{}
+	if journey.Occupancy.DataSourceID == sourceID && journey.Occupancy.ObservedAt.After(latest) {
+		latest = journey.Occupancy.ObservedAt
+	}
+	for _, train := range journey.DetailedRailInformation.Trains {
+		for _, carriage := range train.Carriages {
+			if carriage.OccupancyDataSourceID == sourceID && carriage.OccupancyObservedAt.After(latest) {
+				latest = carriage.OccupancyObservedAt
+			}
+		}
+	}
+	for _, stop := range journey.Stops {
+		if stop != nil && stop.Occupancy != nil && stop.Occupancy.DataSourceID == sourceID && stop.Occupancy.ObservedAt.After(latest) {
+			latest = stop.Occupancy.ObservedAt
+		}
+	}
+	return latest
+}
+
+func shouldAcceptCrowding(existingAt, incomingAt time.Time) bool {
+	return existingAt.IsZero() || incomingAt.IsZero() || !incomingAt.Before(existingAt)
+}
+
+func mergeStopOccupancy(existing, incoming *ctdf.RealtimeJourneyStopOccupancy) *ctdf.RealtimeJourneyStopOccupancy {
+	if incoming == nil {
+		return existing
+	}
+	if existing == nil {
+		return incoming
+	}
+	if strings.EqualFold(existing.Timing, "AfterDeparture") && strings.EqualFold(incoming.Timing, "Arrival") &&
+		strings.EqualFold(incoming.PercentageType, "Estimated") {
+		return existing
+	}
+	if shouldAcceptCrowding(existing.ObservedAt, incoming.ObservedAt) {
+		merged := *incoming
+		if existing.DataSourceID == incoming.DataSourceID && existing.VehicleID == incoming.VehicleID && strings.EqualFold(existing.Timing, incoming.Timing) {
+			if merged.Percentage == nil {
+				merged.Percentage = existing.Percentage
+				if merged.PercentageType == "" {
+					merged.PercentageType = existing.PercentageType
+				}
+			}
+			if !isPassengerRestrictionStatus(merged.Status) && isPassengerRestrictionStatus(existing.Status) {
+				merged.Status = existing.Status
+			}
+		}
+		return &merged
+	}
+	return existing
+}
+
+func isPassengerRestrictionStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "NOT_BOARDABLE", "NOT_ACCEPTING_PASSENGERS":
+		return true
+	default:
+		return false
+	}
+}
+
+func clearRealtimeStopBoardingRestriction(stop *ctdf.RealtimeJourneyStops, sourceID, vehicleID string, observedAt time.Time) bool {
+	if stop == nil || stop.Occupancy == nil || !strings.EqualFold(stop.Occupancy.Status, "NOT_BOARDABLE") ||
+		stop.Occupancy.DataSourceID != sourceID ||
+		(stop.Occupancy.VehicleID != "" && vehicleID != "" && stop.Occupancy.VehicleID != vehicleID) ||
+		(!stop.Occupancy.ObservedAt.IsZero() && observedAt.Before(stop.Occupancy.ObservedAt)) {
+		return false
+	}
+	if stop.Occupancy.Percentage == nil {
+		stop.Occupancy = nil
+	} else {
+		updated := *stop.Occupancy
+		updated.Status = ""
+		updated.ObservedAt = observedAt
+		stop.Occupancy = &updated
+	}
+	return true
 }
 
 // queueActualStopObservations captures only explicit provider actuals. Stop

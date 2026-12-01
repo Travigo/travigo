@@ -30,6 +30,15 @@ datasets:
     locationonly: "true"
   supportedobjects:
     realtimejourneys: true
+- identifier: gtfs-realtime-passenger-counting
+  format: gtfs-realtime
+  source: "https://gtfs.adelaidemetro.com.au/v2/realtime/vehicle_positions"
+  linkeddataset: au-adelaide-metro-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
 - identifier: gtfs-realtime-alerts
   format: gtfs-realtime
   source: "https://gtfs.adelaidemetro.com.au/v1/realtime/service_alerts"

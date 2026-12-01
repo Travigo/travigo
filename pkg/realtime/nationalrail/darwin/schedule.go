@@ -20,6 +20,7 @@ type ScheduleStop struct {
 	Type     string
 	Tiploc   string `xml:"tpl,attr"`
 	Activity string `xml:"act,attr"`
+	FID      string `xml:"fid,attr"`
 
 	PublicDeparture  string `xml:"ptd,attr"`
 	WorkingDeparture string `xml:"wtd,attr"`
