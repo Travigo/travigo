@@ -158,6 +158,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			log.Warn().Err(err).Msg("Discarding malformed realtime event")
 			continue
 		}
+		telemetry.QueueWaitEvent(vehicleUpdateEvent.SubmittedAt)
 		// Legacy queue payloads have no submission time, so discard them with stale
 		// events to let pre-upgrade backlog drain promptly.
 		if vehicleUpdateEvent.SubmittedAt.IsZero() || time.Since(vehicleUpdateEvent.SubmittedAt) > maxSubmittedEventAge {

@@ -101,20 +101,31 @@ func Add(c Counter, n int64) { counters[c].Add(n) }
 
 var committedAge measurement
 var age measurement
+var queueWaitAge measurement
 var progress atomic.Int64
 
 func HandledEvent(recorded time.Time) {
 	Add(Handled, 1)
 	progress.Store(time.Now().UnixMilli())
-	if !recorded.IsZero() {
-		d := time.Since(recorded)
-		if d < 0 {
-			d = 0
-		}
-		age.count.Add(1)
-		age.total.Add(d.Milliseconds())
-		maximum(&age.max, d.Milliseconds())
+	recordAge(&age, recorded)
+}
+
+// QueueWaitEvent records time from producer submission to consumer handling.
+func QueueWaitEvent(submitted time.Time) {
+	recordAge(&queueWaitAge, submitted)
+}
+
+func recordAge(m *measurement, timestamp time.Time) {
+	if timestamp.IsZero() {
+		return
 	}
+	d := time.Since(timestamp)
+	if d < 0 {
+		d = 0
+	}
+	m.count.Add(1)
+	m.total.Add(d.Milliseconds())
+	maximum(&m.max, d.Milliseconds())
 }
 
 type Timing struct {
@@ -130,13 +141,18 @@ type Report struct {
 	Counters            map[string]int64              `json:"counters"`
 	CommittedEventAge   AgeTiming                     `json:"committed_event_age"`
 	HandledEventAge     AgeTiming                     `json:"handled_event_age"`
+	QueueWaitAge        AgeTiming                     `json:"queue_wait_age"`
 	LastHandledUnixMS   int64                         `json:"last_handled_unix_ms"`
 	TrackedJourneyLoads JourneyLoadSample             `json:"tracked_journey_load_sample"`
 	SiriMatching        map[string]SiriFallbackReport `json:"siri_matching"`
 }
 
 func Snapshot() Report {
-	r := Report{Stages: map[string]Timing{}, Counters: map[string]int64{}, HandledEventAge: ageTiming(&age), LastHandledUnixMS: progress.Load(), CommittedEventAge: ageTiming(&committedAge)}
+	r := Report{
+		Stages: map[string]Timing{}, Counters: map[string]int64{},
+		HandledEventAge: ageTiming(&age), QueueWaitAge: ageTiming(&queueWaitAge),
+		LastHandledUnixMS: progress.Load(), CommittedEventAge: ageTiming(&committedAge),
+	}
 	for i, name := range names {
 		r.Stages[name] = timing(&stages[i])
 	}
@@ -203,16 +219,7 @@ func Progress() []ConsumerProgress {
 // Commit means the trip snapshot or location write returned success. It does
 // not imply atomic location/history/event publication (covered by Set L).
 func CommittedEvent(recorded time.Time) {
-	if recorded.IsZero() {
-		return
-	}
-	d := time.Since(recorded)
-	if d < 0 {
-		d = 0
-	}
-	committedAge.count.Add(1)
-	committedAge.total.Add(d.Milliseconds())
-	maximum(&committedAge.max, d.Milliseconds())
+	recordAge(&committedAge, recorded)
 }
 
 // Event ages can span days during replay; milliseconds avoid overflowing totals

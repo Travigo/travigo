@@ -11,7 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const realtimeQueueReadyLimit = 40000
+const realtimeQueueReadyLimit = 200000
 
 // Feed workers share a short-lived queue depth sample but wait independently.
 var realtimeQueueState realtimeQueueDepth
