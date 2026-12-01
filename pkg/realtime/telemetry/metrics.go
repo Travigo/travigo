@@ -159,26 +159,33 @@ const (
 	DatasetEventMatched
 	DatasetEventUnmatched
 	DatasetEventNoUsableUpdate
-	DatasetEventUpdated
+	DatasetEventHandlerSucceeded
 	DatasetEventUpdateFailed
+	DatasetEventPersisted
+	DatasetEventNoResolvedPrediction
+	DatasetEventSuperseded
 )
 
 // DatasetProcessing is cumulative, process-local journey event telemetry keyed
 // by the source dataset ID. It lets operators distinguish queue delivery,
 // matching, and persistence outcomes without storing trip-level identifiers.
 type DatasetProcessing struct {
-	Received       int64 `json:"received"`
-	Stale          int64 `json:"stale"`
-	Matched        int64 `json:"matched"`
-	Unmatched      int64 `json:"unmatched"`
-	NoUsableUpdate int64 `json:"no_usable_update"`
-	Updated        int64 `json:"updated"`
-	UpdateFailed   int64 `json:"update_failed"`
+	Received             int64 `json:"received"`
+	Stale                int64 `json:"stale"`
+	Matched              int64 `json:"matched"`
+	Unmatched            int64 `json:"unmatched"`
+	NoUsableUpdate       int64 `json:"no_usable_update"`
+	HandlerSucceeded     int64 `json:"handler_succeeded"`
+	UpdateFailed         int64 `json:"update_failed"`
+	Persisted            int64 `json:"persisted"`
+	NoResolvedPrediction int64 `json:"no_resolved_prediction"`
+	Superseded           int64 `json:"superseded"`
 }
 
 type datasetProcessingCounters struct {
-	received, stale, matched, unmatched   atomic.Int64
-	noUsableUpdate, updated, updateFailed atomic.Int64
+	received, stale, matched, unmatched            atomic.Int64
+	noUsableUpdate, handlerSucceeded, updateFailed atomic.Int64
+	persisted, noResolvedPrediction, superseded    atomic.Int64
 }
 
 const maxDatasetProcessingEntries = 1024
@@ -223,10 +230,16 @@ func RecordDatasetProcessing(datasetID string, outcome DatasetProcessingOutcome)
 		counters.unmatched.Add(1)
 	case DatasetEventNoUsableUpdate:
 		counters.noUsableUpdate.Add(1)
-	case DatasetEventUpdated:
-		counters.updated.Add(1)
+	case DatasetEventHandlerSucceeded:
+		counters.handlerSucceeded.Add(1)
 	case DatasetEventUpdateFailed:
 		counters.updateFailed.Add(1)
+	case DatasetEventPersisted:
+		counters.persisted.Add(1)
+	case DatasetEventNoResolvedPrediction:
+		counters.noResolvedPrediction.Add(1)
+	case DatasetEventSuperseded:
+		counters.superseded.Add(1)
 	}
 }
 
@@ -239,8 +252,9 @@ func datasetProcessingSnapshot() map[string]DatasetProcessing {
 		result[datasetID] = DatasetProcessing{
 			Received: counters.received.Load(), Stale: counters.stale.Load(),
 			Matched: counters.matched.Load(), Unmatched: counters.unmatched.Load(),
-			NoUsableUpdate: counters.noUsableUpdate.Load(), Updated: counters.updated.Load(),
-			UpdateFailed: counters.updateFailed.Load(),
+			NoUsableUpdate: counters.noUsableUpdate.Load(), HandlerSucceeded: counters.handlerSucceeded.Load(),
+			UpdateFailed: counters.updateFailed.Load(), Persisted: counters.persisted.Load(),
+			NoResolvedPrediction: counters.noResolvedPrediction.Load(), Superseded: counters.superseded.Load(),
 		}
 	}
 	return result

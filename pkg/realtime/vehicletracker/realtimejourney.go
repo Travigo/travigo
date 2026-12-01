@@ -21,6 +21,7 @@ func (consumer *BatchConsumer) updateRealtimeJourney(journeyID string, vehicleUp
 	if errors.Is(err, realtimestore.ErrRealtimeJourneyConflict) {
 		// Only compare against the watermark of this feed's admitted stream.
 		if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, vehicleUpdateEvent.RecordedAt) {
+			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
 			return nil
 		}
 		// Recompute against the winning write while this delivery is still held.
@@ -114,6 +115,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		realtimestore.ApplyRailDetailed(ctx, realtimeJourney)
 	}
 	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !hasPositiveCrowdingData(cachedJourney, update) {
+		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoResolvedPrediction)
 		return nil
 	}
 	realtimeJourneyReliability := ctdf.RealtimeJourneyReliabilityLocationWithoutTrack
@@ -434,6 +436,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		// the admission watermark with the commit.
 		return saveErr
 	}
+	recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventPersisted)
 	if railOccupancyChanged {
 		if update.ClearRailCarriageOccupancy || vehicleChanged {
 			if err := realtimestore.ClearRailDetailedLoadingSourceAt(ctx, realtimeJourneyIdentifier, sourceID, currentTime); err != nil {

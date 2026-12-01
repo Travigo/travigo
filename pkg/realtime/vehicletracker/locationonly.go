@@ -18,6 +18,7 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 		currentTime = time.Now()
 	}
 	if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, currentTime) {
+		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
 		return nil
 	}
 
@@ -26,8 +27,10 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 		return crowdingErr
 	}
 	if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, currentTime) {
+		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
 		return nil
 	}
+	persisted := crowdingUpdated
 	if update.Location.Type != "" {
 		start := time.Now()
 		err := realtimestore.UpdateLocation(
@@ -41,6 +44,10 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 		if err != nil {
 			return err
 		}
+		persisted = true
+	}
+	if persisted {
+		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventPersisted)
 	}
 	if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly && (update.Location.Type != "" || crowdingUpdated) {
 		telemetry.CommittedEvent(currentTime)

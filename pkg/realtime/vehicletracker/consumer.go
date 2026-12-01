@@ -229,7 +229,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 						log.Error().Err(err).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).
 							Str("local_id", vehicleUpdateEvent.LocalID).Msg("Failed to update realtime journey")
 					} else if hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
-						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdated)
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventHandlerSucceeded)
 					}
 				} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly {
 					err := consumer.updateRealtimeJourneyLocationOnly(identifiedJourneyID, vehicleUpdateEvent)
@@ -238,7 +238,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdateFailed)
 						log.Error().Err(err).Msg("Failed to update realtime journey location only")
 					} else {
-						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdated)
+						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventHandlerSucceeded)
 					}
 				}
 				switch vehicleUpdateEvent.SourceType {
