@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/journeytracks"
 	"github.com/travigo/travigo/pkg/tflapi"
+	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 )
@@ -42,8 +42,12 @@ func (*Format) ImportAPI(dataset datasets.DataSet, source *ctdf.DataSourceRefere
 	if configured := strings.TrimSpace(dataset.CustomConfig["modes"]); configured != "" {
 		modes = strings.Split(configured, ",")
 	}
+	appKey, err := util.GetSecret("providers.uk.tfl.apiKey")
+	if err != nil {
+		return datasets.DataImportReport{}, fmt.Errorf("load TfL API key: %w", err)
+	}
 	count, err := ImportRoutes(context.Background(), Options{
-		AppKey: os.Getenv("TRAVIGO_TFL_API_KEY"), Modes: modes,
+		AppKey: appKey, Modes: modes,
 		MaxConcurrency: 8, RequestInterval: 160 * time.Millisecond,
 	}, source)
 	return datasets.DataImportReport{ImportedJourneyTracks: count}, err
@@ -92,7 +96,7 @@ type stopResolver struct {
 
 func ImportRoutes(ctx context.Context, options Options, source *ctdf.DataSourceReference) (int, error) {
 	if options.AppKey == "" {
-		return 0, errors.New("TRAVIGO_TFL_API_KEY is required")
+		return 0, errors.New("providers.uk.tfl.apiKey is required")
 	}
 	if len(options.Modes) == 0 {
 		options.Modes = DefaultModes

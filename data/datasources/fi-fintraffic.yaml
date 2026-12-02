@@ -29,4 +29,4 @@ datasets:
 #     servicealerts: true
 #   sourceauthentication:
 #     header:
-#       x-api-key: TRAVIGO_FI_FINTRAFFIC_API_KEY
+#       x-api-key: providers.fi.fintraffic.apiKey

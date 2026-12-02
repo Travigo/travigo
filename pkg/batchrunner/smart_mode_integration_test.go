@@ -65,13 +65,11 @@ func TestStagedSourceImportPreservesPublisherETagAndHash(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	mt.Run("publisher to PVC to child importer", func(mt *mtest.T) {
 		const (
-			runID    = "20261111-020000-000000000"
-			oldETag  = `"previous-export"`
-			newETag  = `"new-export"`
-			feed     = `{"TIPLOCDATA":[]}`
-			tokenEnv = "TRAVIGO_TEST_PUBLISHER_TOKEN"
+			runID   = "20261111-020000-000000000"
+			oldETag = `"previous-export"`
+			newETag = `"new-export"`
+			feed    = `{"TIPLOCDATA":[]}`
 		)
-		mt.Setenv(tokenEnv, "publisher-secret")
 		var providerRequests, artifactRequests atomic.Int32
 		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			providerRequests.Add(1)
@@ -103,11 +101,13 @@ func TestStagedSourceImportPreservesPublisherETagAndHash(t *testing.T) {
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = previousDB })
 		dataset := &datasets.DataSet{
-			Identifier:           "test-corpus",
-			Format:               datasets.DataSetFormatNetworkRailCorpus,
-			Source:               provider.URL,
-			SourceAuthentication: &datasets.SourceAuthentication{AuthHeader: tokenEnv},
-			SupportedObjects:     datasets.SupportedObjects{Stops: true},
+			Identifier: "test-corpus",
+			Format:     datasets.DataSetFormatNetworkRailCorpus,
+			Source:     provider.URL,
+			SourceAuthentication: &datasets.SourceAuthentication{HeaderValues: map[string]string{
+				"Authorization": "Bearer publisher-secret",
+			}},
+			SupportedObjects: datasets.SupportedObjects{Stops: true},
 		}
 		previousVersion := bson.D{
 			{Key: "dataset", Value: dataset.Identifier},

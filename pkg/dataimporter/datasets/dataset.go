@@ -42,9 +42,11 @@ type DataSet struct {
 }
 
 type SourceAuthentication struct {
+	// Query, Header, Basic, and AuthHeader values point to dot-separated paths
+	// in secrets.sops.yaml. HeaderValues contains literal, non-secret headers.
 	Query  map[string]string
 	Header map[string]string
-	// HeaderPrefix is prepended to the environment-backed value for a header.
+	// HeaderPrefix is prepended to the SOPS-backed value for a header.
 	HeaderPrefix map[string]string `yaml:"headerprefix"`
 	// HeaderValues contains literal, non-secret request headers.
 	HeaderValues map[string]string `yaml:"headervalues"`

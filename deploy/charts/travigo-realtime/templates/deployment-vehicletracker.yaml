@@ -48,14 +48,9 @@ spec:
               value: {{ .Values.tracker.consumers | quote }}
             - name: TRAVIGO_TRACKER_JOURNEY_CACHE_MIB
               value: {{ .Values.tracker.journeyCacheMiB | quote }}
-            - name: TRAVIGO_DVLA_VES_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.dvla.vesApiKeySecret | quote }}
-                  key: api_key
-                  optional: true
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-realtime.sops.env" . | nindent 12 }}
             - name: TRAVIGO_MONGODB_CONNECTION
               valueFrom:
                 secretKeyRef:
@@ -64,14 +59,6 @@ spec:
                   optional: false
             - name: TRAVIGO_MONGODB_DATABASE
               value: {{ $.Values.database.database }}
-            # - name: TRAVIGO_REALTIME_MONGODB_CONNECTION
-            #   valueFrom:
-            #     secretKeyRef:
-            #       name: {{ $.Values.database.realtime.connectionStringSecret }}
-            #       key: connectionString.standard
-            #       optional: false
-            # - name: TRAVIGO_REALTIME_MONGODB_DATABASE
-            #   value: {{ $.Values.database.realtime.database }}
             - name: TRAVIGO_REDIS_ADDRESS
               value: {{ $.Values.redis.address }}
             - name: TRAVIGO_REDIS_PASSWORD
@@ -96,6 +83,10 @@ spec:
                   optional: false
           resources:
             {{- toYaml .Values.tracker.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "travigo-realtime.sops.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "travigo-realtime.sops.volumes" . | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -9,7 +9,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/bus-gtfs-static.zip"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   datasetsize: large
   supportedobjects:
     stops: true
@@ -21,7 +21,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/rail-gtfs-static.zip"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   datasetsize: medium
   supportedobjects:
     stops: true
@@ -33,7 +33,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/bus-gtfsrt-tripupdates.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-bus-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -43,7 +43,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/bus-gtfsrt-vehiclepositions.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-bus-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -55,7 +55,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/bus-gtfsrt-alerts.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-bus-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -65,7 +65,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/rail-gtfsrt-tripupdates.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-rail-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -75,7 +75,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/rail-gtfsrt-vehiclepositions.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-rail-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -87,7 +87,7 @@ datasets:
   source: "https://api.wmata.com/gtfs/rail-gtfsrt-alerts.pb"
   sourceauthentication:
     header:
-      api_key: TRAVIGO_WMATA_API_KEY
+      api_key: providers.us.wmata.apiKey
   linkeddataset: us-wmata-rail-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

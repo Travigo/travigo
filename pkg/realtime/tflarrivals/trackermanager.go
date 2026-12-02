@@ -17,12 +17,11 @@ type TrackerManager struct {
 func (t TrackerManager) Run(getRoutes bool) {
 	log.Info().Msg("Starting TfL Arrivals & Distuptions Tracker")
 
-	env := util.GetEnvironmentVariables()
-
-	if env["TRAVIGO_TFL_API_KEY"] == "" {
-		log.Fatal().Msg("\"TRAVIGO_TFL_API_KEY\" not set in environment")
+	apiKey, err := util.GetSecret("providers.uk.tfl.apiKey")
+	if err != nil {
+		log.Fatal().Err(err).Msg("Failed to load TfL API key")
 	}
-	TfLAppKey = env["TRAVIGO_TFL_API_KEY"]
+	TfLAppKey = apiKey
 
 	// Cache state is initialized at package scope and refreshed on expiry.
 

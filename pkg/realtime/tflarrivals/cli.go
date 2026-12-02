@@ -127,7 +127,9 @@ func RegisterCLI() *cli.Command {
 						return err
 					}
 
-					dataaggregator.Setup()
+					if err := dataaggregator.Setup(); err != nil {
+						return err
+					}
 
 					trackerManager := TrackerManager{
 						Modes: []*TfLMode{

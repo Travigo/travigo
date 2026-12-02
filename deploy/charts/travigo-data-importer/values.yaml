@@ -17,56 +17,6 @@ elasticsearch:
   address: "https://primary-es-http.elastic:9200"
   accountSecret: "travigo-elasticsearch-user"
 
-bods:
-  apiKeySecret: travigo-bods-api
-
-tfl:
-  apiKeySecret: travigo-tfl-api-key
-
-ie_nationaltransport:
-  apiKeySecret: travigo-ie-nationaltransport-api
-
-se_trafiklab:
-  staticSecret: travigo-trafiklab-sweden-static
-  realtimeSecret: travigo-trafiklab-sweden-realtime
-
-jp_odpt:
-  apiKeySecret: travigo-odtp-japan-gtfs
-
-ch_opentransportdata:
-  apiKeySecret: travigo-ch-opentransportdata
-  saApiKeySecret: travigo-ch-opentransportdata-sa
-
-translink:
-  apiKeySecret: travigo-translink-api-key
-
-wmata:
-  apiKeySecret: travigo-wmata-api-key
-
-trimet:
-  appIDSecret: travigo-trimet-app-id
-
-fr_idfm:
-  apiKeySecret: travigo-fr-idfm-api-key
-
-# Create these Kubernetes Secrets after registering for each provider key; each
-# secret must contain an `api_key` field. The chart keeps the references optional.
-au_tfnsw:
-  apiKeySecret: travigo-au-tfnsw-api-key
-
-sg_lta:
-  apiKeySecret: travigo-sg-lta-api-key
-
-be_bmc:
-  apiKeySecret: travigo-be-bmc-api-key
-
-fi_fintraffic:
-  apiKeySecret: travigo-fi-fintraffic-api-key
-
-nationalRail:
-  credentialsSecret: travigo-nationalrail-credentials
-  networkRailCredentialsSecret: travigo-networkrail-credentials
-
 auth:
   domain: travigo.uk.auth0.com
   audience: https://api.travigo.app

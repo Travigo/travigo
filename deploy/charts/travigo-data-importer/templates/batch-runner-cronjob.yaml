@@ -42,9 +42,9 @@ spec:
               env:
                 - name: TRAVIGO_LOG_FORMAT
                   value: JSON
-                - name: TRAVIGO_BATCH_RUNNER_AUTH_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ include "travigo-data-importer.fullname" . }}-batch-runner-auth
-                      key: token
+                {{- include "travigo-data-importer.sops.env" . | nindent 16 }}
+              volumeMounts:
+                {{- include "travigo-data-importer.sops.volumeMounts" . | nindent 16 }}
+          volumes:
+            {{- include "travigo-data-importer.sops.volumes" . | nindent 12 }}
 {{- end }}

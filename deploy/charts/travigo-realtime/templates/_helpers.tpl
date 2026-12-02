@@ -60,3 +60,23 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{- define "travigo-realtime.sops.env" -}}
+- name: SOPS_AGE_KEY_FILE
+  value: /var/run/secrets/sops/keys.txt
+{{- end }}
+
+{{- define "travigo-realtime.sops.volumeMounts" -}}
+- name: sops-age-key
+  mountPath: /var/run/secrets/sops
+  readOnly: true
+{{- end }}
+
+{{- define "travigo-realtime.sops.volumes" -}}
+- name: sops-age-key
+  secret:
+    secretName: travigo-sops-age-key
+    items:
+      - key: keys.txt
+        path: keys.txt
+{{- end }}

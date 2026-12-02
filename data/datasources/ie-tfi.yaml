@@ -18,7 +18,7 @@ datasets:
   source: "https://api.nationaltransport.ie/gtfsr/v2/gtfsr"
   sourceauthentication:
     header:
-      x-api-key: TRAVIGO_IE_NATIONALTRANSPORT_API_KEY
+      x-api-key: providers.ie.nationalTransport.apiKey
   linkeddataset: ie-tfi-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

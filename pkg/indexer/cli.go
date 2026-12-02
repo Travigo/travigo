@@ -27,7 +27,9 @@ func RegisterCLI() *cli.Command {
 						return err
 					}
 
-					dataaggregator.Setup()
+					if err := dataaggregator.Setup(); err != nil {
+						return err
+					}
 
 					if err := IndexStops(c.Context); err != nil {
 						return err

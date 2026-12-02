@@ -124,17 +124,17 @@ type outputRecord struct {
 }
 
 type outputFeed struct {
-	resource      catalogResource
-	format        string
-	id            string
-	source        string
-	size          string
-	link          string
-	realtime      bool
-	alerts        bool
-	customConfig  map[string]string
-	apiKeyHeader  string
-	order         int
+	resource     catalogResource
+	format       string
+	id           string
+	source       string
+	size         string
+	link         string
+	realtime     bool
+	alerts       bool
+	customConfig map[string]string
+	apiKeyHeader string
+	order        int
 }
 
 func main() {
@@ -925,7 +925,7 @@ func writeCatalogNote(builder *strings.Builder, group *outputGroup, record *outp
 
 func siriLiteAPIKeyHeader(resource catalogResource) string {
 	if strings.Contains(strings.ToLower(resource.OriginalURL+" "+resource.URL), "prim.iledefrance-mobilites.fr") {
-		return "TRAVIGO_FR_IDFM_API_KEY"
+		return "providers.fr.idfm.apiKey"
 	}
 	return ""
 }

@@ -29,16 +29,7 @@ elasticsearch:
   address: "https://primary-es-http.elastic:9200"
   accountSecret: "travigo-elasticsearch-user"
 
-dvla:
-  vesApiKeySecret: travigo-dvla-ves-api-key
-
-tfl:
-  apiKeySecret: travigo-tfl-api-key
-
 nationalRail:
-  darwinCredentialsSecret: travigo-nationalrail-darwin-stomp-credentials
-  networkRailCredentialsSecret: travigo-networkrail-credentials
-  linxConsistCredentialsSecret: travigo-linx-consist-kafka-credentials
   linxConsistKafka:
     brokers: pkc-z3p1v0.europe-west2.gcp.confluent.cloud:9092
     topic: "prod-1033-Passenger-Train-Allocation-and-Consist-1_0"

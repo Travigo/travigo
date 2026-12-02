@@ -10,7 +10,7 @@ provider:
   website: "https://www.odpt.org"
 sourceauthentication:
   query:
-    "acl:consumerKey": TRAVIGO_JP_ODPT_API_KEY
+    "acl:consumerKey": providers.jp.odpt.apiKey
 datasets:
 - identifier: "schedule-toei-bus"
   format: "gtfs-schedule"

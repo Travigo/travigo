@@ -43,108 +43,7 @@ spec:
                 {{- end }}
                 - name: TRAVIGO_LOG_FORMAT
                   value: JSON
-                - name: TRAVIGO_AU_TFNSW_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.au_tfnsw.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_SG_LTA_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.sg_lta.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_BE_BMC_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.be_bmc.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_FI_FINTRAFFIC_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.fi_fintraffic.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_BODS_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.bods.apiKeySecret }}
-                      key: api_key
-                      optional: false
-                - name: TRAVIGO_NATIONALRAIL_USERNAME
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.nationalRail.credentialsSecret }}
-                      key: username
-                      optional: true
-                - name: TRAVIGO_NATIONALRAIL_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.nationalRail.credentialsSecret }}
-                      key: password
-                      optional: true
-                - name: TRAVIGO_NETWORKRAIL_USERNAME
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.nationalRail.networkRailCredentialsSecret }}
-                      key: username
-                      optional: false
-                - name: TRAVIGO_NETWORKRAIL_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.nationalRail.networkRailCredentialsSecret }}
-                      key: password
-                      optional: false
-                - name: TRAVIGO_IE_NATIONALTRANSPORT_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.ie_nationaltransport.apiKeySecret }}
-                      key: api_key
-                      optional: false
-                - name: TRAVIGO_SE_TRAFIKLAB_STATIC_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.se_trafiklab.staticSecret }}
-                      key: api_key
-                      optional: false
-                - name: TRAVIGO_SE_TRAFIKLAB_REALTIME_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.se_trafiklab.realtimeSecret }}
-                      key: api_key
-                      optional: false
-                - name: TRAVIGO_JP_ODPT_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.jp_odpt.apiKeySecret }}
-                      key: api_key
-                      optional: false
-                - name: TRAVIGO_CA_TRANSLINK_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.translink.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_WMATA_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.wmata.apiKeySecret }}
-                      key: api_key
-                      optional: true
-                - name: TRAVIGO_TRIMET_APP_ID
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.trimet.appIDSecret }}
-                      key: app_id
-                      optional: true
-                - name: TRAVIGO_FR_IDFM_API_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: {{ $.Values.fr_idfm.apiKeySecret }}
-                      key: api_key
-                      optional: true
+                {{- include "travigo-data-importer.sops.env" $ | nindent 16 }}
                 - name: TRAVIGO_MONGODB_CONNECTION
                   valueFrom:
                     secretKeyRef:
@@ -190,4 +89,8 @@ spec:
                 {{- else }}
                 {{- toYaml $.Values.resources | nindent 16 }}
                 {{- end }}
+              volumeMounts:
+                {{- include "travigo-data-importer.sops.volumeMounts" $ | nindent 16 }}
+          volumes:
+            {{- include "travigo-data-importer.sops.volumes" $ | nindent 12 }}
 {{- end }}

@@ -10,13 +10,15 @@ import (
 	"github.com/travigo/travigo/pkg/util"
 )
 
-func Setup() {
+func Setup() error {
 	dataaggregator.GlobalAggregator = dataaggregator.Aggregator{}
-
-	env := util.GetEnvironmentVariables()
+	appKey, err := util.GetSecret("providers.uk.tfl.apiKey")
+	if err != nil {
+		return err
+	}
 
 	dataaggregator.GlobalAggregator.RegisterSource(tfl.Source{
-		AppKey: env["TRAVIGO_TFL_API_KEY"],
+		AppKey: appKey,
 	})
 
 	databaseLookupSource := databaselookup.Source{}
@@ -31,4 +33,5 @@ func Setup() {
 	journeyPlannerSource.Setup()
 	dataaggregator.GlobalAggregator.RegisterSource(journeyPlannerSource)
 	dataaggregator.GlobalAggregator.RegisterSource(datasources.Source{})
+	return nil
 }

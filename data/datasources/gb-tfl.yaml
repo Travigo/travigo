@@ -198,7 +198,7 @@ datasets:
     servicealerts: true
   sourceauthentication:
     query:
-      api_key: TRAVIGO_TFL_API_KEY
+      api_key: providers.uk.tfl.apiKey
   linkeddataset: gb-dft-bods-gtfs-schedule-*
   importdestination: specific-runner
 - identifier: route-tracks

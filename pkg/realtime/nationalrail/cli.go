@@ -2,6 +2,7 @@ package nationalrail
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"strings"
@@ -30,12 +31,13 @@ func RegisterCLI() *cli.Command {
 					&cli.IntFlag{Name: "queue-depth", EnvVars: []string{"TRAVIGO_NATIONALRAIL_DARWIN_QUEUE_DEPTH"}, Value: darwin.DefaultQueueDepth, Usage: "Maximum queued Darwin updates"},
 				},
 				Action: func(c *cli.Context) error {
-					env := util.GetEnvironmentVariables()
-					if env["TRAVIGO_NATIONALRAIL_DARWIN_STOMP_USERNAME"] == "" {
-						log.Fatal().Msg("TRAVIGO_NATIONALRAIL_DARWIN_STOMP_USERNAME must be set")
+					username, err := util.GetSecret("rail.nationalRail.darwin.stomp.username")
+					if err != nil {
+						return fmt.Errorf("load National Rail Darwin username: %w", err)
 					}
-					if env["TRAVIGO_NATIONALRAIL_DARWIN_STOMP_PASSWORD"] == "" {
-						log.Fatal().Msg("TRAVIGO_NATIONALRAIL_DARWIN_STOMP_PASSWORD must be set")
+					password, err := util.GetSecret("rail.nationalRail.darwin.stomp.password")
+					if err != nil {
+						return fmt.Errorf("load National Rail Darwin password: %w", err)
 					}
 
 					if err := database.Connect(); err != nil {
@@ -49,8 +51,8 @@ func RegisterCLI() *cli.Command {
 
 					stompClient := darwin.StompClient{
 						Address:    "darwin-dist-44ae45.nationalrail.co.uk:61613",
-						Username:   env["TRAVIGO_NATIONALRAIL_DARWIN_STOMP_USERNAME"],
-						Password:   env["TRAVIGO_NATIONALRAIL_DARWIN_STOMP_PASSWORD"],
+						Username:   username,
+						Password:   password,
 						QueueName:  "/topic/darwin.pushport-v16",
 						Workers:    c.Int("workers"),
 						QueueDepth: c.Int("queue-depth"),
@@ -69,11 +71,13 @@ func RegisterCLI() *cli.Command {
 					if env["TRAVIGO_LINX_CONSIST_KAFKA_TOPIC"] == "" {
 						log.Fatal().Msg("TRAVIGO_LINX_CONSIST_KAFKA_TOPIC must be set")
 					}
-					if env["TRAVIGO_LINX_CONSIST_KAFKA_USERNAME"] == "" {
-						log.Fatal().Msg("TRAVIGO_LINX_CONSIST_KAFKA_USERNAME must be set")
+					username, err := util.GetSecret("rail.linxConsist.kafka.username")
+					if err != nil {
+						return fmt.Errorf("load LINX Kafka username: %w", err)
 					}
-					if env["TRAVIGO_LINX_CONSIST_KAFKA_PASSWORD"] == "" {
-						log.Fatal().Msg("TRAVIGO_LINX_CONSIST_KAFKA_PASSWORD must be set")
+					password, err := util.GetSecret("rail.linxConsist.kafka.password")
+					if err != nil {
+						return fmt.Errorf("load LINX Kafka password: %w", err)
 					}
 
 					if err := database.Connect(); err != nil {
@@ -102,8 +106,8 @@ func RegisterCLI() *cli.Command {
 						Brokers:  strings.Split(brokers, ","),
 						Topic:    env["TRAVIGO_LINX_CONSIST_KAFKA_TOPIC"],
 						GroupID:  groupID,
-						Username: env["TRAVIGO_LINX_CONSIST_KAFKA_USERNAME"],
-						Password: env["TRAVIGO_LINX_CONSIST_KAFKA_PASSWORD"],
+						Username: username,
+						Password: password,
 					}
 
 					return kafkaClient.Run(ctx)
@@ -113,12 +117,13 @@ func RegisterCLI() *cli.Command {
 				Name:  "nrod",
 				Usage: "run an instance an instance of the Network Rail Open Data train tracker",
 				Action: func(c *cli.Context) error {
-					env := util.GetEnvironmentVariables()
-					if env["TRAVIGO_NETWORKRAIL_USERNAME"] == "" {
-						log.Fatal().Msg("TRAVIGO_NETWORKRAIL_USERNAME must be set")
+					username, err := util.GetSecret("rail.networkRail.username")
+					if err != nil {
+						return fmt.Errorf("load Network Rail username: %w", err)
 					}
-					if env["TRAVIGO_NETWORKRAIL_PASSWORD"] == "" {
-						log.Fatal().Msg("TRAVIGO_NETWORKRAIL_PASSWORD must be set")
+					password, err := util.GetSecret("rail.networkRail.password")
+					if err != nil {
+						return fmt.Errorf("load Network Rail password: %w", err)
 					}
 
 					if err := database.Connect(); err != nil {
@@ -132,8 +137,8 @@ func RegisterCLI() *cli.Command {
 
 					stompClient := nrod.StompClient{
 						Address:  "publicdatafeeds.networkrail.co.uk:61618",
-						Username: env["TRAVIGO_NETWORKRAIL_USERNAME"],
-						Password: env["TRAVIGO_NETWORKRAIL_PASSWORD"],
+						Username: username,
+						Password: password,
 					}
 
 					stompClient.Run()

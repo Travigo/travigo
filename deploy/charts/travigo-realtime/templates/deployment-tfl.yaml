@@ -46,6 +46,7 @@ spec:
             {{- end }}
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-realtime.sops.env" . | nindent 12 }}
             - name: TRAVIGO_MONGODB_CONNECTION
               valueFrom:
                 secretKeyRef:
@@ -54,14 +55,6 @@ spec:
                   optional: false
             - name: TRAVIGO_MONGODB_DATABASE
               value: {{ $.Values.database.database }}
-            # - name: TRAVIGO_REALTIME_MONGODB_CONNECTION
-            #   valueFrom:
-            #     secretKeyRef:
-            #       name: {{ $.Values.database.realtime.connectionStringSecret }}
-            #       key: connectionString.standard
-            #       optional: false
-            # - name: TRAVIGO_REALTIME_MONGODB_DATABASE
-            #   value: {{ $.Values.database.realtime.database }}
             - name: TRAVIGO_REDIS_ADDRESS
               value: {{ $.Values.redis.address }}
             - name: TRAVIGO_REDIS_PASSWORD
@@ -84,14 +77,12 @@ spec:
                   name: {{ $.Values.elasticsearch.accountSecret }}
                   key: password
                   optional: false
-            - name: TRAVIGO_TFL_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.tfl.apiKeySecret }}
-                  key: api_key
-                  optional: false
           resources:
             {{- toYaml .Values.runner.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "travigo-realtime.sops.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "travigo-realtime.sops.volumes" . | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

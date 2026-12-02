@@ -663,7 +663,7 @@ func render(schedules, realtime []outputFeed, excludedLicenses []string) []byte 
 	out.WriteString("# Unmatched ODPT API feeds already in this file remain as curated supplements.\n")
 	out.WriteString("---\n")
 	out.WriteString("identifier: jp-odpt\nregion: jp\nprovider:\n  name: ODPT\n  website: \"https://www.odpt.org\"\n")
-	out.WriteString("sourceauthentication:\n  query:\n    \"acl:consumerKey\": TRAVIGO_JP_ODPT_API_KEY\ndatasets:\n")
+	out.WriteString("sourceauthentication:\n  query:\n    \"acl:consumerKey\": providers.jp.odpt.apiKey\ndatasets:\n")
 	for _, feed := range schedules {
 		writeFeed(&out, feed)
 	}
