@@ -26,6 +26,7 @@ import (
 )
 
 const stopServicesRouteTimeout = 20 * time.Second
+const stopMapResultLimit int64 = 2000
 
 func StopsRouter(router fiber.Router) {
 	router.Get("/", listStops)
@@ -75,7 +76,7 @@ func listStops(c *fiber.Ctx) error {
 		}
 	}
 
-	opts := options.Find().SetProjection(bson.D{
+	opts := options.Find().SetLimit(stopMapResultLimit).SetProjection(bson.D{
 		bson.E{Key: "_id", Value: 0},
 		bson.E{Key: "datasource", Value: 0},
 		bson.E{Key: "creationdatetime", Value: 0},

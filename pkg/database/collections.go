@@ -18,8 +18,46 @@ const (
 	RealtimeJourneyPerformanceCollectionName = "realtime_journey_performance"
 	JourneyOriginStopServiceIDsIndex         = "JourneyOriginStopServiceIDs"
 	JourneyDestinationStopServiceIDsIndex    = "JourneyDestinationStopServiceIDs"
+	DeveloperAccountsCollectionName          = "developer_accounts"
+	DeveloperAppsCollectionName              = "developer_apps"
+	DeveloperAPIKeysCollectionName           = "developer_api_keys"
+	DeveloperUsageCollectionName             = "developer_usage"
+	DeveloperAuditCollectionName             = "developer_audit_events"
 )
 
+// EnsureDeveloperAPIIndexes provisions the small set of indexes used by the
+// developer API. It is called by the shared importer index setup so API pod
+// startup does not run migrations.
+func EnsureDeveloperAPIIndexes(ctx context.Context) error {
+	indexes := []struct {
+		collection string
+		models     []mongo.IndexModel
+	}{
+		{DeveloperAccountsCollectionName, []mongo.IndexModel{
+			{Keys: bson.D{{Key: "owner_key", Value: 1}}, Options: options.Index().SetUnique(true).SetSparse(true).SetName("developer_owner_key")},
+		}},
+		{DeveloperAppsCollectionName, []mongo.IndexModel{
+			{Keys: bson.D{{Key: "account_id", Value: 1}, {Key: "created_at", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("developer_apps_account_created")},
+		}},
+		{DeveloperAPIKeysCollectionName, []mongo.IndexModel{
+			{Keys: bson.D{{Key: "public_id", Value: 1}}, Options: options.Index().SetUnique(true).SetName("developer_key_public_id")},
+			{Keys: bson.D{{Key: "account_id", Value: 1}, {Key: "app_id", Value: 1}, {Key: "created_at", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("developer_keys_app_created")},
+		}},
+		{DeveloperUsageCollectionName, []mongo.IndexModel{
+			{Keys: bson.D{{Key: "account_id", Value: 1}, {Key: "hour", Value: 1}, {Key: "app_id", Value: 1}, {Key: "key_id", Value: 1}, {Key: "operation_id", Value: 1}, {Key: "outcome", Value: 1}, {Key: "status_class", Value: 1}}, Options: options.Index().SetName("developer_usage_dimensions_v2")},
+			{Keys: bson.D{{Key: "expires_at", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0).SetName("developer_usage_expiry")},
+		}},
+		{DeveloperAuditCollectionName, []mongo.IndexModel{
+			{Keys: bson.D{{Key: "account_id", Value: 1}, {Key: "occurred_at", Value: -1}}, Options: options.Index().SetName("developer_audit_account_time")},
+		}},
+	}
+	for _, item := range indexes {
+		if _, err := GetCollection(item.collection).Indexes().CreateMany(ctx, item.models); err != nil {
+			return fmt.Errorf("create %s indexes: %w", item.collection, err)
+		}
+	}
+	return nil
+}
 func createIndexes() error {
 	createStopsIndexes()
 	createStopTransferIndexes()
@@ -37,6 +75,9 @@ func createIndexes() error {
 	createUserNotificationSubscriptionsIndexes()
 	createUserCommutesIndexes()
 	createUserFareProfileIndexes()
+	if err := EnsureDeveloperAPIIndexes(context.Background()); err != nil {
+		return err
+	}
 	if err := EnsureTDMappingsIndex(context.Background()); err != nil {
 		log.Error().Err(err).Msg("Creating rail TD mappings index")
 	}

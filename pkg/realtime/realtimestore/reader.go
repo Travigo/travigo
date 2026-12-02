@@ -26,6 +26,7 @@ type realtimeJourneyBounds struct {
 }
 
 const realtimeJourneyReadBatchSize = 1000
+const realtimeJourneyBoundsResultLimit = 1000
 
 func FindByMapping(ctx context.Context, mappingType string, identifier string) (*ctdf.RealtimeJourney, error) {
 	redisJourneyMapping, err := GetRealtimeJourneyMappingFromRedis(ctx, mappingType, identifier)
@@ -342,6 +343,8 @@ func FindActiveWithinBounds(ctx context.Context, boundsQuery bson.M) ([]*ctdf.Re
 		BoxWidth:  bounds.widthKM(),
 		BoxHeight: bounds.heightKM(),
 		BoxUnit:   "km",
+		Count:     realtimeJourneyBoundsResultLimit,
+		CountAny:  true,
 	}).Result()
 	if err != nil {
 		return nil, err

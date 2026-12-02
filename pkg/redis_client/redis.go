@@ -15,6 +15,10 @@ import (
 )
 
 var Client *redis.Client
+
+// AdmissionClient has retries disabled so an indeterminate quota script call
+// cannot be transparently replayed and debit the same request twice.
+var AdmissionClient *redis.Client
 var QueueConnection rmq.Connection
 
 var eventsQueueMu sync.Mutex
@@ -49,23 +53,19 @@ func Connect() error {
 		}
 	}
 
-	if password == "" {
-		Client = redis.NewClient(&redis.Options{
-			Addr: address,
-			DB:   database,
-		})
-	} else {
-		Client = redis.NewClient(&redis.Options{
-			Addr:     address,
-			Password: password,
-			DB:       database,
-		})
-	}
-
+	clientOptions := &redis.Options{Addr: address, Password: password, DB: database}
+	Client = redis.NewClient(clientOptions)
+	quotaOptions := *clientOptions
+	quotaOptions.MaxRetries = -1
+	AdmissionClient = redis.NewClient(&quotaOptions)
 	Client.AddHook(realtimeMetricsHook{})
+	AdmissionClient.AddHook(realtimeMetricsHook{})
 	statusCmd := Client.Ping(context.Background())
 	err := statusCmd.Err()
 	if err != nil {
+		return err
+	}
+	if err := AdmissionClient.Ping(context.Background()).Err(); err != nil {
 		return err
 	}
 

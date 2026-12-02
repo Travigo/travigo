@@ -20,6 +20,7 @@ spec:
       labels:
         {{- include "travigo-web-api.selectorLabels" . | nindent 8 }}
     spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -85,6 +86,40 @@ spec:
               value: {{ $.Values.auth.domain }}
             - name: AUTH0_AUDIENCE
               value: {{ $.Values.auth.audience }}
+            - name: AUTH0_ALLOWED_CLIENT_ID
+              value: {{ required "auth.allowedClientID must be configured" $.Values.auth.allowedClientID | quote }}
+            - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER_VERSION
+              value: {{ $.Values.developerAPI.keyPepperVersion | quote }}
+            {{- if .Values.developerAPI.keyPepperSecret }}
+            - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.developerAPI.keyPepperSecret }}
+                  key: {{ .Values.developerAPI.keyPepperKey }}
+                  optional: true
+            {{- end }}
+            {{- if .Values.developerAPI.keyPepperRingSecret }}
+            - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER_RING
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.developerAPI.keyPepperRingSecret }}
+                  key: {{ .Values.developerAPI.keyPepperRingKey }}
+                  optional: true
+            {{- end }}
+            - name: TRAVIGO_WEB_ALLOWED_ORIGINS
+              value: {{ .Values.developerAPI.browserAllowedOrigins | quote }}
+            - name: TRAVIGO_WEB_DEV_ORIGIN
+              value: {{ .Values.developerAPI.developmentOrigin | quote }}
+            - name: TRAVIGO_TRUSTED_PROXY_CIDRS
+              value: {{ join "," .Values.developerAPI.trustedProxyCIDRs | quote }}
+            - name: TRAVIGO_DEVELOPER_MAX_INFLIGHT_LOOKUPS
+              value: {{ .Values.developerAPI.maxInflightLookups | quote }}
+            - name: TRAVIGO_DEVELOPER_MAX_INFLIGHT_BOARDS
+              value: {{ .Values.developerAPI.maxInflightBoards | quote }}
+            - name: TRAVIGO_DEVELOPER_MAX_INFLIGHT_REALTIME
+              value: {{ .Values.developerAPI.maxInflightRealtime | quote }}
+            - name: TRAVIGO_DEVELOPER_MAX_INFLIGHT_PLANNER
+              value: {{ .Values.developerAPI.maxInflightPlanner | quote }}
           ports:
             - name: http
               containerPort: 8080

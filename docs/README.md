@@ -8,3 +8,4 @@
 * [SOPS secrets](sops-secrets.md)
 * [Developer API and portal design](developer-api-design.md)
 * [Developer API implementation guide](developer-api-implementation.md)
+* [Developer API backend quickstart](developer-api-quickstart.md)
