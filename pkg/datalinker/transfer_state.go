@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,7 +23,6 @@ const (
 	transferBuildLeaseID           = "stop-transfer-build"
 	transferBuildLeaseDuration     = 2 * time.Minute
 	transferBuildHeartbeatInterval = 30 * time.Second
-	transferDirtyBatchSize         = 500
 )
 
 // transferBuildLease is an expiring, token-fenced lease. A worker must run
@@ -31,15 +31,17 @@ const (
 type transferBuildLease struct {
 	db            *mongo.Database
 	token         string
+	cleanupTokens []string
 	mu            sync.Mutex
 	stopHeartbeat context.CancelFunc
 	heartbeatDone chan struct{}
 }
 
 type transferBuildState struct {
-	ID        string    `bson:"_id"`
-	Token     string    `bson:"token"`
-	ExpiresAt time.Time `bson:"expires_at"`
+	ID            string    `bson:"_id"`
+	Token         string    `bson:"token"`
+	ExpiresAt     time.Time `bson:"expires_at"`
+	CleanupTokens []string  `bson:"cleanup_tokens"`
 }
 
 func acquireTransferBuild(ctx context.Context) (*transferBuildLease, error) {
@@ -53,6 +55,20 @@ func acquireTransferBuild(ctx context.Context) (*transferBuildLease, error) {
 	token := hex.EncodeToString(random[:])
 	coll := database.Instance.Database.Collection(transferBuildStateCollection)
 	now := time.Now()
+	cleanupTokens := make([]string, 0)
+	var previous transferBuildState
+	if err := coll.FindOne(ctx, bson.M{"_id": transferBuildLeaseID, "$or": bson.A{
+		bson.M{"expires_at": bson.M{"$lte": now}},
+		bson.M{"token": bson.M{"$exists": false}},
+	}}).Decode(&previous); err == nil {
+		cleanupTokens = append(cleanupTokens, previous.CleanupTokens...)
+		if previous.Token != "" {
+			cleanupTokens = append(cleanupTokens, previous.Token)
+		}
+		cleanupTokens = uniqueNonempty(cleanupTokens)
+	} else if err != mongo.ErrNoDocuments {
+		return nil, fmt.Errorf("read expired transfer build lease: %w", err)
+	}
 	filter := bson.M{"_id": transferBuildLeaseID, "$or": bson.A{
 		bson.M{"expires_at": bson.M{"$lte": now}}, bson.M{"token": bson.M{"$exists": false}},
 	}}
@@ -65,7 +81,15 @@ func acquireTransferBuild(ctx context.Context) (*transferBuildLease, error) {
 		}
 		return nil, fmt.Errorf("acquire transfer build lease: %w", err)
 	}
-	lease := &transferBuildLease{db: database.Instance.Database, token: token, heartbeatDone: make(chan struct{})}
+	cleanupTokens = uniqueNonempty(append(cleanupTokens, state.CleanupTokens...))
+	if cleanupTokens == nil {
+		cleanupTokens = make([]string, 0)
+	}
+	if _, err := coll.UpdateOne(ctx, bson.M{"_id": transferBuildLeaseID, "token": token}, bson.M{"$set": bson.M{"cleanup_tokens": cleanupTokens}}); err != nil {
+		_, _ = coll.UpdateOne(ctx, bson.M{"_id": transferBuildLeaseID, "token": token}, bson.M{"$set": bson.M{"expires_at": time.Now()}, "$unset": bson.M{"token": ""}})
+		return nil, fmt.Errorf("normalize transfer repair cleanup debt: %w", err)
+	}
+	lease := &transferBuildLease{db: database.Instance.Database, token: token, cleanupTokens: cleanupTokens, heartbeatDone: make(chan struct{})}
 	heartbeatCtx, stopHeartbeat := context.WithCancel(context.WithoutCancel(ctx))
 	lease.stopHeartbeat = stopHeartbeat
 	go lease.heartbeat(heartbeatCtx)
@@ -184,30 +208,39 @@ func (l *transferBuildLease) Pending(ctx context.Context) (map[string]bool, erro
 	return result, nil
 }
 
+func (l *transferBuildLease) HasPending(ctx context.Context) (bool, error) {
+	if l == nil || l.db == nil {
+		return false, errors.New("transfer build lease is required")
+	}
+	err := l.db.Collection(transferDirtyCollection).FindOne(ctx, bson.M{}, options.FindOne().SetProjection(bson.D{{Key: "_id", Value: 1}})).Err()
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check dirty transfer origins: %w", err)
+	}
+	return true, nil
+}
+
 // MarkDirty persists origins before source journey writes begin. The separate
 // durable collection makes partial source writes replayable after a crash.
 func (l *transferBuildLease) MarkDirty(ctx context.Context, origins []string) error {
 	if len(origins) == 0 {
 		return nil
 	}
-	rows := dirtyOriginRows(origins)
-	if len(rows) == 0 {
-		return nil
-	}
-	for start := 0; start < len(rows); start += transferDirtyBatchSize {
-		end := min(start+transferDirtyBatchSize, len(rows))
-		batch := rows[start:end]
-		if err := l.WithBatch(ctx, func(batchCtx context.Context) error {
-			_, err := l.db.Collection(transferDirtyCollection).BulkWrite(batchCtx, dirtyUpserts(batch), options.BulkWrite().SetOrdered(false))
+	return forEachTransferRepairIDBatch(uniqueNonempty(origins), func(batch []string) error {
+		rows := dirtyOriginRows(batch)
+		if len(rows) == 0 {
+			return nil
+		}
+		return l.WithBatch(ctx, func(batchCtx context.Context) error {
+			_, err := l.db.Collection(transferDirtyCollection).BulkWrite(batchCtx, dirtyUpserts(rows), options.BulkWrite().SetOrdered(false))
 			if err != nil {
 				return fmt.Errorf("persist dirty transfer origins: %w", err)
 			}
 			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+		})
+	})
 }
 
 func dirtyOriginRows(origins []string) []interface{} {
@@ -252,16 +285,11 @@ func (l *transferBuildLease) SaveSnapshots(ctx context.Context, snapshots []tran
 		}
 	}
 	if len(removed) > 0 {
-		ids := make([]interface{}, 0, len(removed))
-		for _, id := range removed {
-			if id != "" {
-				ids = append(ids, id)
-			}
-		}
-		if len(ids) > 0 {
-			if _, err := coll.DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}}); err != nil {
-				return fmt.Errorf("remove transfer snapshots: %w", err)
-			}
+		if err := forEachTransferRepairIDBatch(uniqueNonempty(removed), func(ids []string) error {
+			_, err := coll.DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}})
+			return err
+		}); err != nil {
+			return fmt.Errorf("remove transfer snapshots: %w", err)
 		}
 	}
 	return nil
@@ -271,24 +299,21 @@ func (l *transferBuildLease) ClearDirty(ctx context.Context, origins []string) e
 	if len(origins) == 0 {
 		return nil
 	}
-	ids := make([]interface{}, 0, len(origins))
-	for _, id := range origins {
-		if id != "" {
-			ids = append(ids, id)
+	return forEachTransferRepairIDBatch(uniqueNonempty(origins), func(ids []string) error {
+		_, err := l.db.Collection(transferDirtyCollection).DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}})
+		if err != nil {
+			return fmt.Errorf("clear dirty transfer origins: %w", err)
 		}
-	}
-	if len(ids) == 0 {
 		return nil
-	}
-	if _, err := l.db.Collection(transferDirtyCollection).DeleteMany(ctx, bson.M{"_id": bson.M{"$in": ids}}); err != nil {
-		return fmt.Errorf("clear dirty transfer origins: %w", err)
-	}
-	return nil
+	})
 }
 
 func (l *transferBuildLease) Release(ctx context.Context) error {
 	if l == nil || l.db == nil {
 		return nil
+	}
+	if l.cleanupTokens == nil {
+		l.cleanupTokens = make([]string, 0)
 	}
 	if l.stopHeartbeat != nil {
 		l.stopHeartbeat()
@@ -298,9 +323,72 @@ func (l *transferBuildLease) Release(ctx context.Context) error {
 	defer l.mu.Unlock()
 	_, err := l.db.Collection(transferBuildStateCollection).UpdateOne(ctx,
 		bson.M{"_id": transferBuildLeaseID, "token": l.token},
-		bson.M{"$set": bson.M{"expires_at": time.Now()}, "$unset": bson.M{"token": ""}})
+		bson.M{"$set": bson.M{"expires_at": time.Now(), "cleanup_tokens": l.cleanupTokens}, "$unset": bson.M{"token": ""}})
 	if err != nil {
 		return fmt.Errorf("release transfer build lease: %w", err)
 	}
+	return nil
+}
+
+func (l *transferBuildLease) TrackRepairStage(ctx context.Context) error {
+	if l == nil || l.db == nil || l.token == "" {
+		return errors.New("transfer build lease is required")
+	}
+	if slices.Contains(l.cleanupTokens, l.token) {
+		return nil
+	}
+	if err := l.WithBatch(ctx, func(tx context.Context) error {
+		_, err := l.db.Collection(transferBuildStateCollection).UpdateOne(tx, bson.M{"_id": transferBuildLeaseID, "token": l.token}, bson.M{"$addToSet": bson.M{"cleanup_tokens": l.token}})
+		return err
+	}); err != nil {
+		return err
+	}
+	l.cleanupTokens = append(l.cleanupTokens, l.token)
+	return nil
+}
+
+func (l *transferBuildLease) ClearRepairStage(ctx context.Context) error {
+	if l == nil || l.db == nil || l.token == "" {
+		return errors.New("transfer build lease is required")
+	}
+	if !slices.Contains(l.cleanupTokens, l.token) {
+		return nil
+	}
+	if err := l.WithBatch(ctx, func(tx context.Context) error {
+		_, err := l.db.Collection(transferBuildStateCollection).UpdateOne(tx, bson.M{"_id": transferBuildLeaseID, "token": l.token}, bson.M{"$pull": bson.M{"cleanup_tokens": l.token}})
+		return err
+	}); err != nil {
+		return err
+	}
+	cleaned := l.cleanupTokens[:0]
+	for _, token := range l.cleanupTokens {
+		if token != l.token {
+			cleaned = append(cleaned, token)
+		}
+	}
+	l.cleanupTokens = cleaned
+	return nil
+}
+
+func (l *transferBuildLease) ClearExpiredRepairStage(ctx context.Context, token string) error {
+	if l == nil || l.db == nil || token == "" {
+		return errors.New("transfer build lease and stage token are required")
+	}
+	if !slices.Contains(l.cleanupTokens, token) {
+		return nil
+	}
+	if err := l.WithBatch(ctx, func(tx context.Context) error {
+		_, err := l.db.Collection(transferBuildStateCollection).UpdateOne(tx, bson.M{"_id": transferBuildLeaseID, "token": l.token}, bson.M{"$pull": bson.M{"cleanup_tokens": token}})
+		return err
+	}); err != nil {
+		return err
+	}
+	cleaned := l.cleanupTokens[:0]
+	for _, pending := range l.cleanupTokens {
+		if pending != token {
+			cleaned = append(cleaned, pending)
+		}
+	}
+	l.cleanupTokens = cleaned
 	return nil
 }

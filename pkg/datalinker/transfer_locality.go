@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
@@ -13,9 +12,11 @@ import (
 )
 
 const (
-	transferSnapshotTileDegrees = 0.05
-	maxTransferLocalityTiles    = 12000
-	maxTransferLocalityIDs      = 10000
+	transferSnapshotTileDegrees        = 0.05
+	maxTransferLocalityTiles           = 50000
+	maxTransferLocalityIDs             = 10000
+	maxTransferLocalityIDBytes         = 1 << 20
+	maxTransferIncrementalNeighborhood = 10000
 )
 
 func transferSnapshotTile(lat, lon float64) string {
@@ -34,48 +35,79 @@ func transferSnapshotTile(lat, lon float64) string {
 // loadTransferNeighbourhood adds snapshots that could affect transfers around
 // the supplied stops. Existing entries win because callers may have newer
 // source snapshots than those persisted by the previous build.
-func loadTransferNeighbourhood(ctx context.Context, seeds []transferSnapshot, radius int, into map[string]transferSnapshot) error {
+func loadTransferNeighbourhood(ctx context.Context, seeds []transferSnapshot, radius int, into map[string]transferSnapshot, maxSnapshots, maxBytes int) error {
 	if len(seeds) == 0 {
 		return nil
 	}
 	tiles, ids := transferLocalityCandidates(seeds, radius)
+	if tiles == nil {
+		return errTransferRepairLimit
+	}
 	coll := database.GetCollection(transferSnapshotCollection)
 	filter := transferLocalityFilter(tiles, ids)
-	return loadTransferSnapshotQuery(ctx, coll, filter, into)
+	return loadTransferSnapshotQueryBounded(ctx, coll, filter, into, maxSnapshots, maxBytes)
 }
 
-func loadTransferSnapshotIDs(ctx context.Context, ids []string, into map[string]transferSnapshot) error {
+func loadTransferSnapshotIDs(ctx context.Context, ids []string, into map[string]transferSnapshot, maxSnapshots, maxBytes int) error {
 	ids = uniqueNonempty(ids)
-	for batch := range slices.Chunk(ids, transferReadBatch) {
-		if err := loadTransferSnapshotQuery(ctx, database.GetCollection(transferSnapshotCollection), bson.M{"_id": bson.M{"$in": batch}}, into); err != nil {
-			return err
-		}
-	}
-	return nil
+	return forEachTransferRepairIDBatch(ids, func(batch []string) error {
+		return loadTransferSnapshotQueryBounded(ctx, database.GetCollection(transferSnapshotCollection), bson.M{"_id": bson.M{"$in": batch}}, into, maxSnapshots, maxBytes)
+	})
 }
 
 func loadTransferSnapshotQuery(ctx context.Context, coll *mongo.Collection, filter bson.M, into map[string]transferSnapshot) error {
+	return loadTransferSnapshotQueryBounded(ctx, coll, filter, into, maxTransferIncrementalNeighborhood, transferRepairMaxCandidateBytes)
+}
+
+func loadTransferSnapshotQueryBounded(ctx context.Context, coll *mongo.Collection, filter bson.M, into map[string]transferSnapshot, maxNew, maxBytes int) error {
 	if into == nil {
 		return fmt.Errorf("transfer snapshot destination map is nil")
 	}
-	cur, err := coll.Find(ctx, filter)
+	cur, err := coll.Find(ctx, filter, options.Find().SetBatchSize(512))
 	if err != nil {
-		return fmt.Errorf("read transfer neighbourhood snapshots: %w", err)
+		return fmt.Errorf("read bounded transfer neighbourhood snapshots: %w", err)
 	}
 	defer cur.Close(ctx)
+	if maxNew < 0 {
+		maxNew = maxTransferIncrementalNeighborhood
+	}
+	if maxBytes < 0 {
+		maxBytes = transferRepairMaxCandidateBytes
+	}
+	totalBytes := transferSnapshotMapMemoryEstimate(into)
+	if totalBytes > maxBytes {
+		return errTransferRepairLimit
+	}
 	for cur.Next(ctx) {
 		var snapshot transferSnapshot
 		if err := cur.Decode(&snapshot); err != nil {
 			return fmt.Errorf("decode transfer neighbourhood snapshot: %w", err)
 		}
-		if _, exists := into[snapshot.ID]; !exists {
-			into[snapshot.ID] = snapshot
+		if _, exists := into[snapshot.ID]; exists {
+			continue
 		}
+		if len(into) >= maxNew {
+			return errTransferRepairLimit
+		}
+		snapshotBytes := transferSnapshotMemoryEstimate(snapshot)
+		if totalBytes+snapshotBytes > maxBytes {
+			return errTransferRepairLimit
+		}
+		into[snapshot.ID] = snapshot
+		totalBytes += snapshotBytes
 	}
 	if err := cur.Err(); err != nil {
-		return fmt.Errorf("read transfer neighbourhood snapshots: %w", err)
+		return fmt.Errorf("read bounded transfer neighbourhood snapshots: %w", err)
 	}
 	return nil
+}
+
+func transferSnapshotMapMemoryEstimate(snapshots map[string]transferSnapshot) int {
+	total := 0
+	for _, snapshot := range snapshots {
+		total += transferSnapshotMemoryEstimate(snapshot)
+	}
+	return total
 }
 
 func transferLocalityFilter(tiles, ids []string) bson.M {
@@ -109,19 +141,31 @@ func transferLocalityCandidates(seeds []transferSnapshot, radius int) ([]string,
 	latDelta := float64(radius) / 110500.0
 	tileSet := make(map[string]struct{})
 	idSet := make(map[string]struct{})
+	idBytes := 0
+	addID := func(id string) bool {
+		if id == "" {
+			return true
+		}
+		if _, exists := idSet[id]; exists {
+			return true
+		}
+		idSet[id] = struct{}{}
+		idBytes += len(id) + 16
+		return idBytes <= maxTransferLocalityIDBytes
+	}
 	for _, seed := range seeds {
 		for _, id := range seed.Associations {
-			if id != "" {
-				idSet[id] = struct{}{}
+			if !addID(id) {
+				return nil, nil
 			}
 		}
 		for _, id := range seed.Platforms {
-			if id != "" {
-				idSet[id] = struct{}{}
+			if !addID(id) {
+				return nil, nil
 			}
 		}
-		if seed.ID != "" {
-			idSet[seed.ID] = struct{}{}
+		if !addID(seed.ID) {
+			return nil, nil
 		}
 
 		minLat := math.Max(-90, seed.Latitude-latDelta)

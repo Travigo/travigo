@@ -37,6 +37,10 @@ type transferBuildCheckpoint struct {
 }
 
 func BuildStopTransfers(config StopTransferBuildConfig) (err error) {
+	config = config.withDefaults()
+	if config.MaxNearbyTransfersPerStop > transferRepairMaxNearbyPerStop {
+		return fmt.Errorf("max nearby transfers per stop must not exceed %d", transferRepairMaxNearbyPerStop)
+	}
 	ctx := context.Background()
 	db := database.Instance.Database
 	// Standalone servers do not support the transaction used to fence a writer
@@ -56,7 +60,10 @@ func BuildStopTransfers(config StopTransferBuildConfig) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, lease.Release(ctx)) }()
-	return buildIncrementalTransfers(ctx, lease, config.withDefaults(), stopProvidingDatasetIDs())
+	if err := lease.CleanupExpiredRepairStages(ctx); err != nil {
+		return fmt.Errorf("clean prior stop-transfer repair stages: %w", err)
+	}
+	return buildIncrementalTransfers(ctx, lease, config, stopProvidingDatasetIDs())
 }
 
 func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, config StopTransferBuildConfig, sourceIDs []string) error {
@@ -87,15 +94,16 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	if err != nil {
 		return err
 	}
-	serviceRevision, current, err := stopservices.CurrentRevision(ctx, lease.db)
+	view, err := stopservices.CurrentTransferMembershipView(ctx, lease.db)
 	if err != nil {
 		return err
 	}
-	if !current {
+	if !view.Current {
 		log.Info().Msg("Deferring stop transfers until stop services are current")
 		return nil
 	}
-	pending, err := lease.Pending(ctx)
+	serviceRevision := view.Revision
+	hasPending, err := lease.HasPending(ctx)
 	if err != nil {
 		return err
 	}
@@ -106,71 +114,65 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	if linkRevision == "" && cp.Linked == "" && !bootstrap && len(changedSources) == 0 && cp.RebuildAfter.IsZero() {
 		full = false
 	}
-	full = full || rebuildAll || len(pending) > 0
-	membership := cp.Services
-	if full {
-		membership = nil
-	}
-	var allRefs map[string]struct{}
+	serviceViewChanged := serviceRevision != cp.ServiceRevision || !maps.Equal(view.Generations, cp.Services) || view.Active != cp.FilterActive
 	var refChanges map[string]bool
-	active := cp.FilterActive
-	if full || serviceRevision != cp.ServiceRevision {
-		allRefs, membership, refChanges, active, serviceRevision, err = stopservices.TransferMembership(ctx, lease.db, membership)
+	membershipOverflow := false
+	if serviceViewChanged && !full && !rebuildAll && !hasPending && cp.RebuildAfter.IsZero() && view.Active == cp.FilterActive {
+		refChanges, membershipOverflow, err = stopservices.TransferMembershipChanges(ctx, lease.db, view, cp.Services, 20000)
 		if err != nil {
 			return err
 		}
-		full = full || allRefs != nil || active != cp.FilterActive
 	}
-	if !full && len(ids) == 0 && len(refChanges) == 0 && serviceRevision == cp.ServiceRevision && linkRevision == cp.Linked && len(changedSources) == 0 && cp.RebuildAfter.IsZero() {
+	fullRepair := full || rebuildAll || hasPending || membershipOverflow || view.Active != cp.FilterActive || !cp.RebuildAfter.IsZero()
+	if fullRepair {
+		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+	}
+	if len(ids) == 0 && len(refChanges) == 0 && !serviceViewChanged && linkRevision == cp.Linked && len(changedSources) == 0 && cp.RebuildAfter.IsZero() {
 		return nil
 	}
-	if full && allRefs == nil {
-		allRefs, membership, _, active, serviceRevision, err = stopservices.TransferMembership(ctx, lease.db, nil)
-		if err != nil {
-			return err
-		}
-	}
 	inputsStarted := time.Now()
-	if bootstrap {
-		if err = ensureTransferLocalityIndexes(ctx); err != nil {
-			return err
-		}
-	}
 	old := make(map[string]transferSnapshot)
-	fresh, err := readTransferInputs(ctx, full, ids, refChanges, active, allRefs)
-	if err != nil {
-		return err
-	}
-	if full {
-		old, err = lease.LoadSnapshots(ctx)
-	} else {
-		keys := append(slices.Clone(ids), slices.Collect(maps.Keys(fresh))...)
-		err = loadTransferSnapshotIDs(ctx, keys, old)
+	fresh, err := readTransferInputs(ctx, ids, refChanges, view)
+	if errors.Is(err, errTransferRepairLimit) {
+		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
 	}
 	if err != nil {
 		return err
 	}
-	changed := changedTransferInputs(old, fresh, ids, full)
+	keys := append(slices.Clone(ids), slices.Collect(maps.Keys(fresh))...)
+	remainingSnapshotCount := maxTransferIncrementalNeighborhood - len(fresh)
+	remainingSnapshotBudget := transferRepairMaxCandidateBytes - transferSnapshotMapMemoryEstimate(fresh)
+	err = loadTransferSnapshotIDs(ctx, keys, old, remainingSnapshotCount, remainingSnapshotBudget)
+	if errors.Is(err, errTransferRepairLimit) {
+		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+	}
+	if err != nil {
+		return err
+	}
+	changed := changedTransferInputs(old, fresh, ids, false)
 	inputsDuration := time.Since(inputsStarted)
 	planStarted := time.Now()
-	ix, affected, err := planTransferOrigins(ctx, config, old, fresh, changed, pending, full, rebuildAll, bootstrap || cp.FullRepair)
+	ix, affected, err := planTransferOrigins(ctx, config, old, fresh, changed, nil, false, false, false, remainingSnapshotCount, remainingSnapshotBudget)
 	if err != nil {
+		if errors.Is(err, errTransferRepairLimit) {
+			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		}
 		return err
 	}
 	origins := slices.Sorted(maps.Keys(affected))
 	planDuration := time.Since(planStarted)
-	// A single repair marker avoids writing and then deleting a pending row
-	// for every stop on the first build. Recovery enumerates generated origins,
-	// so it also finds partially written edges for stops subsequently removed.
-	broadBuild := rebuildAll || len(origins) > 5000
-	if broadBuild && !cp.FullRepair {
-		err = lease.WithBatch(ctx, func(tx context.Context) error {
-			_, err := versions.UpdateOne(tx, filter, bson.M{"$set": bson.M{"fullrepair": true}}, options.Update().SetUpsert(true))
+	for batch := range slices.Chunk(origins, min(config.BatchSize, 128)) {
+		storedEdges, err := countGeneratedTransfersForOrigins(ctx, batch)
+		if err != nil {
 			return err
-		})
-	} else if !broadBuild {
-		err = lease.MarkDirty(ctx, origins)
+		}
+		if storedEdges > transferRepairMaxEdges {
+			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		}
 	}
+	// Record affected origins before mutating edges so a crashed incremental
+	// batch is replayed by the next full repair.
+	err = lease.MarkDirty(ctx, origins)
 	if err != nil {
 		return err
 	}
@@ -178,7 +180,16 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	var computeDuration, writeDuration time.Duration
 	for batch := range slices.Chunk(origins, min(config.BatchSize, 128)) {
 		computeStarted := time.Now()
-		edges := ix.edges(batch)
+		edges, err := ix.edgesForOriginsBounded(batch, transferRepairMaxEdges)
+		if errors.Is(err, errTransferRepairLimit) {
+			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		}
+		if err != nil {
+			return err
+		}
+		if transferEdgeReferenceBytes(edges) > transferRepairQueryBytes {
+			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		}
 		computeDuration += time.Since(computeStarted)
 		writeStarted := time.Now()
 		var i, u, d int64
@@ -222,11 +233,14 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 		if latest != linkRevision || !stable || rev != serviceRevision {
 			return errors.New("stop transfer inputs changed during generation")
 		}
+		if err := stopservices.ConfirmTransferMembershipView(tx, lease.db, view); err != nil {
+			return err
+		}
 		checkpointFilter := maps.Clone(filter)
 		if !cp.RebuildAfter.IsZero() {
 			checkpointFilter["rebuildafter"] = cp.RebuildAfter
 		}
-		fields := bson.M{"lastmodified": start.Add(-time.Millisecond), "transferrules": rules, "linkedrevision": linkRevision, "servicegenerations": membership, "stopservicesrevision": serviceRevision, "servicefilteractive": active}
+		fields := bson.M{"lastmodified": start.Add(-time.Millisecond), "transferrules": rules, "linkedrevision": linkRevision, "servicegenerations": view.Generations, "stopservicesrevision": view.Revision, "servicefilteractive": view.Active}
 		unset := bson.M{"servicestoprefshash": "", "standalonerules": "", "fullrepair": ""}
 		if !cp.RebuildAfter.IsZero() {
 			unset["rebuildafter"] = ""
@@ -240,11 +254,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	if err != nil {
 		return err
 	}
-	clearIDs := origins
-	if broadBuild {
-		clearIDs = slices.Collect(maps.Keys(pending))
-	}
-	for batch := range slices.Chunk(clearIDs, transferReadBatch) {
+	for batch := range slices.Chunk(origins, transferReadBatch) {
 		if err = lease.WithBatch(ctx, func(tx context.Context) error { return lease.ClearDirty(tx, batch) }); err != nil {
 			return err
 		}
@@ -290,8 +300,16 @@ func changedTransferInputs(old, fresh map[string]transferSnapshot, ids []string,
 	return changed
 }
 
-func planTransferOrigins(ctx context.Context, config StopTransferBuildConfig, old, fresh map[string]transferSnapshot, changed, pending map[string]bool, full, rebuildAll, bootstrap bool) (*transferIndex, map[string]bool, error) {
+func planTransferOrigins(ctx context.Context, config StopTransferBuildConfig, old, fresh map[string]transferSnapshot, changed, pending map[string]bool, full, rebuildAll, bootstrap bool, snapshotBudget ...int) (*transferIndex, map[string]bool, error) {
 	affected := maps.Clone(pending)
+	maxSnapshotCount := maxTransferIncrementalNeighborhood
+	maxSnapshotBytes := transferRepairMaxCandidateBytes
+	if len(snapshotBudget) > 0 {
+		maxSnapshotCount = snapshotBudget[0]
+	}
+	if len(snapshotBudget) > 1 {
+		maxSnapshotBytes = snapshotBudget[1]
+	}
 	var ix *transferIndex
 	if len(changed) == 0 && len(pending) == 0 && !rebuildAll {
 		return nil, affected, nil
@@ -307,7 +325,7 @@ func planTransferOrigins(ctx context.Context, config StopTransferBuildConfig, ol
 				seeds = append(seeds, s)
 			}
 		}
-		if err := loadTransferNeighbourhood(ctx, seeds, config.MaxDistanceMetres, old); err != nil {
+		if err := loadTransferNeighbourhood(ctx, seeds, config.MaxDistanceMetres, old, maxSnapshotCount, maxSnapshotBytes); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -352,7 +370,7 @@ func planTransferOrigins(ctx context.Context, config StopTransferBuildConfig, ol
 				seeds = append(seeds, s)
 			}
 		}
-		if err := loadTransferNeighbourhood(ctx, seeds, config.MaxDistanceMetres, old); err != nil {
+		if err := loadTransferNeighbourhood(ctx, seeds, config.MaxDistanceMetres, old, maxSnapshotCount, maxSnapshotBytes); err != nil {
 			return nil, nil, err
 		}
 		ix = makeIndex()
@@ -384,51 +402,76 @@ func includeLegacyTransferOrigins(ctx context.Context, into map[string]bool) err
 	return cur.Err()
 }
 
-func readTransferInputs(ctx context.Context, full bool, ids []string, changedRefs map[string]bool, active bool, allRefs map[string]struct{}) (map[string]transferSnapshot, error) {
-	fresh := map[string]transferSnapshot{}
-	if full {
-		err := scanTransferStops(ctx, nil, func(stop *ctdf.Stop) error {
-			fresh[stop.PrimaryIdentifier] = snapshotForStop(transferStopFromCTDF(stop, 0, stopHasService(stop, allRefs)))
-			return nil
-		})
-		return fresh, err
+func readTransferInputs(ctx context.Context, ids []string, changedRefs map[string]bool, view *stopservices.TransferMembershipView) (map[string]transferSnapshot, error) {
+	if view == nil || !view.Current {
+		return nil, errors.New("current stop-service membership view is required")
 	}
+	fresh := map[string]transferSnapshot{}
+	var inputBytes int
 	// One indexed query covers canonical changes and alias/platform service changes.
-	for batch := range slices.Chunk(append(slices.Clone(ids), slices.Collect(maps.Keys(changedRefs))...), transferReadBatch) {
+	queryIDs := uniqueNonempty(append(slices.Clone(ids), slices.Collect(maps.Keys(changedRefs))...))
+	for _, id := range queryIDs {
+		if len(id)+16 > transferRepairQueryBytes {
+			return nil, errTransferRepairLimit
+		}
+	}
+	err := forEachTransferRepairIDBatch(queryIDs, func(batch []string) error {
 		in := bson.M{"$in": batch}
 		match := bson.M{"$or": bson.A{bson.M{"primaryidentifier": in}, bson.M{"otheridentifiers": in}, bson.M{"platforms.primaryidentifier": in}}}
 		var stops []*ctdf.Stop
-		var refs []string
 		err := scanTransferStops(ctx, match, func(stop *ctdf.Stop) error {
-			stops = append(stops, stop)
-			refs = append(refs, stop.PrimaryIdentifier)
-			refs = append(refs, stop.OtherIdentifiers...)
-			for _, p := range stop.Platforms {
-				if p != nil {
-					refs = append(refs, p.PrimaryIdentifier)
-				}
+			if _, exists := fresh[stop.PrimaryIdentifier]; exists {
+				return nil
 			}
+			if len(fresh)+len(stops) >= transferRepairMaxDeltaStops {
+				return errTransferRepairLimit
+			}
+			stopBytes := transferStopInputBytes(stop)
+			if inputBytes+stopBytes > transferRepairMaxDeltaBytes {
+				return errTransferRepairLimit
+			}
+			inputBytes += stopBytes
+			stops = append(stops, stop)
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		served := map[string]struct{}{}
-		if active {
-			byRef, err := stopservices.BatchForStops(ctx, database.Instance.Database, refs)
-			if err != nil {
-				return nil, err
+		if view.Active {
+			refs := make([]string, 0, len(stops)*3)
+			for _, stop := range stops {
+				refs = append(refs, stop.PrimaryIdentifier)
+				refs = append(refs, stop.OtherIdentifiers...)
+				for _, platform := range stop.Platforms {
+					if platform != nil {
+						refs = append(refs, platform.PrimaryIdentifier)
+					}
+				}
 			}
-			for ref, services := range byRef {
-				if len(services) > 0 {
+			byRef, err := stopservices.TransferMembershipRefsPresent(ctx, database.Instance.Database, view, refs)
+			if err != nil {
+				return err
+			}
+			for ref, present := range byRef {
+				if present {
 					served[ref] = struct{}{}
 				}
 			}
 		}
 		for _, stop := range stops {
-			hasService := !active || stopMatchesService(stop, served)
-			fresh[stop.PrimaryIdentifier] = snapshotForStop(transferStopFromCTDF(stop, 0, hasService))
+			hasService := !view.Active || stopMatchesService(stop, served)
+			snapshot := snapshotForStop(transferStopFromCTDF(stop, 0, hasService))
+			inputBytes += max(0, transferSnapshotMemoryEstimate(snapshot)-transferStopInputBytes(stop))
+			if inputBytes > transferRepairMaxDeltaBytes {
+				return errTransferRepairLimit
+			}
+			fresh[stop.PrimaryIdentifier] = snapshot
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return fresh, nil
 }
