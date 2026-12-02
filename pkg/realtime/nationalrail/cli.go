@@ -117,7 +117,6 @@ func RegisterCLI() *cli.Command {
 				Name:  "nrod",
 				Usage: "run an instance an instance of the Network Rail Open Data train tracker",
 				Action: func(c *cli.Context) error {
-					env := util.GetEnvironmentVariables()
 					username, err := util.GetSecret("rail.networkRail.username")
 					if err != nil {
 						return fmt.Errorf("load Network Rail username: %w", err)
