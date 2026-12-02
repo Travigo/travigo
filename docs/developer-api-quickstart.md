@@ -7,13 +7,12 @@ This checkout contains a Go backend for developer accounts, apps, app keys, brow
 The Web API deployment reads these values from the existing Helm chart:
 
 - `auth.allowedClientID`: the Auth0 SPA client ID allowed to manage developer accounts. Management is denied until it is set and the Auth0 access token contains the matching `azp` claim.
-- `developerAPI.keyPepperSecret` and `developerAPI.keyPepperKey`: a Kubernetes Secret reference containing at least 32 random bytes. The chart reference is optional so existing deployments keep starting; key issuance and key verification return `503` until the secret is present.
+- `developerAPI.keyPepperVersion`: the active version under `developerAPI.keyPeppers` in `secrets.sops.yaml`. Each value must contain at least 32 random bytes; keep previous versions in the map while keys issued with them remain valid.
 - `developerAPI.trustedProxyCIDRs`: only configure CIDRs for proxies that overwrite `X-Forwarded-For`. With no trusted proxy configured, the API uses the direct peer address and ignores forwarded values.
-- `developerAPI.keyPepperVersion` and `developerAPI.keyPepperRingSecret`: rotate the active version while retaining prior versions in the JSON pepper ring until keys issued with them expire or are replaced.
 
 Developer API indexes are created by the existing data importer index setup on its next normal schedule import. Normal `web-api run` startup does not create indexes. MongoDB transactions are used to enforce concurrent app and key caps, so the target MongoDB deployment must support transactions.
 
-For local development, set `AUTH0_ALLOWED_CLIENT_ID`, `TRAVIGO_DEVELOPER_API_KEY_PEPPER`, `TRAVIGO_WEB_DEV_ORIGIN`, `AUTH0_DOMAIN` and `AUTH0_AUDIENCE`, and configure the existing MongoDB and Redis variables. Browser transport does not require a signing key.
+For local development, install the SOPS age identity as described in [SOPS secrets](sops-secrets.md), then set `AUTH0_ALLOWED_CLIENT_ID`, `TRAVIGO_DEVELOPER_API_KEY_PEPPER_VERSION`, `TRAVIGO_WEB_DEV_ORIGIN`, `AUTH0_DOMAIN` and `AUTH0_AUDIENCE`, and configure the existing MongoDB and Redis variables. The pepper is read from `secrets.sops.yaml`; browser transport does not require a signing key.
 
 ## Enroll and create a key
 

@@ -42,7 +42,11 @@ application. Commit and deploy the newly built image after changing this file.
 
 The migrated values are provider API keys and client IDs, Network Rail and
 National Rail credentials, Darwin STOMP credentials, LINX Consist Kafka
-credentials, the Firebase service account, and the batch-runner auth token.
+credentials, the Firebase service account, the batch-runner auth token, and
+developer API key peppers under `developerAPI.keyPeppers.<version>`. The Web
+API chart's `developerAPI.keyPepperVersion` selects the active version; retain
+older entries while keys issued with those versions remain valid. The SOPS
+document uses a quoted map key such as `"1"` beneath `developerAPI.keyPeppers`.
 MongoDB, Redis, and Elasticsearch credentials remain Kubernetes Secret
 references and environment-based runtime configuration. Auth0 domain and
 audience remain ordinary configuration.

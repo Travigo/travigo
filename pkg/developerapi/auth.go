@@ -183,7 +183,10 @@ func authenticateKey(c *fiber.Ctx, credential string) (*authenticatedKey, error)
 	if err != nil {
 		return nil, err
 	}
-	pepper := apiCredentialPepperFor(key.DigestVer)
+	pepper, err := apiCredentialPepperFor(key.DigestVer)
+	if err != nil {
+		return nil, err
+	}
 	if len(pepper) < 32 {
 		return nil, fmt.Errorf("developer key pepper version %d is not configured", key.DigestVer)
 	}

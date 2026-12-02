@@ -75,7 +75,8 @@ func issueKey(c *fiber.Ctx) error {
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_label", err.Error())
 	}
-	if len(apiCredentialPepper()) < 32 {
+	pepper, pepperErr := apiCredentialPepper()
+	if pepperErr != nil || len(pepper) < 32 {
 		return problem(c, fiber.StatusServiceUnavailable, "key_issuance_unavailable", "Developer key issuance is not configured")
 	}
 	now := time.Now().UTC()
@@ -141,7 +142,8 @@ func rotateKey(c *fiber.Ctx) error {
 		return notFound(c)
 	}
 	publicID := c.Params("keyID")
-	if len(apiCredentialPepper()) < 32 {
+	pepper, pepperErr := apiCredentialPepper()
+	if pepperErr != nil || len(pepper) < 32 {
 		return problem(c, fiber.StatusServiceUnavailable, "key_issuance_unavailable", "Developer key issuance is not configured")
 	}
 	var request struct {
@@ -302,7 +304,10 @@ func createKeyRecord(accountID, appID primitive.ObjectID, label string, scopes [
 	secretPart := base64.RawURLEncoding.EncodeToString(secretBytes)
 	secret := "trv_live_" + publicID + "." + secretPart
 	version := apiCredentialPepperVersion()
-	pepper := apiCredentialPepperFor(version)
+	pepper, err := apiCredentialPepperFor(version)
+	if err != nil {
+		return keyRecord{}, "", err
+	}
 	if version < 1 || len(pepper) < 32 {
 		return keyRecord{}, "", errors.New("developer key issuance is not configured")
 	}
