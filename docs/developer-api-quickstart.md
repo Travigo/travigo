@@ -1,6 +1,6 @@
 # Developer API backend quickstart
 
-This checkout contains a Go backend for developer accounts, apps, app keys, browser transport rate limits, quotas and usage. WebUI transport requests are public reads rate limited by session ID and IP. The current product assumption is that all transport data held by Travigo can be exported to a customer. App-key calls use the published operation allowlist, key scopes, request validation and account quotas.
+This checkout contains a Go backend for developer accounts, apps, app keys, browser transport rate limits, quotas and usage. WebUI transport requests are public reads rate limited by session ID and IP. The current product assumption is that all transport data held by Travigo can be exported to a customer. App-key calls use the published operation allowlist, key scopes and account quotas, then use the existing transport handlers.
 
 ## Configure and prepare the service
 

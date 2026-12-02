@@ -65,12 +65,12 @@ func ValidateContract() error {
 	}
 	if !schemaHasType(document.Components.Schemas["TransportObject"], "object") ||
 		!schemaHasType(document.Components.Schemas["TransportList"], "array") ||
-		!schemaHasProperty(document.Components.Schemas["TransportSearchResult"], "stops", "array", true) ||
-		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "JourneyPlans", "array", true) ||
-		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "OriginStop", "object", true) ||
-		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "DestinationStop", "object", true) ||
-		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "SearchTruncated", "boolean", true) ||
-		!schemaHasProperty(document.Components.Schemas["LegacyError"], "error", "string", true) {
+		!schemaHasProperty(document.Components.Schemas["TransportSearchResult"], "stops", "array", true, document.Components.Schemas) ||
+		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "JourneyPlans", "array", true, document.Components.Schemas) ||
+		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "OriginStop", "object", true, document.Components.Schemas) ||
+		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "DestinationStop", "object", true, document.Components.Schemas) ||
+		!schemaHasProperty(document.Components.Schemas["PlannerResults"], "SearchTruncated", "boolean", true, document.Components.Schemas) ||
+		!schemaHasProperty(document.Components.Schemas["LegacyError"], "error", "string", true, document.Components.Schemas) {
 		return fmt.Errorf("OpenAPI transport response shapes do not match runtime handlers")
 	}
 	actual := make(map[string]openAPIOperation)
@@ -87,7 +87,12 @@ func ValidateContract() error {
 				return fmt.Errorf("OpenAPI operation %s %s is missing its admission policy", method, path)
 			}
 			response, ok := operation.Responses["200"]
-			if !ok || !validSchemaReference(response.Content["application/json"].Schema, transportResponseSchema(operation.OperationID)) {
+			responseSchema := response.Content["application/json"].Schema
+			validResponseSchema := validSchemaReference(responseSchema, transportResponseSchema(operation.OperationID))
+			if operation.OperationID == "journeys.get" {
+				validResponseSchema = validSchemaReferences(responseSchema, []string{"Journey", "RealtimeJourney"})
+			}
+			if !ok || !validResponseSchema {
 				return fmt.Errorf("OpenAPI operation %s %s is missing its success response schema", method, path)
 			}
 			if !hasIntegerHeader(response, "Travigo-RateLimit-Limit") || !hasIntegerHeader(response, "Travigo-RateLimit-Remaining") {
@@ -131,10 +136,10 @@ func ValidateContract() error {
 				return fmt.Errorf("OpenAPI realtime journey path_format must match the supported calls format")
 			}
 			if operation.OperationID == "journeys.get" && (!hasEnumParameter(operation.Parameters, "path_format", "calls") || !hasStringFormatParameter(operation.Parameters, "date", "date")) {
-				return fmt.Errorf("OpenAPI journey path_format and service date must match request validation")
+				return fmt.Errorf("OpenAPI journey path_format and service date must match the handler contract")
 			}
 			if (operation.OperationID == "stops.departures" || operation.OperationID == "stops.arrivals") && !hasIntegerBoundsParameter(operation.Parameters, "count", 1, 100) {
-				return fmt.Errorf("OpenAPI board count bounds must match request validation")
+				return fmt.Errorf("OpenAPI board count bounds must match handler behavior")
 			}
 			key := method + " " + path
 			if _, exists := actual[key]; exists {
@@ -221,6 +226,30 @@ func validSchemaReference(raw json.RawMessage, name string) bool {
 	return reference.Ref == "#/components/schemas/"+name
 }
 
+func validSchemaReferences(raw json.RawMessage, names []string) bool {
+	var schema struct {
+		OneOf []struct {
+			Ref string `json:"$ref"`
+		} `json:"oneOf"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &schema) != nil || len(schema.OneOf) != len(names) {
+		return false
+	}
+	for _, name := range names {
+		found := false
+		for _, item := range schema.OneOf {
+			if item.Ref == "#/components/schemas/"+name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 func schemaHasType(raw json.RawMessage, expected string) bool {
 	var schema struct {
 		Type string `json:"type"`
@@ -228,13 +257,26 @@ func schemaHasType(raw json.RawMessage, expected string) bool {
 	return len(raw) > 0 && json.Unmarshal(raw, &schema) == nil && schema.Type == expected
 }
 
-func schemaHasProperty(raw json.RawMessage, name, expectedType string, required bool) bool {
+func schemaHasProperty(raw json.RawMessage, name, expectedType string, required bool, schemas map[string]json.RawMessage) bool {
 	var schema struct {
 		Required   []string                   `json:"required"`
 		Properties map[string]json.RawMessage `json:"properties"`
 	}
-	if len(raw) == 0 || json.Unmarshal(raw, &schema) != nil || !schemaHasType(schema.Properties[name], expectedType) {
+	if len(raw) == 0 || json.Unmarshal(raw, &schema) != nil {
 		return false
+	}
+	property := schema.Properties[name]
+	if !schemaHasType(property, expectedType) {
+		var reference struct {
+			Ref string `json:"$ref"`
+		}
+		if json.Unmarshal(property, &reference) != nil || !strings.HasPrefix(reference.Ref, "#/components/schemas/") {
+			return false
+		}
+		refName := strings.TrimPrefix(reference.Ref, "#/components/schemas/")
+		if !schemaHasType(schemas[refName], expectedType) {
+			return false
+		}
 	}
 	if !required {
 		return true
@@ -251,8 +293,20 @@ func transportResponseSchema(operationID string) string {
 	switch operationID {
 	case "stops.search":
 		return "TransportSearchResult"
-	case "stops.departures", "stops.arrivals", "service_alerts.stop", "service_alerts.matching":
-		return "TransportList"
+	case "stops.get":
+		return "Stop"
+	case "stops.departures", "stops.arrivals":
+		return "DepartureBoardList"
+	case "services.get":
+		return "Service"
+	case "operators.get":
+		return "Operator"
+	case "journeys.get":
+		return "Journey"
+	case "realtime_journeys.get":
+		return "RealtimeJourney"
+	case "service_alerts.stop", "service_alerts.matching":
+		return "ServiceAlertList"
 	case "planner.plan":
 		return "PlannerResults"
 	default:

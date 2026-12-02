@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -238,18 +237,7 @@ func problem(c *fiber.Ctx, status int, code, message string) error {
 }
 
 func decodeBody(c *fiber.Ctx, destination any) error {
-	if len(c.Body()) == 0 || len(c.Body()) > 16*1024 {
-		return errors.New("request body is missing or too large")
-	}
-	decoder := json.NewDecoder(strings.NewReader(string(c.Body())))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(destination); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return errors.New("request body must contain one JSON value")
-	}
-	return nil
+	return json.Unmarshal(c.Body(), destination)
 }
 
 func parseAppID(c *fiber.Ctx) (primitiveObjectID, error) {
