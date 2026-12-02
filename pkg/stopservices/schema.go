@@ -21,6 +21,7 @@ const (
 	DefaultBatchSize    = 1000
 	GenerationGrace     = 24 * time.Hour
 	buildLeaseDuration  = 30 * time.Minute
+	orphanSweepInterval = 7 * 24 * time.Hour
 )
 
 var (
@@ -69,6 +70,7 @@ type stateDocument struct {
 	CatalogRevision       int64                         `bson:"catalogRevision"`
 	Sources               map[string]datasetSourceState `bson:"sources"`
 	Retired               []retiredGeneration           `bson:"retired"`
+	LastOrphanSweepAt     time.Time                     `bson:"lastOrphanSweepAt,omitempty"`
 	Lease                 *buildLease                   `bson:"lease,omitempty"`
 }
 

@@ -65,10 +65,12 @@ publishing a view assembled from a mixed journey snapshot without holding a
 long lock against publishers.
 
 Each build writes a new generation before updating the manifest. Previous
-generations remain available for at least 24 hours so readers that already
-loaded the old manifest can finish. A later successful build prunes retired
-generations after that grace period; cleanup may be delayed until the next
-successful build if no further timetable changes arrive.
+generations remain available for at least 24 hours after retirement so readers
+that already loaded the old manifest can finish. The pending refresh checks
+for expired generations once per run, even if no datasets are dirty. It deletes
+expired rows by dataset and generation using the existing index. The first
+cleanup on an existing view also sweeps for orphaned rows left by failed builds.
+Later sweeps run at most once per week after a successful sweep.
 
 ## Failure and recovery
 

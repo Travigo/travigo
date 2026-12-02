@@ -88,6 +88,61 @@ func TestMongoStaticDatasetContributions(t *testing.T) {
 		"terminal": {"shared-service"},
 		"empty":    {},
 	})
+
+	// Model old rows from an expired retirement, a recent retirement of an
+	// older generation, and a failed build that left no retirement metadata.
+	now := time.Now().UTC()
+	old := now.Add(-2 * GenerationGrace)
+	refs := db.Collection(RefsCollectionName)
+	for _, generation := range []string{"expired", "recent", "orphan"} {
+		if _, err := refs.InsertOne(ctx, bson.M{
+			"dataset": "feed-a", "generation": generation,
+			"stopref": "cleanup-stop", "serviceref": "cleanup-service", "createdAt": old,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := db.Collection(StateCollectionName)
+	stateFilter := bson.M{"_id": stateDocumentID}
+	if _, err := state.UpdateOne(ctx, stateFilter, bson.M{"$set": bson.M{
+		"retired": []retiredGeneration{
+			{Dataset: "feed-a", Generation: "expired", RetiredAt: old},
+			{Dataset: "feed-a", Generation: "recent", RetiredAt: now},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	assertCleanupRows := func(want int64, generations ...string) {
+		t.Helper()
+		got, err := refs.CountDocuments(ctx, bson.M{"stopref": "cleanup-stop", "generation": bson.M{"$in": generations}})
+		if err != nil || got != want {
+			t.Fatalf("cleanup rows for %v: got %d, err=%v, want %d", generations, got, err, want)
+		}
+	}
+	markDirty, err := BeginSourceWrite(ctx, db, "feed-a", "feed-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := markDirty(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := BuildPending(ctx, db); err != nil || count != 2 {
+		t.Fatalf("multi-dataset refresh: got dataset count=%d err=%v, want 2 datasets", count, err)
+	}
+	assertCleanupRows(0, "expired")
+	assertCleanupRows(2, "recent", "orphan")
+	if _, err := state.UpdateOne(ctx, stateFilter, bson.M{"$set": bson.M{
+		"lastOrphanSweepAt": now.Add(-orphanSweepInterval),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := BuildPending(ctx, db); err != nil || count != 0 {
+		t.Fatalf("orphan sweep with no dirty datasets: got count=%d err=%v, want 0 datasets", count, err)
+	}
+	assertCleanupRows(0, "orphan")
+	assertCleanupRows(1, "recent")
+	assertRefs(map[string][]string{"shared": {"a-only", "b-only", "shared-service"}})
+
 	finish, err := BeginSourceWrite(ctx, db, "feed-a")
 	if err != nil {
 		t.Fatal(err)

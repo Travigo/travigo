@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -187,7 +188,11 @@ func BuildDataset(ctx context.Context, db *mongo.Database, dataset string) error
 	return BuildDatasetWithOptions(ctx, db, dataset, BuildOptions{})
 }
 
-func BuildDatasetWithOptions(ctx context.Context, db *mongo.Database, dataset string, buildOptions BuildOptions) (resultErr error) {
+func BuildDatasetWithOptions(ctx context.Context, db *mongo.Database, dataset string, buildOptions BuildOptions) error {
+	return buildDataset(ctx, db, dataset, buildOptions, true)
+}
+
+func buildDataset(ctx context.Context, db *mongo.Database, dataset string, buildOptions BuildOptions, cleanup bool) (resultErr error) {
 	startedAt := time.Now()
 	if db == nil {
 		return errors.New("stop-service database is nil")
@@ -267,7 +272,10 @@ func BuildDatasetWithOptions(ctx context.Context, db *mongo.Database, dataset st
 	log.Info().Str("scope", "dataset").Str("dataset", dataset).Str("generation", generation).
 		Int64("stop_service_pairs", pairCount).Dur("duration", time.Since(startedAt)).
 		Msg("Published stop-service generation")
-	return pruneExpiredGenerations(lease.ctx, db, lease.token)
+	if cleanup {
+		return pruneExpiredGenerations(lease.ctx, db, lease.token)
+	}
+	return nil
 }
 
 // BuildPending refreshes dirty static datasets. If the materialization has not
@@ -320,7 +328,7 @@ func BuildPending(ctx context.Context, db *mongo.Database) (int, error) {
 		} else if fullPending {
 			return count, nil
 		}
-		if err := BuildDataset(ctx, db, dataset); err != nil {
+		if err := buildDataset(ctx, db, dataset, BuildOptions{}, false); err != nil {
 			if errors.Is(err, ErrSourceBusy) {
 				continue
 			}
@@ -344,20 +352,8 @@ func BuildPending(ctx context.Context, db *mongo.Database) (int, error) {
 	} else if fullPending {
 		return count, nil
 	}
-	// A retirement can leave generations to prune even if nothing needs building.
-	if built == 0 {
-		for _, retired := range state.Retired {
-			if time.Since(retired.RetiredAt) >= GenerationGrace {
-				lease, err := acquireBuildLease(ctx, db)
-				if err != nil {
-					return built, errors.Join(append(errs, err)...)
-				}
-				pruneErr := pruneExpiredGenerations(lease.ctx, db, lease.token)
-				return built, errors.Join(append(errs, pruneErr, lease.release(db))...)
-			}
-		}
-	}
-	return built, errors.Join(errs...)
+	// Retirements and failed builds can leave rows to prune even with no pending datasets.
+	return built, errors.Join(append(errs, prunePendingGenerations(ctx, db))...)
 }
 
 func publishFullIfPending(ctx context.Context, db *mongo.Database) (bool, int, error) {
@@ -579,6 +575,29 @@ func (l *heldBuildLease) release(db *mongo.Database) error {
 	return l.lost()
 }
 
+func prunePendingGenerations(ctx context.Context, db *mongo.Database) (resultErr error) {
+	state, err := readState(ctx, db)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	cutoff := now.Add(-GenerationGrace)
+	if now.Sub(state.LastOrphanSweepAt) < orphanSweepInterval &&
+		!slices.ContainsFunc(state.Retired, func(retired retiredGeneration) bool {
+			return !retired.RetiredAt.After(cutoff)
+		}) {
+		return nil
+	}
+	lease, err := acquireBuildLease(ctx, db)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		resultErr = errors.Join(resultErr, lease.release(db))
+	}()
+	return pruneExpiredGenerations(lease.ctx, db, lease.token)
+}
+
 func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token string) error {
 	state, err := readState(ctx, db)
 	if err != nil {
@@ -588,6 +607,24 @@ func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token stri
 	if state.Lease == nil || state.Lease.Token != token || !state.Lease.ExpiresAt.After(now) {
 		return ErrBuildLeaseLost
 	}
+	cutoff := now.Add(-GenerationGrace)
+	var expired []mongo.WriteModel
+	sweepOrphans := now.Sub(state.LastOrphanSweepAt) >= orphanSweepInterval
+	var protected bson.A
+	for _, retired := range state.Retired {
+		pair := bson.M{"dataset": retired.Dataset, "generation": retired.Generation}
+		if retired.RetiredAt.After(cutoff) {
+			if sweepOrphans {
+				protected = append(protected, pair)
+			}
+			continue
+		}
+		expired = append(expired, mongo.NewDeleteManyModel().SetFilter(pair))
+	}
+	if len(expired) == 0 && !sweepOrphans {
+		return nil
+	}
+
 	leaseResult, err := db.Collection(StateCollectionName).UpdateOne(ctx,
 		bson.M{"_id": stateDocumentID, "lease.token": token, "lease.expiresAt": bson.M{"$gt": now}},
 		bson.M{"$set": bson.M{"lease.expiresAt": now.Add(buildLeaseDuration)}},
@@ -598,31 +635,44 @@ func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token stri
 	if leaseResult.MatchedCount != 1 {
 		return ErrBuildLeaseLost
 	}
-	cutoff := now.Add(-GenerationGrace)
-	protected := make(bson.A, 0, len(state.Sources)+len(state.Retired))
-	for _, source := range state.Sources {
-		if source.Dataset != "" && source.Generation != "" {
-			protected = append(protected, bson.M{"dataset": source.Dataset, "generation": source.Generation})
+	refs := db.Collection(RefsCollectionName)
+	update := bson.M{}
+	if len(expired) > 0 {
+		result, err := refs.BulkWrite(ctx, expired, options.BulkWrite().SetOrdered(false))
+		if err != nil {
+			return fmt.Errorf("prune retired stop-service generations: %w", err)
 		}
+		log.Info().Int("generations", len(expired)).Int64("deleted_rows", result.DeletedCount).
+			Dur("duration", time.Since(now)).Msg("Pruned retired stop-service generations")
+		update["$pull"] = bson.M{"retired": bson.M{"retiredAt": bson.M{"$lte": cutoff}}}
 	}
-	for _, retired := range state.Retired {
-		if retired.RetiredAt.After(cutoff) {
-			protected = append(protected, bson.M{"dataset": retired.Dataset, "generation": retired.Generation})
+
+	if sweepOrphans {
+		startedAt := time.Now()
+		for _, source := range state.Sources {
+			if source.Dataset != "" && source.Generation != "" {
+				protected = append(protected, bson.M{"dataset": source.Dataset, "generation": source.Generation})
+			}
 		}
-	}
-	filter := bson.M{"createdAt": bson.M{"$lt": cutoff}}
-	if len(protected) > 0 {
-		filter["$nor"] = protected
-	}
-	if _, err := db.Collection(RefsCollectionName).DeleteMany(ctx, filter); err != nil {
-		return fmt.Errorf("prune retired stop-service generations: %w", err)
+		// Failed builds may have staged rows without publishing a generation.
+		filter := bson.M{"createdAt": bson.M{"$lt": cutoff}}
+		if len(protected) > 0 {
+			filter["$nor"] = protected
+		}
+		result, err := refs.DeleteMany(ctx, filter)
+		if err != nil {
+			return fmt.Errorf("prune orphaned stop-service generations: %w", err)
+		}
+		log.Info().Int64("deleted_rows", result.DeletedCount).
+			Dur("duration", time.Since(startedAt)).Msg("Pruned orphaned stop-service rows")
+		update["$set"] = bson.M{"lastOrphanSweepAt": time.Now().UTC()}
 	}
 	metadataResult, err := db.Collection(StateCollectionName).UpdateOne(ctx,
 		bson.M{"_id": stateDocumentID, "lease.token": token, "lease.expiresAt": bson.M{"$gt": time.Now().UTC()}},
-		bson.M{"$pull": bson.M{"retired": bson.M{"retiredAt": bson.M{"$lte": cutoff}}}},
+		update,
 	)
 	if err != nil {
-		return fmt.Errorf("prune retired stop-service metadata: %w", err)
+		return fmt.Errorf("update stop-service cleanup state: %w", err)
 	}
 	if metadataResult.MatchedCount != 1 {
 		return ErrBuildLeaseLost

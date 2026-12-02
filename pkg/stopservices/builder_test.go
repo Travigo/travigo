@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
@@ -167,4 +168,91 @@ func TestWriteGenerationRejectsUnownedStaticRows(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestPruneExpiredGenerations(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	for _, test := range []struct {
+		name      string
+		lastSweep time.Duration
+		wantSweep bool
+	}{
+		{name: "routine cleanup deletes only expired generations", lastSweep: time.Hour},
+		{name: "weekly sweep protects active and recently retired generations", lastSweep: orphanSweepInterval, wantSweep: true},
+	} {
+		mt.Run(test.name, func(mt *mtest.T) {
+			now := time.Now().UTC()
+			state := bson.D{
+				{Key: "lease", Value: buildLease{Token: "cleanup", ExpiresAt: now.Add(time.Hour)}},
+				{Key: "sources", Value: map[string]datasetSourceState{
+					"feed-b": {Dataset: "feed-b", Generation: "shared"},
+				}},
+				{Key: "retired", Value: []retiredGeneration{
+					{Dataset: "feed-a", Generation: "shared", RetiredAt: now.Add(-2 * GenerationGrace)},
+					{Dataset: "feed-a", Generation: "recent", RetiredAt: now.Add(-time.Hour)},
+				}},
+				{Key: "lastOrphanSweepAt", Value: now.Add(-test.lastSweep)},
+			}
+			success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
+			mt.AddMockResponses(
+				mtest.CreateCursorResponse(0, mt.DB.Name()+"."+StateCollectionName, mtest.FirstBatch, state),
+				success, // Lease renewal.
+				success, // Targeted deletion.
+			)
+			if test.wantSweep {
+				mt.AddMockResponses(success)
+			}
+			mt.AddMockResponses(success) // Cleanup metadata.
+
+			if err := pruneExpiredGenerations(mt.Context(), mt.DB, "cleanup"); err != nil {
+				mt.Fatal(err)
+			}
+			var filters []bson.M
+			var update bson.Raw
+			for _, event := range mt.GetAllStartedEvents() {
+				switch event.CommandName {
+				case "delete":
+					deletes, err := event.Command.Lookup("deletes").Array().Values()
+					if err != nil {
+						mt.Fatal(err)
+					}
+					for _, delete := range deletes {
+						var filter bson.M
+						if err := delete.Document().Lookup("q").Unmarshal(&filter); err != nil {
+							mt.Fatal(err)
+						}
+						filters = append(filters, filter)
+					}
+				case "update":
+					update = event.Command.Lookup("updates").Array().Index(0).Value().Document().Lookup("u").Document()
+				}
+			}
+			wantFilters := 1
+			if test.wantSweep {
+				wantFilters++
+			}
+			if len(filters) != wantFilters {
+				mt.Fatalf("delete filters = %v, want %d", filters, wantFilters)
+			}
+			if want := (bson.M{"dataset": "feed-a", "generation": "shared"}); !reflect.DeepEqual(filters[0], want) {
+				mt.Fatalf("retirement filter = %v, want %v", filters[0], want)
+			}
+			if _, err := update.LookupErr("$pull", "retired"); err != nil {
+				mt.Fatal("expired retirement metadata wasn't removed")
+			}
+			_, sweepUpdateErr := update.LookupErr("$set", "lastOrphanSweepAt")
+			if (sweepUpdateErr == nil) != test.wantSweep {
+				mt.Fatalf("unexpected sweep timestamp update: %v", update)
+			}
+			if test.wantSweep {
+				want := bson.A{
+					bson.M{"dataset": "feed-a", "generation": "recent"},
+					bson.M{"dataset": "feed-b", "generation": "shared"},
+				}
+				if !reflect.DeepEqual(filters[1]["$nor"], want) || filters[1]["createdAt"] == nil {
+					mt.Fatalf("orphan sweep filter = %v, want age cutoff and %v", filters[1], want)
+				}
+			}
+		})
+	}
 }
