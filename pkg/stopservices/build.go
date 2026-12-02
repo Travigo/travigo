@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -28,23 +26,13 @@ type aggregateGroup struct {
 	} `bson:"_id"`
 }
 
-type heldBuildLease struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	token   string
-	done    chan struct{}
-	wg      sync.WaitGroup
-	mu      sync.Mutex
-	lostErr error
-}
-
 // Build performs the explicit initial backfill or a full static rebuild. It
 // stages one generation, then atomically swaps all static dataset pointers.
 func Build(ctx context.Context, db *mongo.Database) error {
 	return BuildWithOptions(ctx, db, BuildOptions{})
 }
 
-func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions BuildOptions) (resultErr error) {
+func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions BuildOptions) error {
 	startedAt := time.Now()
 	if db == nil {
 		return errors.New("stop-service database is nil")
@@ -53,17 +41,9 @@ func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions Buil
 	if err := ensureStateDocument(ctx, db); err != nil {
 		return err
 	}
-	lease, err := acquireBuildLease(ctx, db)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		resultErr = errors.Join(resultErr, lease.release(db))
-	}()
-
 	// Register legacy sources before taking the revision snapshot. A concurrent
 	// publisher changes eventRevision, so the final compare-and-swap will fail.
-	beforeDiscovery, err := readState(lease.ctx, db)
+	beforeDiscovery, err := readState(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -75,17 +55,17 @@ func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions Buil
 			return fmt.Errorf("%w: %s", ErrSourceBusy, source.Dataset)
 		}
 	}
-	datasets, err := staticJourneyDatasets(lease.ctx, db)
+	datasets, err := staticJourneyDatasets(ctx, db)
 	if err != nil {
 		return err
 	}
 	for _, dataset := range datasets {
-		if err := registerDataset(lease.ctx, db, dataset); err != nil {
+		if err := registerDataset(ctx, db, dataset); err != nil {
 			return fmt.Errorf("register journey dataset %q: %w", dataset, err)
 		}
 	}
 
-	state, err := readState(lease.ctx, db)
+	state, err := readState(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -102,20 +82,21 @@ func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions Buil
 	}
 
 	generation := generationID()
-	pairCount, err := writeGeneration(lease.ctx, db, generation, "", buildOptions.BatchSize)
+	pairCount, err := writeGeneration(ctx, db, generation, "", buildOptions.BatchSize)
 	if err != nil {
 		return err
 	}
 
 	now := time.Now().UTC()
 	newSources := make(map[string]datasetSourceState, len(state.Sources))
+	var retired []retiredGeneration
 	for key, source := range state.Sources {
 		if source.Dataset == "" || excluded(source.Dataset) {
 			newSources[key] = source
 			continue
 		}
 		if source.Generation != "" {
-			state.Retired = append(state.Retired, retiredGeneration{
+			retired = append(retired, retiredGeneration{
 				Dataset: source.Dataset, Generation: source.Generation, RetiredAt: now,
 			})
 		}
@@ -130,36 +111,42 @@ func BuildWithOptions(ctx context.Context, db *mongo.Database, buildOptions Buil
 		"fullRevision":      state.FullRevision,
 		"fullActiveWriters": int64(0),
 		"catalogRevision":   state.CatalogRevision,
-		"lease.token":       lease.token,
-		"lease.expiresAt":   bson.M{"$gt": time.Now().UTC()},
 	}
 	for key, source := range state.Sources {
 		if source.Dataset == "" || excluded(source.Dataset) {
 			continue
 		}
 		filter["sources."+key+".revision"] = source.Revision
+		filter["sources."+key+".generation"] = publishedGenerationFilter(source.Generation)
 		filter["sources."+key+".activeWriters"] = int64(0)
 	}
 	update := bson.M{"$set": bson.M{
 		"initialized":           true,
 		"fullPublishedRevision": state.FullRevision,
 		"sources":               newSources,
-		"retired":               state.Retired,
 	}}
-	published, err := db.Collection(StateCollectionName).UpdateOne(lease.ctx, filter, update)
+	if len(retired) > 0 {
+		update["$push"] = bson.M{"retired": bson.M{"$each": retired}}
+	}
+	published, err := db.Collection(StateCollectionName).UpdateOne(ctx, filter, update)
 	if err != nil {
 		return fmt.Errorf("publish full stop-service generation: %w", err)
 	}
 	if published.MatchedCount != 1 {
-		if err := lease.lost(); err != nil {
-			return err
-		}
 		return ErrSourceChanged
 	}
 	log.Info().Str("scope", "full").Str("generation", generation).
 		Int64("stop_service_pairs", pairCount).Dur("duration", time.Since(startedAt)).
 		Msg("Published stop-service generation")
-	return pruneExpiredGenerations(lease.ctx, db, lease.token)
+	return pruneExpiredGenerations(ctx, db)
+}
+
+// Match the generation we plan to retire so overlapping builds cannot replace it twice.
+func publishedGenerationFilter(generation string) any {
+	if generation == "" {
+		return bson.M{"$in": bson.A{nil, ""}}
+	}
+	return generation
 }
 
 func newStaticDatasetRegistrations(state stateDocument, datasets []string) int64 {
@@ -192,7 +179,7 @@ func BuildDatasetWithOptions(ctx context.Context, db *mongo.Database, dataset st
 	return buildDataset(ctx, db, dataset, buildOptions, true)
 }
 
-func buildDataset(ctx context.Context, db *mongo.Database, dataset string, buildOptions BuildOptions, cleanup bool) (resultErr error) {
+func buildDataset(ctx context.Context, db *mongo.Database, dataset string, buildOptions BuildOptions, cleanup bool) error {
 	startedAt := time.Now()
 	if db == nil {
 		return errors.New("stop-service database is nil")
@@ -210,15 +197,7 @@ func buildDataset(ctx context.Context, db *mongo.Database, dataset string, build
 	if err := registerDataset(ctx, db, dataset); err != nil {
 		return fmt.Errorf("register journey dataset %q: %w", dataset, err)
 	}
-	lease, err := acquireBuildLease(ctx, db)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		resultErr = errors.Join(resultErr, lease.release(db))
-	}()
-
-	state, err := readState(lease.ctx, db)
+	state, err := readState(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -235,7 +214,7 @@ func buildDataset(ctx context.Context, db *mongo.Database, dataset string, build
 	}
 
 	generation := generationID()
-	pairCount, err := writeGeneration(lease.ctx, db, generation, dataset, buildOptions.BatchSize)
+	pairCount, err := writeGeneration(ctx, db, generation, dataset, buildOptions.BatchSize)
 	if err != nil {
 		return err
 	}
@@ -247,8 +226,7 @@ func buildDataset(ctx context.Context, db *mongo.Database, dataset string, build
 		"sources." + key + ".dataset":       dataset,
 		"sources." + key + ".revision":      source.Revision,
 		"sources." + key + ".activeWriters": int64(0),
-		"lease.token":                       lease.token,
-		"lease.expiresAt":                   bson.M{"$gt": time.Now().UTC()},
+		"sources." + key + ".generation":    publishedGenerationFilter(source.Generation),
 	}
 	update := bson.M{"$set": bson.M{
 		"sources." + key + ".generation":        generation,
@@ -259,21 +237,18 @@ func buildDataset(ctx context.Context, db *mongo.Database, dataset string, build
 			Dataset: dataset, Generation: source.Generation, RetiredAt: time.Now().UTC(),
 		}}
 	}
-	published, err := db.Collection(StateCollectionName).UpdateOne(lease.ctx, filter, update)
+	published, err := db.Collection(StateCollectionName).UpdateOne(ctx, filter, update)
 	if err != nil {
 		return fmt.Errorf("publish stop-service generation for %q: %w", dataset, err)
 	}
 	if published.MatchedCount != 1 {
-		if err := lease.lost(); err != nil {
-			return err
-		}
 		return ErrSourceChanged
 	}
 	log.Info().Str("scope", "dataset").Str("dataset", dataset).Str("generation", generation).
 		Int64("stop_service_pairs", pairCount).Dur("duration", time.Since(startedAt)).
 		Msg("Published stop-service generation")
 	if cleanup {
-		return pruneExpiredGenerations(lease.ctx, db, lease.token)
+		return pruneExpiredGenerations(ctx, db)
 	}
 	return nil
 }
@@ -353,7 +328,7 @@ func BuildPending(ctx context.Context, db *mongo.Database) (int, error) {
 		return count, nil
 	}
 	// Retirements and failed builds can leave rows to prune even with no pending datasets.
-	return built, errors.Join(append(errs, prunePendingGenerations(ctx, db))...)
+	return built, errors.Join(append(errs, pruneExpiredGenerations(ctx, db))...)
 }
 
 func publishFullIfPending(ctx context.Context, db *mongo.Database) (bool, int, error) {
@@ -491,122 +466,12 @@ func insertBatch(ctx context.Context, db *mongo.Database, models []mongo.WriteMo
 	return nil
 }
 
-func acquireBuildLease(ctx context.Context, db *mongo.Database) (*heldBuildLease, error) {
-	token := generationID()
-	now := time.Now().UTC()
-	filter := bson.M{
-		"_id": stateDocumentID,
-		"$or": bson.A{
-			bson.M{"lease": bson.M{"$exists": false}},
-			bson.M{"lease.expiresAt": bson.M{"$lte": now}},
-		},
-	}
-	result, err := db.Collection(StateCollectionName).UpdateOne(ctx, filter, bson.M{
-		"$set": bson.M{"lease": buildLease{Token: token, ExpiresAt: now.Add(buildLeaseDuration)}},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("acquire stop-service build lease: %w", err)
-	}
-	if result.MatchedCount != 1 {
-		return nil, ErrBuildInProgress
-	}
-	workCtx, cancel := context.WithCancel(ctx)
-	lease := &heldBuildLease{ctx: workCtx, cancel: cancel, token: token, done: make(chan struct{})}
-	lease.wg.Add(1)
-	go lease.renew(db)
-	return lease, nil
-}
-
-func (l *heldBuildLease) renew(db *mongo.Database) {
-	defer l.wg.Done()
-	ticker := time.NewTicker(buildLeaseDuration / 3)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-l.done:
-			return
-		case <-l.ctx.Done():
-			return
-		case <-ticker.C:
-			now := time.Now().UTC()
-			ctx, cancel := context.WithTimeout(l.ctx, 20*time.Second)
-			result, err := db.Collection(StateCollectionName).UpdateOne(ctx,
-				bson.M{"_id": stateDocumentID, "lease.token": l.token, "lease.expiresAt": bson.M{"$gt": now}},
-				bson.M{"$set": bson.M{"lease.expiresAt": now.Add(buildLeaseDuration)}},
-			)
-			cancel()
-			if err != nil || result.MatchedCount != 1 {
-				l.mu.Lock()
-				if err != nil {
-					l.lostErr = fmt.Errorf("%w: renew: %v", ErrBuildLeaseLost, err)
-				} else {
-					l.lostErr = ErrBuildLeaseLost
-				}
-				l.mu.Unlock()
-				l.cancel()
-				return
-			}
-		}
-	}
-}
-
-func (l *heldBuildLease) lost() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.lostErr
-}
-
-func (l *heldBuildLease) release(db *mongo.Database) error {
-	close(l.done)
-	l.wg.Wait()
-	l.cancel()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(l.ctx), 10*time.Second)
-	defer cancel()
-	result, err := db.Collection(StateCollectionName).UpdateOne(ctx,
-		bson.M{"_id": stateDocumentID, "lease.token": l.token},
-		bson.M{"$unset": bson.M{"lease": ""}},
-	)
-	if err != nil {
-		return errors.Join(l.lost(), fmt.Errorf("release stop-service build lease: %w", err))
-	}
-	if result.MatchedCount != 1 {
-		return l.lost()
-	}
-	return l.lost()
-}
-
-func prunePendingGenerations(ctx context.Context, db *mongo.Database) (resultErr error) {
+func pruneExpiredGenerations(ctx context.Context, db *mongo.Database) error {
 	state, err := readState(ctx, db)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
-	cutoff := now.Add(-GenerationGrace)
-	if now.Sub(state.LastOrphanSweepAt) < orphanSweepInterval &&
-		!slices.ContainsFunc(state.Retired, func(retired retiredGeneration) bool {
-			return !retired.RetiredAt.After(cutoff)
-		}) {
-		return nil
-	}
-	lease, err := acquireBuildLease(ctx, db)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		resultErr = errors.Join(resultErr, lease.release(db))
-	}()
-	return pruneExpiredGenerations(lease.ctx, db, lease.token)
-}
-
-func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token string) error {
-	state, err := readState(ctx, db)
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC()
-	if state.Lease == nil || state.Lease.Token != token || !state.Lease.ExpiresAt.After(now) {
-		return ErrBuildLeaseLost
-	}
 	cutoff := now.Add(-GenerationGrace)
 	var expired []mongo.WriteModel
 	sweepOrphans := now.Sub(state.LastOrphanSweepAt) >= orphanSweepInterval
@@ -625,16 +490,6 @@ func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token stri
 		return nil
 	}
 
-	leaseResult, err := db.Collection(StateCollectionName).UpdateOne(ctx,
-		bson.M{"_id": stateDocumentID, "lease.token": token, "lease.expiresAt": bson.M{"$gt": now}},
-		bson.M{"$set": bson.M{"lease.expiresAt": now.Add(buildLeaseDuration)}},
-	)
-	if err != nil {
-		return fmt.Errorf("renew stop-service build lease before cleanup: %w", err)
-	}
-	if leaseResult.MatchedCount != 1 {
-		return ErrBuildLeaseLost
-	}
 	refs := db.Collection(RefsCollectionName)
 	update := bson.M{}
 	if len(expired) > 0 {
@@ -665,17 +520,11 @@ func pruneExpiredGenerations(ctx context.Context, db *mongo.Database, token stri
 		}
 		log.Info().Int64("deleted_rows", result.DeletedCount).
 			Dur("duration", time.Since(startedAt)).Msg("Pruned orphaned stop-service rows")
-		update["$set"] = bson.M{"lastOrphanSweepAt": time.Now().UTC()}
+		update["$max"] = bson.M{"lastOrphanSweepAt": time.Now().UTC()}
 	}
-	metadataResult, err := db.Collection(StateCollectionName).UpdateOne(ctx,
-		bson.M{"_id": stateDocumentID, "lease.token": token, "lease.expiresAt": bson.M{"$gt": time.Now().UTC()}},
-		update,
-	)
+	_, err = db.Collection(StateCollectionName).UpdateOne(ctx, bson.M{"_id": stateDocumentID}, update)
 	if err != nil {
 		return fmt.Errorf("update stop-service cleanup state: %w", err)
-	}
-	if metadataResult.MatchedCount != 1 {
-		return ErrBuildLeaseLost
 	}
 	return nil
 }

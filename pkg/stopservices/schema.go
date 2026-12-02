@@ -20,18 +20,15 @@ const (
 	stateDocumentID     = "static"
 	DefaultBatchSize    = 1000
 	GenerationGrace     = 24 * time.Hour
-	buildLeaseDuration  = 30 * time.Minute
 	orphanSweepInterval = 7 * 24 * time.Hour
 )
 
 var (
 	// ErrUnbuilt means the explicit initial materialization has not completed.
-	ErrUnbuilt         = errors.New("stop-service materialization has not been built")
-	ErrSourceBusy      = errors.New("stop-service source dataset is being published")
-	ErrSourceChanged   = errors.New("stop-service source changed during materialization")
-	ErrBuildInProgress = errors.New("another stop-service build is in progress")
-	ErrBuildLeaseLost  = errors.New("stop-service build lease was lost")
-	ErrDynamicDataset  = errors.New("dynamic journey dataset is not included in static stop-service materialization")
+	ErrUnbuilt        = errors.New("stop-service materialization has not been built")
+	ErrSourceBusy     = errors.New("stop-service source dataset is being published")
+	ErrSourceChanged  = errors.New("stop-service source changed during materialization")
+	ErrDynamicDataset = errors.New("dynamic journey dataset is not included in static stop-service materialization")
 )
 
 // Dynamic journey datasets are short-lived overlays and are intentionally
@@ -55,11 +52,6 @@ type retiredGeneration struct {
 	RetiredAt  time.Time `bson:"retiredAt"`
 }
 
-type buildLease struct {
-	Token     string    `bson:"token"`
-	ExpiresAt time.Time `bson:"expiresAt"`
-}
-
 type stateDocument struct {
 	ID                    string                        `bson:"_id"`
 	Initialized           bool                          `bson:"initialized"`
@@ -71,7 +63,6 @@ type stateDocument struct {
 	Sources               map[string]datasetSourceState `bson:"sources"`
 	Retired               []retiredGeneration           `bson:"retired"`
 	LastOrphanSweepAt     time.Time                     `bson:"lastOrphanSweepAt,omitempty"`
-	Lease                 *buildLease                   `bson:"lease,omitempty"`
 }
 
 func sourceKey(dataset string) string {

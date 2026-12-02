@@ -44,6 +44,8 @@ type linkedStopChangeRecord struct {
 }
 
 const linkedStopChangeMaxIDsPerRevision = 5000
+const linkedStopChangeMaxAccumulatedIDs = 20000
+const linkedStopChangeMaxAccumulatedBytes = 8 << 20
 
 func beginLinkedStopChangePublication(ctx context.Context) (string, string, error) {
 	return beginLinkedStopChangePublicationWithForce(ctx, false)
@@ -238,6 +240,7 @@ func ReadLinkedStopChanges(ctx context.Context, previous string) (ids []string, 
 	}
 	history := database.GetCollection(linkedStopChangeHistory)
 	seen := map[string]struct{}{}
+	seenBytes := 0
 	cursor := revision
 	for cursor != previous {
 		var record linkedStopChangeRecord
@@ -248,7 +251,14 @@ func ReadLinkedStopChanges(ctx context.Context, previous string) (ids []string, 
 			return nil, revision, false, fmt.Errorf("read stop-change revision %s: %w", cursor, err)
 		}
 		for _, id := range record.IDs {
+			if _, exists := seen[id]; exists {
+				continue
+			}
 			seen[id] = struct{}{}
+			seenBytes += len(id) + 16
+			if len(seen) > linkedStopChangeMaxAccumulatedIDs || seenBytes > linkedStopChangeMaxAccumulatedBytes {
+				return nil, revision, true, nil
+			}
 		}
 		if record.FullScan {
 			return nil, revision, true, nil
@@ -294,10 +304,20 @@ func finishLinkedStopChangePublication(ctx context.Context, token string, ids []
 		return fmt.Errorf("create stop-change revision: %w", err)
 	}
 	revision := hex.EncodeToString(revisionBytes)
-	ids = uniqueSortedStrings(ids)
-	fullScan = fullScan || current.ForceFullScan || len(ids) > linkedStopChangeMaxIDsPerRevision
+	idsBytes := 0
+	if !fullScan && !current.ForceFullScan && len(ids) <= linkedStopChangeMaxIDsPerRevision {
+		for _, id := range ids {
+			idsBytes += len(id) + 16
+			if idsBytes > linkedStopChangeMaxAccumulatedBytes {
+				break
+			}
+		}
+	}
+	fullScan = fullScan || current.ForceFullScan || len(ids) > linkedStopChangeMaxIDsPerRevision || idsBytes > linkedStopChangeMaxAccumulatedBytes
 	if fullScan {
 		ids = nil
+	} else {
+		ids = uniqueSortedStrings(ids)
 	}
 	record := linkedStopChangeRecord{ID: revision, Previous: current.Revision, IDs: ids, FullScan: fullScan, CreatedAt: time.Now()}
 	if _, err := database.GetCollection(linkedStopChangeHistory).InsertOne(ctx, record); err != nil {
@@ -347,6 +367,7 @@ func changedLinkedStopIDs(ctx context.Context, existing, staged *mongo.Collectio
 		return nil, false, err
 	}
 	var changed []string
+	changedBytes := 0
 	overflow := errors.New("stop change journal entry exceeds limit")
 	err = scanTransferCollection(ctx, staged, nil, func(stop *ctdf.Stop) error {
 		digest, err := linkedTransferDigest(stop)
@@ -356,9 +377,10 @@ func changedLinkedStopIDs(ctx context.Context, existing, staged *mongo.Collectio
 		prior, ok := before[stop.PrimaryIdentifier]
 		if !ok || prior != digest {
 			changed = append(changed, stop.PrimaryIdentifier)
+			changedBytes += len(stop.PrimaryIdentifier) + 16
 		}
 		delete(before, stop.PrimaryIdentifier)
-		if len(changed) > linkedStopChangeMaxIDsPerRevision {
+		if len(changed) > linkedStopChangeMaxIDsPerRevision || changedBytes > linkedStopChangeMaxAccumulatedBytes {
 			return overflow
 		}
 		return nil
@@ -374,6 +396,10 @@ func changedLinkedStopIDs(ctx context.Context, existing, staged *mongo.Collectio
 	}
 	for id := range before {
 		changed = append(changed, id)
+		changedBytes += len(id) + 16
+		if changedBytes > linkedStopChangeMaxAccumulatedBytes {
+			return nil, true, nil
+		}
 	}
 	return changed, false, nil
 }

@@ -162,8 +162,6 @@ datasets:
   refreshinterval: 120s
   linkeddataset: my-data-gov-ktmb-gtfs-schedule
   importdestination: realtime-queue
-  customconfig:
-    locationonly: "true"
   supportedobjects:
     realtimejourneys: true
 - identifier: prasarana-rapid-bus-kl-gtfs-realtime-vehicle-positions
@@ -172,8 +170,6 @@ datasets:
   refreshinterval: 120s
   linkeddataset: my-data-gov-prasarana-rapid-bus-kl-gtfs-schedule
   importdestination: realtime-queue
-  customconfig:
-    locationonly: "true"
   supportedobjects:
     realtimejourneys: true
 - identifier: prasarana-rapid-bus-mrtfeeder-gtfs-realtime-vehicle-positions
@@ -182,7 +178,5 @@ datasets:
   refreshinterval: 120s
   linkeddataset: my-data-gov-prasarana-rapid-bus-mrtfeeder-gtfs-schedule
   importdestination: realtime-queue
-  customconfig:
-    locationonly: "true"
   supportedobjects:
     realtimejourneys: true

@@ -39,6 +39,15 @@ func TestMongoStaticDatasetContributions(t *testing.T) {
 	if err := EnsureSchema(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	state := db.Collection(StateCollectionName)
+	stateFilter := bson.M{"_id": stateDocumentID}
+	// An unexpired lease left by an older binary and a failed MongoDB connection
+	// must not block either the initial build or a subsequent refresh.
+	if _, err := state.UpdateOne(ctx, stateFilter, bson.M{"$set": bson.M{
+		"lease": bson.M{"token": "previous-builder", "expiresAt": time.Now().Add(time.Hour)},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := BatchForStops(ctx, db, []string{"shared"}); !errors.Is(err, ErrUnbuilt) {
 		t.Fatalf("initial coverage: got %v, want ErrUnbuilt", err)
 	}
@@ -102,8 +111,6 @@ func TestMongoStaticDatasetContributions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	state := db.Collection(StateCollectionName)
-	stateFilter := bson.M{"_id": stateDocumentID}
 	if _, err := state.UpdateOne(ctx, stateFilter, bson.M{"$set": bson.M{
 		"retired": []retiredGeneration{
 			{Dataset: "feed-a", Generation: "expired", RetiredAt: old},

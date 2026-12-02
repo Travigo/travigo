@@ -15,6 +15,7 @@ type transferSnapshot struct {
 	Latitude     float64  `bson:"lat"`
 	Longitude    float64  `bson:"lon"`
 	Tile         string   `bson:"tile"`
+	RepairTile   string   `bson:"repairtile,omitempty"`
 	Associations []string `bson:"associations"`
 	Platforms    []string `bson:"platforms"`
 }
@@ -253,7 +254,21 @@ func (idx *transferIndex) edges(origins []string) map[transferKey]transferCandid
 }
 
 func (idx *transferIndex) edgesForOrigins(origins []string) map[transferKey]transferCandidate {
+	result, _ := idx.edgesForOriginsBounded(origins, 0)
+	return result
+}
+
+// edgesForOriginsBounded is used by full repairs to keep a pathological
+// group or platform fanout from creating an unbounded edge map. A zero limit
+// preserves the historical unlimited behavior for incremental builds.
+func (idx *transferIndex) edgesForOriginsBounded(origins []string, maxEdges int) (map[transferKey]transferCandidate, error) {
 	result := make(map[transferKey]transferCandidate)
+	checkLimit := func() error {
+		if maxEdges > 0 && len(result) > maxEdges {
+			return errTransferRepairLimit
+		}
+		return nil
+	}
 	config := idx.config
 	wanted := make(map[string]bool, len(origins))
 	for _, id := range origins {
@@ -290,6 +305,9 @@ func (idx *transferIndex) edgesForOrigins(origins []string) map[transferKey]tran
 				}
 				d := int(math.Round(math.Sqrt(d2)))
 				addTransfer(result, a.PrimaryIdentifier, b.PrimaryIdentifier, ctdf.StopTransferTypeSameStopGroup, d, groupLimit, config)
+				if err := checkLimit(); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -308,11 +326,17 @@ func (idx *transferIndex) edgesForOrigins(origins []string) map[transferKey]tran
 			}
 			d := roundedStopDistanceMetres(s, target)
 			addTransfer(result, s.PrimaryIdentifier, target.PrimaryIdentifier, ctdf.StopTransferTypePlatformAlias, d, config.MaxDistanceMetres, config)
+			if err := checkLimit(); err != nil {
+				return nil, err
+			}
 		}
 		// Child platform references may be the only changed records in a batch.
 		for _, parent := range idx.reversePlatforms[id] {
 			d := roundedStopDistanceMetres(parent, s)
 			addTransfer(result, s.PrimaryIdentifier, parent.PrimaryIdentifier, ctdf.StopTransferTypePlatformAlias, d, config.MaxDistanceMetres, config)
+			if err := checkLimit(); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Preserve the full collection order and indices used by the full builder,
@@ -356,6 +380,9 @@ func (idx *transferIndex) edgesForOrigins(origins []string) map[transferKey]tran
 			}
 			for _, c := range candidates {
 				addTransfer(result, from.PrimaryIdentifier, idx.stops[c.toStopIndex].PrimaryIdentifier, ctdf.StopTransferTypeNearbyWalk, c.distanceMetres, config.MaxDistanceMetres, config)
+				if err := checkLimit(); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -364,7 +391,7 @@ func (idx *transferIndex) edgesForOrigins(origins []string) map[transferKey]tran
 			delete(result, key)
 		}
 	}
-	return result
+	return result, nil
 }
 
 func sharedStopGroup(a, b *transferStop) bool {
