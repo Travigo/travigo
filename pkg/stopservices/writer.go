@@ -183,13 +183,11 @@ func RetireDatasets(ctx context.Context, db *mongo.Database, datasets []string) 
 		}
 		path := "sources." + key
 		unset[path] = ""
+		filter[path+".generation"] = publishedGenerationFilter(source.Generation)
 		if source.Generation != "" {
-			filter[path+".generation"] = source.Generation
 			retired = append(retired, retiredGeneration{
 				Dataset: dataset, Generation: source.Generation, RetiredAt: now,
 			})
-		} else {
-			filter[path+".generation"] = bson.M{"$in": bson.A{nil, ""}}
 		}
 	}
 	if len(unset) == 0 {

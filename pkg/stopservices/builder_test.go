@@ -183,7 +183,6 @@ func TestPruneExpiredGenerations(t *testing.T) {
 		mt.Run(test.name, func(mt *mtest.T) {
 			now := time.Now().UTC()
 			state := bson.D{
-				{Key: "lease", Value: buildLease{Token: "cleanup", ExpiresAt: now.Add(time.Hour)}},
 				{Key: "sources", Value: map[string]datasetSourceState{
 					"feed-b": {Dataset: "feed-b", Generation: "shared"},
 				}},
@@ -196,7 +195,6 @@ func TestPruneExpiredGenerations(t *testing.T) {
 			success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
 			mt.AddMockResponses(
 				mtest.CreateCursorResponse(0, mt.DB.Name()+"."+StateCollectionName, mtest.FirstBatch, state),
-				success, // Lease renewal.
 				success, // Targeted deletion.
 			)
 			if test.wantSweep {
@@ -204,7 +202,7 @@ func TestPruneExpiredGenerations(t *testing.T) {
 			}
 			mt.AddMockResponses(success) // Cleanup metadata.
 
-			if err := pruneExpiredGenerations(mt.Context(), mt.DB, "cleanup"); err != nil {
+			if err := pruneExpiredGenerations(mt.Context(), mt.DB); err != nil {
 				mt.Fatal(err)
 			}
 			var filters []bson.M
@@ -240,7 +238,7 @@ func TestPruneExpiredGenerations(t *testing.T) {
 			if _, err := update.LookupErr("$pull", "retired"); err != nil {
 				mt.Fatal("expired retirement metadata wasn't removed")
 			}
-			_, sweepUpdateErr := update.LookupErr("$set", "lastOrphanSweepAt")
+			_, sweepUpdateErr := update.LookupErr("$max", "lastOrphanSweepAt")
 			if (sweepUpdateErr == nil) != test.wantSweep {
 				mt.Fatalf("unexpected sweep timestamp update: %v", update)
 			}

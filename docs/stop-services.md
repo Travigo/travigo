@@ -56,6 +56,10 @@ dataset's contribution, including replacing it with an empty contribution when
 the dataset no longer has journeys. Other datasets remain in the manifest.
 Full backfills rebuild the complete set of eligible static datasets.
 
+The batch runner serializes importer runs by default. When publishing a build,
+MongoDB checks that the generations being replaced still match the build's
+starting snapshot.
+
 Publisher notifications are small durable revision updates; they do not run
 the stop-services aggregation inline. A build captures the source revisions
 before reading, then checks them again before publishing. If a writer overlaps
@@ -77,10 +81,9 @@ Later sweeps run at most once per week after a successful sweep.
 If the refresh task fails, its Kubernetes Job retries up to the batch runner's
 configured backoff limit. If a failure occurs before the manifest swap, the
 previous contribution stays published and the dirty marker remains pending for
-a later batch run, so serving may lag the latest timetable import. Cleanup or
-lease release can also fail after the new contribution is already published; check
-the build logs and refresh state before treating every reported error as a stale
-view. Check the batch-run details and task logs for the dataset and build error.
+a later batch run, so serving may lag the latest timetable import. Cleanup can
+also fail after the new contribution is already published. Check the batch-run
+details and refresh state to see which datasets were published.
 Service endpoints and stop indexing require the initial full build; they do not
 fall back to journey scans if the materialized view has not been initialized.
 
