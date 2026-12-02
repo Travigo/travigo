@@ -28,6 +28,27 @@ redis:
 auth:
   domain: travigo.uk.auth0.com
   audience: https://api.travigo.app
+  # Public Auth0 SPA client ID used by the Travigo WebUI.
+  allowedClientID: "Vh6gHFJv724xjISfxHJK3bp8XvLqkw4K"
+
+# The key pepper is optional so existing deployments can start while issuance
+# is disabled.
+developerAPI:
+  keyPepperSecret: travigo-developer-api
+  keyPepperKey: key-pepper
+  keyPepperVersion: "1"
+  keyPepperRingKey: pepper-ring
+  keyPepperRingSecret: travigo-developer-api
+  browserAllowedOrigins: "https://travigo.app,https://www.travigo.app"
+  developmentOrigin: ""
+  # K3s pod network containing the ingress controller in the current cluster.
+  trustedProxyCIDRs: ["10.42.0.0/24"]
+  maxInflightLookups: 128
+  maxInflightBoards: 16
+  maxInflightRealtime: 24
+  maxInflightPlanner: 3
+
+terminationGracePeriodSeconds: 30
 
 departureGraph:
   enabled: true
@@ -54,6 +75,12 @@ departureGraph:
   statsIngress:
     enabled: true
     path: /departure-graph/stats
+    cors:
+      enabled: true
+      allowOrigin: "https://travigo.app,https://www.travigo.app"
+      allowMethods: "GET, OPTIONS"
+      allowHeaders: "Content-Type"
+      exposeHeaders: ""
   goMemoryLimit: 12GiB
   resources:
     requests:
@@ -103,8 +130,6 @@ ingress:
   className: ""
   annotations:
     kubernetes.io/ingress.class: nginx
-    nginx.ingress.kubernetes.io/enable-cors: "true"
-    nginx.ingress.kubernetes.io/cors-allow-origin: "https://travigo.app,https://www.travigo.app"
   hosts:
     - host: api.travigo.app
       paths:

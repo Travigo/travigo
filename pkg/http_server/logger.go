@@ -2,6 +2,8 @@ package http_server
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -20,16 +22,15 @@ func NewLogger() fiber.Handler {
 
 		code := c.Response().StatusCode()
 
-		ipAddress := c.IP()
-
-		if cloudflareConnectingIP := c.Get("CF-Connecting-IP", ""); cloudflareConnectingIP != "" {
-			ipAddress = cloudflareConnectingIP
+		ipAddress := ""
+		if remoteIP := c.Context().RemoteIP(); remoteIP != nil {
+			ipAddress = remoteIP.String()
 		}
 
 		requestLogger := log.With().
 			Int("status", code).
 			Str("method", c.Method()).
-			Str("path", c.Path()).
+			Str("path", redactCredentialPath(c.Path())).
 			Str("ip", ipAddress).
 			Str("latency", time.Since(startTime).String()).
 			Str("user-agent", c.Get(fiber.HeaderUserAgent)).
@@ -46,4 +47,29 @@ func NewLogger() fiber.Handler {
 
 		return nil
 	}
+}
+
+func redactCredentialPath(path string) string {
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		candidate := segment
+		for range 3 {
+			if strings.Contains(strings.ToLower(candidate), "trv_live_") {
+				segments[i] = "[credential]"
+				break
+			}
+			decoded, err := url.PathUnescape(candidate)
+			if err != nil || decoded == candidate {
+				decoded, err = url.QueryUnescape(candidate)
+			}
+			if err != nil || decoded == candidate {
+				break
+			}
+			candidate = decoded
+		}
+		if strings.Contains(strings.ToLower(candidate), "trv_live_") {
+			segments[i] = "[credential]"
+		}
+	}
+	return strings.Join(segments, "/")
 }

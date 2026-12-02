@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +22,14 @@ func PlannerRouter(router fiber.Router) {
 }
 
 func getPlanBetweenStops(c *fiber.Ctx) error {
-	originIdentifier := c.Params("origin")
-	destinationIdentifier := c.Params("destination")
+	originIdentifier, err := url.PathUnescape(c.Params("origin"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"field": "origin", "error": "origin path encoding is invalid"})
+	}
+	destinationIdentifier, err := url.PathUnescape(c.Params("destination"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"field": "destination", "error": "destination path encoding is invalid"})
+	}
 
 	count, err := parsePlannerIntQuery(c, "count", "5")
 	if err != nil {
@@ -236,10 +244,10 @@ func parsePlannerCoordinate(value string) (*ctdf.Location, bool, error) {
 	if err != nil {
 		return nil, true, fmt.Errorf("origin latitude must be a number")
 	}
-	if lon < -180 || lon > 180 {
+	if math.IsNaN(lon) || math.IsInf(lon, 0) || lon < -180 || lon > 180 {
 		return nil, true, fmt.Errorf("origin longitude must be between -180 and 180")
 	}
-	if lat < -90 || lat > 90 {
+	if math.IsNaN(lat) || math.IsInf(lat, 0) || lat < -90 || lat > 90 {
 		return nil, true, fmt.Errorf("origin latitude must be between -90 and 90")
 	}
 

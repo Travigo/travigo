@@ -1,0 +1,2554 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Travigo Transport API",
+    "version": "0.1.0",
+    "description": "Travigo transport API. Customer keys use the same /core transport URLs as Travigo. The current product assumption is that all transport data held by Travigo can be exported to a customer; app-key access remains limited to the documented operations, scopes and request bounds."
+  },
+  "servers": [
+    {
+      "url": "https://api.travigo.app"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Travigo app key"
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "code"
+        ]
+      },
+      "RateLimitHeaders": {
+        "type": "object",
+        "description": "Responses include Travigo-RateLimit-Limit (operation burst capacity) and Travigo-RateLimit-Remaining (post-decision requests available). A 429 response includes Retry-After."
+      },
+      "TransportObject": {
+        "type": "object",
+        "description": "Existing single-resource transport response; fields follow the selected view.",
+        "additionalProperties": true
+      },
+      "TransportList": {
+        "type": "array",
+        "description": "Existing collection transport response; each item follows the selected view.",
+        "items": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "TransportSearchResult": {
+        "type": "object",
+        "description": "Stop search response returned by /core/stops/search.",
+        "required": [
+          "stops"
+        ],
+        "properties": {
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            }
+          }
+        },
+        "example": {
+          "stops": [
+            {
+              "PrimaryIdentifier": "gb-atco-000000000",
+              "PrimaryName": "Example Station"
+            }
+          ]
+        }
+      },
+      "PlannerResults": {
+        "type": "object",
+        "description": "JourneyPlanResults returned by /core/planner/{origin}/{destination}; fields vary with the selected view.",
+        "required": [
+          "JourneyPlans",
+          "OriginStop",
+          "DestinationStop",
+          "SearchTruncated"
+        ],
+        "properties": {
+          "JourneyPlans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JourneyPlan"
+            }
+          },
+          "OriginStop": {
+            "$ref": "#/components/schemas/Stop"
+          },
+          "DestinationStop": {
+            "$ref": "#/components/schemas/Stop"
+          },
+          "SearchTruncated": {
+            "type": "boolean"
+          },
+          "SearchTruncatedReason": {
+            "type": "string"
+          },
+          "ExpandedLabels": {
+            "type": "integer"
+          },
+          "SearchDurationMillis": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "FirstPlanMillis": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "example": {
+          "JourneyPlans": [
+            {
+              "RouteItems": [],
+              "StartTime": "2026-12-02T09:00:00Z",
+              "ArrivalTime": "2026-12-02T09:30:00Z",
+              "Duration": 1800000000000
+            }
+          ],
+          "OriginStop": {
+            "PrimaryIdentifier": "origin",
+            "PrimaryName": "Example Origin"
+          },
+          "DestinationStop": {
+            "PrimaryIdentifier": "destination",
+            "PrimaryName": "Example Destination"
+          },
+          "SearchTruncated": false
+        }
+      },
+      "LegacyError": {
+        "type": "object",
+        "description": "Existing transport-handler error response.",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "Location": {
+        "type": "object",
+        "description": "GeoJSON point returned by supported stop views.",
+        "properties": {
+          "point": {
+            "type": "string",
+            "const": "point"
+          },
+          "coordinates": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "point",
+          "coordinates"
+        ],
+        "example": {
+          "point": "point",
+          "coordinates": [
+            -0.1276,
+            51.5072
+          ]
+        }
+      },
+      "DataSourceReference": {
+        "type": "object",
+        "description": "Source attribution included when the selected response view provides it.",
+        "properties": {
+          "ProviderName": {
+            "type": "string"
+          },
+          "ProviderID": {
+            "type": "string"
+          },
+          "DatasetID": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "example": {
+          "ProviderName": "Example Transport",
+          "ProviderID": "example",
+          "DatasetID": "example-feed"
+        }
+      },
+      "Stop": {
+        "type": "object",
+        "description": "Stop returned by the supported summary, detail, search, board and planner views. Only fields in the selected view are present.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "PrimaryName": {
+            "type": "string"
+          },
+          "Descriptor": {
+            "type": "string"
+          },
+          "Timezone": {
+            "type": "string"
+          },
+          "Location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "DataSource": {
+            "$ref": "#/components/schemas/DataSourceReference"
+          },
+          "OtherIdentifiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "TransportTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "Services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Service"
+            }
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "PrimaryIdentifier"
+        ],
+        "example": {
+          "PrimaryIdentifier": "gb-atco-000000000",
+          "PrimaryName": "Example Station",
+          "Timezone": "Europe/London"
+        }
+      },
+      "Service": {
+        "type": "object",
+        "description": "Service returned by supported service and journey views.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "ServiceName": {
+            "type": "string"
+          },
+          "OperatorRef": {
+            "type": "string"
+          },
+          "TransportType": {
+            "type": "string"
+          },
+          "BrandColour": {
+            "type": "string"
+          },
+          "SecondaryBrandColour": {
+            "type": "string"
+          },
+          "BrandIcon": {
+            "type": "string"
+          },
+          "BrandDisplayMode": {
+            "type": "string"
+          },
+          "DataSource": {
+            "$ref": "#/components/schemas/DataSourceReference"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "PrimaryIdentifier"
+        ],
+        "example": {
+          "PrimaryIdentifier": "example-service",
+          "ServiceName": "Example Line",
+          "TransportType": "Train"
+        }
+      },
+      "Operator": {
+        "type": "object",
+        "description": "Operator returned by the supported operator view.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "PrimaryName": {
+            "type": "string"
+          },
+          "Website": {
+            "type": "string"
+          },
+          "Email": {
+            "type": "string"
+          },
+          "PhoneNumber": {
+            "type": "string"
+          },
+          "DataSource": {
+            "$ref": "#/components/schemas/DataSourceReference"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "PrimaryIdentifier"
+        ],
+        "example": {
+          "PrimaryIdentifier": "gb-noc-EXM",
+          "PrimaryName": "Example Operator"
+        }
+      },
+      "Journey": {
+        "type": "object",
+        "description": "Journey returned by the supported journey detail, board, realtime and planner views.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "DepartureTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "DepartureTimezone": {
+            "type": "string"
+          },
+          "DestinationDisplay": {
+            "type": "string"
+          },
+          "Service": {
+            "$ref": "#/components/schemas/Service"
+          },
+          "Operator": {
+            "$ref": "#/components/schemas/Operator"
+          },
+          "Calls": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "RealtimeJourney": {
+            "$ref": "#/components/schemas/RealtimeJourney"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "PrimaryIdentifier"
+        ],
+        "example": {
+          "PrimaryIdentifier": "example-journey",
+          "DepartureTime": "2026-12-02T09:00:00Z",
+          "DepartureTimezone": "Europe/London",
+          "DestinationDisplay": "Example Destination"
+        }
+      },
+      "RealtimeJourney": {
+        "type": "object",
+        "description": "Realtime journey detail returned by the realtime journey operation and supported journey views.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "ActivelyTracked": {
+            "type": "boolean"
+          },
+          "JourneyRunDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "VehicleLocation": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "VehicleLocationDescription": {
+            "type": "string"
+          },
+          "VehicleLocationObservedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "VehicleBearing": {
+            "type": "number"
+          },
+          "NextStopRef": {
+            "type": "string"
+          },
+          "NextStopIndex": {
+            "type": "integer"
+          },
+          "Reliability": {
+            "type": "string"
+          },
+          "Cancelled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "PrimaryIdentifier"
+        ],
+        "example": {
+          "PrimaryIdentifier": "realtime-example",
+          "ActivelyTracked": true,
+          "Cancelled": false
+        }
+      },
+      "DepartureBoardItem": {
+        "type": "object",
+        "description": "Single departure or arrival board item. Times are ISO 8601 UTC timestamps.",
+        "properties": {
+          "OccurrenceIdentifier": {
+            "type": "string"
+          },
+          "ServiceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "Journey": {
+            "$ref": "#/components/schemas/Journey"
+          },
+          "DestinationDisplay": {
+            "type": "string"
+          },
+          "Type": {
+            "type": "string",
+            "enum": [
+              "Scheduled",
+              "RealtimeTracked",
+              "Estimated",
+              "Cancelled"
+            ]
+          },
+          "Delayed": {
+            "type": "boolean"
+          },
+          "Platform": {
+            "type": "string"
+          },
+          "PlatformType": {
+            "type": "string"
+          },
+          "Time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "OccurrenceIdentifier",
+          "Time"
+        ],
+        "example": {
+          "OccurrenceIdentifier": "example-occurrence",
+          "ServiceDate": "2026-12-02",
+          "DestinationDisplay": "Example Destination",
+          "Type": "Scheduled",
+          "Delayed": false,
+          "Time": "2026-12-02T09:00:00Z"
+        }
+      },
+      "ServiceAlert": {
+        "type": "object",
+        "description": "Service alert in the WebUI projection.",
+        "properties": {
+          "PrimaryIdentifier": {
+            "type": "string"
+          },
+          "AlertType": {
+            "type": "string",
+            "enum": [
+              "Information",
+              "Warning",
+              "StopClosed",
+              "ServiceSuspended",
+              "ServicePartSuspended",
+              "SevereDelays",
+              "Delays",
+              "MinorDelays",
+              "Planned",
+              "JourneyDelayed",
+              "JourneyPartiallyCancelled",
+              "JourneyCancelled",
+              "AccessibilityIssue"
+            ]
+          },
+          "Title": {
+            "type": "string"
+          },
+          "Text": {
+            "type": "string"
+          },
+          "MatchedIdentifiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "CreationDateTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ModificationDateTime": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "AlertType",
+          "Title",
+          "Text"
+        ],
+        "example": {
+          "AlertType": "Information",
+          "Title": "Example notice",
+          "Text": "Example service information"
+        }
+      },
+      "JourneyPlan": {
+        "type": "object",
+        "description": "One itinerary returned by the journey planner.",
+        "properties": {
+          "RouteItems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Type": {
+                  "type": "string",
+                  "enum": [
+                    "Journey",
+                    "Transfer"
+                  ]
+                },
+                "Journey": {
+                  "$ref": "#/components/schemas/Journey"
+                },
+                "OriginStop": {
+                  "$ref": "#/components/schemas/Stop"
+                },
+                "DestinationStop": {
+                  "$ref": "#/components/schemas/Stop"
+                },
+                "OriginStopRef": {
+                  "type": "string"
+                },
+                "DestinationStopRef": {
+                  "type": "string"
+                },
+                "StartTime": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "ArrivalTime": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "DistanceMetres": {
+                  "type": "integer"
+                },
+                "WalkDurationSeconds": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "StartTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ArrivalTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "Duration": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true,
+        "required": [
+          "RouteItems",
+          "StartTime",
+          "ArrivalTime"
+        ],
+        "example": {
+          "RouteItems": [],
+          "StartTime": "2026-12-02T09:00:00Z",
+          "ArrivalTime": "2026-12-02T09:30:00Z",
+          "Duration": 1800000000000
+        }
+      },
+      "DepartureBoardList": {
+        "type": "array",
+        "description": "Departure or arrival board items.",
+        "items": {
+          "$ref": "#/components/schemas/DepartureBoardItem"
+        },
+        "example": [
+          {
+            "OccurrenceIdentifier": "example-occurrence",
+            "ServiceDate": "2026-12-02",
+            "DestinationDisplay": "Example Destination",
+            "Type": "Scheduled",
+            "Delayed": false,
+            "Time": "2026-12-02T09:00:00Z"
+          }
+        ]
+      },
+      "ServiceAlertList": {
+        "type": "array",
+        "description": "Service alerts matched to the requested stop or identifiers.",
+        "items": {
+          "$ref": "#/components/schemas/ServiceAlert"
+        },
+        "example": [
+          {
+            "AlertType": "Information",
+            "Title": "Example notice",
+            "Text": "Example service information"
+          }
+        ]
+      }
+    }
+  },
+  "paths": {
+    "/core/stops/search": {
+      "get": {
+        "operationId": "stops.search",
+        "x-required-scope": "stops:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Search stops",
+        "description": "Quota group lookups; cost 1 unit. The service currently preserves its existing response shape.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "required": true,
+            "description": "Required stop name; maximum 100 characters."
+          },
+          {
+            "name": "transport_type",
+            "in": "query",
+            "description": "Optional transport type filter. Repeated values or comma-separated values are accepted.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "maxItems": 10
+            },
+            "style": "form",
+            "explode": false
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            },
+            "description": "Optional response projection used by the WebUI."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching stops",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransportSearchResult"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/stops/{id}": {
+      "get": {
+        "operationId": "stops.get",
+        "x-required-scope": "stops:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get a stop",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "summary",
+                "detail"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stop details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stop"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/stops/{id}/departures": {
+      "get": {
+        "operationId": "stops.departures",
+        "x-required-scope": "boards:read",
+        "x-quota-group": "boards",
+        "x-cost-units": 2,
+        "summary": "Get departures",
+        "description": "Quota group boards; cost 2 units. Board count is limited to 1 through 100.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "datetime",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "compact"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Departure board",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartureBoardList"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/stops/{id}/arrivals": {
+      "get": {
+        "operationId": "stops.arrivals",
+        "x-required-scope": "boards:read",
+        "x-quota-group": "boards",
+        "x-cost-units": 2,
+        "summary": "Get arrivals",
+        "description": "Quota group boards; cost 2 units. Board count is limited to 1 through 100.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "datetime",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "compact"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Arrival board",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartureBoardList"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/services/{id}": {
+      "get": {
+        "operationId": "services.get",
+        "x-required-scope": "services:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get service details",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Service"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/operators/{id}": {
+      "get": {
+        "operationId": "operators.get",
+        "x-required-scope": "services:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get operator details",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operator details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operator"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/journeys/{id}": {
+      "get": {
+        "operationId": "journeys.get",
+        "x-required-scope": "journeys:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get journey details",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            }
+          },
+          {
+            "name": "path_format",
+            "in": "query",
+            "description": "Use calls to return the expanded call path format.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "calls"
+              ]
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "Service date used to select realtime details, in the journey's departure timezone.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Journey details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Journey"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/realtime_journeys/{id}": {
+      "get": {
+        "operationId": "realtime_journeys.get",
+        "x-required-scope": "journeys:read",
+        "x-quota-group": "realtime",
+        "x-cost-units": 2,
+        "summary": "Get realtime journey details",
+        "description": "Quota group realtime; cost 2 units.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path_format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "calls"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Realtime journey details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeJourney"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/service_alerts/stop/{id}": {
+      "get": {
+        "operationId": "service_alerts.stop",
+        "x-required-scope": "alerts:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get alerts for a stop",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAlertList"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/service_alerts/matching/{identifiers}": {
+      "get": {
+        "operationId": "service_alerts.matching",
+        "x-required-scope": "alerts:read",
+        "x-quota-group": "lookups",
+        "x-cost-units": 1,
+        "summary": "Get matching alerts",
+        "description": "Quota group lookups; cost 1 unit.",
+        "parameters": [
+          {
+            "name": "identifiers",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching service alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAlertList"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/core/planner/{origin}/{destination}": {
+      "get": {
+        "operationId": "planner.plan",
+        "x-required-scope": "planner:read",
+        "x-quota-group": "planner",
+        "x-cost-units": 5,
+        "summary": "Plan a journey",
+        "description": "Quota group planner; cost 5 units. Internal search controls are not part of the public contract.",
+        "parameters": [
+          {
+            "name": "origin",
+            "in": "path",
+            "required": true,
+            "description": "Stop identifier or longitude,latitude coordinate.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "destination",
+            "in": "path",
+            "required": true,
+            "description": "Stop identifier or longitude,latitude coordinate.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "datetime",
+            "in": "query",
+            "description": "RFC3339 timestamp with a timezone offset. Defaults to the current time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "description": "Maximum of 5 plans.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Journey plans",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerResults"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credential",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient scope",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested transport resource was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota exhausted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Travigo-RateLimit-Limit": {
+                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Travigo-RateLimit-Remaining": {
+                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The transport handler could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required transport data source could not complete the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential, quota, capacity, or transport service unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

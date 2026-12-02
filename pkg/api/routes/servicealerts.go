@@ -3,6 +3,7 @@ package routes
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -41,10 +42,13 @@ func filterIdenticalServiceAlerts(serviceAlerts []*ctdf.ServiceAlert) []*ctdf.Se
 }
 
 func getMatchingIdentifierServiceAlerts(c *fiber.Ctx) error {
-	identifier := c.Params("identifier")
+	identifier, err := url.PathUnescape(c.Params("identifier"))
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid matching identifiers"})
+	}
 
 	var serviceAlerts []*ctdf.ServiceAlert
-	serviceAlerts, err := dataaggregator.Lookup[[]*ctdf.ServiceAlert](query.ServiceAlertsForMatchingIdentifiers{
+	serviceAlerts, err = dataaggregator.Lookup[[]*ctdf.ServiceAlert](query.ServiceAlertsForMatchingIdentifiers{
 		MatchingIdentifiers: strings.Split(identifier, ","),
 	})
 
