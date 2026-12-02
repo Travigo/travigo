@@ -90,22 +90,6 @@ spec:
               value: {{ required "auth.allowedClientID must be configured" $.Values.auth.allowedClientID | quote }}
             - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER_VERSION
               value: {{ $.Values.developerAPI.keyPepperVersion | quote }}
-            {{- if .Values.developerAPI.keyPepperSecret }}
-            - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.developerAPI.keyPepperSecret }}
-                  key: {{ .Values.developerAPI.keyPepperKey }}
-                  optional: true
-            {{- end }}
-            {{- if .Values.developerAPI.keyPepperRingSecret }}
-            - name: TRAVIGO_DEVELOPER_API_KEY_PEPPER_RING
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.developerAPI.keyPepperRingSecret }}
-                  key: {{ .Values.developerAPI.keyPepperRingKey }}
-                  optional: true
-            {{- end }}
             - name: TRAVIGO_WEB_ALLOWED_ORIGINS
               value: {{ .Values.developerAPI.browserAllowedOrigins | quote }}
             - name: TRAVIGO_WEB_DEV_ORIGIN

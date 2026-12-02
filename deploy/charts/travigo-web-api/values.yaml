@@ -31,14 +31,9 @@ auth:
   # Public Auth0 SPA client ID used by the Travigo WebUI.
   allowedClientID: "Vh6gHFJv724xjISfxHJK3bp8XvLqkw4K"
 
-# The key pepper is optional so existing deployments can start while issuance
-# is disabled.
 developerAPI:
-  keyPepperSecret: travigo-developer-api
-  keyPepperKey: key-pepper
+  # Selects developerAPI.keyPeppers.<version> in secrets.sops.yaml.
   keyPepperVersion: "1"
-  keyPepperRingKey: pepper-ring
-  keyPepperRingSecret: travigo-developer-api
   browserAllowedOrigins: "https://travigo.app,https://www.travigo.app"
   developmentOrigin: ""
   # K3s pod network containing the ingress controller in the current cluster.

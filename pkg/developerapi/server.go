@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -313,7 +314,7 @@ func audit(ctx context.Context, accountID primitive.ObjectID, actor, action, tar
 	return err
 }
 
-func apiCredentialPepper() []byte {
+func apiCredentialPepper() ([]byte, error) {
 	return apiCredentialPepperFor(apiCredentialPepperVersion())
 }
 
@@ -329,22 +330,15 @@ func apiCredentialPepperVersion() int {
 	return version
 }
 
-func apiCredentialPepperFor(version int) []byte {
+func apiCredentialPepperFor(version int) ([]byte, error) {
 	if version < 1 {
-		return nil
+		return nil, nil
 	}
-	var configured map[string]string
-	if value := os.Getenv("TRAVIGO_DEVELOPER_API_KEY_PEPPER_RING"); value != "" {
-		if json.Unmarshal([]byte(value), &configured) == nil {
-			if secret := configured[strconv.Itoa(version)]; secret != "" {
-				return []byte(secret)
-			}
-		}
+	secret, err := util.GetOptionalSecret("developerAPI.keyPeppers." + strconv.Itoa(version))
+	if err != nil {
+		return nil, err
 	}
-	if version == 1 {
-		return []byte(os.Getenv("TRAVIGO_DEVELOPER_API_KEY_PEPPER"))
-	}
-	return nil
+	return []byte(secret), nil
 }
 
 func primaryCollection(name string) *mongo.Collection {
