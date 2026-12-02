@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/rs/zerolog/log"
 )
 
 // gtfsCSVDecoder uses encoding/csv so quoted commas and escaped quotes stay within their fields.
@@ -73,14 +75,22 @@ func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
 }
 
 func (decoder *gtfsCSVDecoder[T]) Read() (T, error) {
-	var record T
 	values, err := decoder.reader.Read()
 	if err != nil {
+		var record T
 		return record, err
 	}
+	return decoder.decode(values, decoder.reader.FieldPos)
+}
+
+func (decoder *gtfsCSVDecoder[T]) decode(values []string, fieldPos func(int) (int, int)) (T, error) {
+	var record T
 	if len(values) > len(decoder.fields) {
-		line, _ := decoder.reader.FieldPos(len(values) - 1)
-		return record, fmt.Errorf("csv: line %d: got %d fields, expected at most %d", line, len(values), len(decoder.fields))
+		if fieldPos != nil {
+			line, _ := fieldPos(len(values) - 1)
+			return record, fmt.Errorf("csv: line %d: got %d fields, expected at most %d", line, len(values), len(decoder.fields))
+		}
+		return record, fmt.Errorf("csv: got %d fields, expected at most %d", len(values), len(decoder.fields))
 	}
 
 	recordValue := reflect.ValueOf(&record).Elem()
@@ -90,7 +100,10 @@ func (decoder *gtfsCSVDecoder[T]) Read() (T, error) {
 			continue
 		}
 		if err := setGTFSCSVField(recordValue.Field(fieldIndex), strings.TrimSpace(value)); err != nil {
-			line, _ := decoder.reader.FieldPos(i)
+			if fieldPos == nil {
+				return record, fmt.Errorf("csv: field %q: %w", decoder.header[i], err)
+			}
+			line, _ := fieldPos(i)
 			return record, fmt.Errorf("csv: line %d field %q: %w", line, decoder.header[i], err)
 		}
 	}
@@ -163,6 +176,79 @@ func readGTFSRows[T any](filePath, fileName string, visit func(T) error) error {
 		if err := visit(v); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// readGTFSRowsSkippingMalformedPhysicalLines is for optional geometry tables
+// such as shapes.txt. Their records contain only scalar fields, so a malformed
+// CSV row can be skipped without losing synchronization with later rows.
+func readGTFSRowsSkippingMalformedPhysicalLines[T any](filePath, fileName string, visit func(T) error) error {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return fmt.Errorf("open GTFS %s: %w", fileName, err)
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	lineNumber := 0
+	header := ""
+	for scanner.Scan() {
+		lineNumber++
+		line := scanner.Text()
+		if lineNumber == 1 {
+			line = strings.TrimPrefix(line, "\uFEFF")
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		header = line
+		break
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("read GTFS %s header: %w", fileName, err)
+	}
+	if header == "" {
+		return fmt.Errorf("GTFS %s has no header", fileName)
+	}
+	decoder, err := newGTFSCSVDecoder[T](strings.NewReader(header))
+	if err != nil {
+		return fmt.Errorf("read GTFS %s header: %w", fileName, err)
+	}
+
+	for scanner.Scan() {
+		lineNumber++
+		line := scanner.Text()
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		// Some feeds put whitespace after a quoted final field. That is outside
+		// the CSV record, but encoding/csv rejects it after a closing quote.
+		line = trimmed
+
+		recordReader := stdcsv.NewReader(strings.NewReader(line))
+		recordReader.Comment = '#'
+		recordReader.TrimLeadingSpace = true
+		recordReader.FieldsPerRecord = -1
+		values, err := recordReader.Read()
+		if err != nil {
+			log.Warn().Str("file", fileName).Int("line", lineNumber).Err(err).Msg("Skipping malformed GTFS row")
+			continue
+		}
+		row, err := decoder.decode(values, nil)
+		if err != nil {
+			log.Warn().Str("file", fileName).Int("line", lineNumber).Err(err).Msg("Skipping malformed GTFS row")
+			continue
+		}
+		if err := visit(row); err != nil {
+			return fmt.Errorf("GTFS %s line %d: %w", fileName, lineNumber, err)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("read GTFS %s: %w", fileName, err)
 	}
 	return nil
 }

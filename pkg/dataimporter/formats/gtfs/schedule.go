@@ -405,12 +405,12 @@ func (g *Schedule) loadShapeTracks() (map[string][]compactShapePoint, error) {
 	}
 
 	shapePoints := map[string][]sequencedShapePoint{}
-	if err := importObject[Shape](g, "shapes.txt", "shapes", false, func(shape Shape) (any, string) {
+	if err := readGTFSRowsSkippingMalformedPhysicalLines[Shape](g.fileMap["shapes.txt"], "shapes.txt", func(shape Shape) error {
 		shapePoints[shape.ID] = append(shapePoints[shape.ID], sequencedShapePoint{
 			compactShapePoint: compactShapePoint{longitude: shape.PointLongitude, latitude: shape.PointLatitude},
 			sequence:          shape.PointSequence,
 		})
-		return nil, ""
+		return nil
 	}); err != nil {
 		return nil, err
 	}
