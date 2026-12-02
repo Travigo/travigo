@@ -162,20 +162,6 @@ func matchTemplate(path []string, template string) bool {
 	return true
 }
 
-func pathParameter(path, template, parameter string) (string, bool) {
-	pathParts := splitPath(path)
-	templateParts := splitPath(template)
-	if len(pathParts) != len(templateParts) {
-		return "", false
-	}
-	for index, part := range templateParts {
-		if len(part) >= 2 && part[0] == '{' && part[len(part)-1] == '}' && part[1:len(part)-1] == parameter {
-			return pathParts[index], true
-		}
-	}
-	return "", false
-}
-
 var admissionScript = redis.NewScript(`
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
@@ -345,8 +331,8 @@ func readQuotaSnapshot(accountID, tier string, revision int64) (fiber.Map, error
 }
 
 func admitBuckets(operation *operationPolicy, buckets []quotaBucket) (admissionResult, error) {
-	if len(buckets) < 2 {
-		return admissionResult{}, fmt.Errorf("quota admission requires at least two buckets")
+	if len(buckets) == 0 {
+		return admissionResult{}, fmt.Errorf("quota admission requires at least one bucket")
 	}
 	keys := make([]string, len(buckets))
 	args := []any{creditsPerToken, len(buckets)}
@@ -395,8 +381,8 @@ func admitBuckets(operation *operationPolicy, buckets []quotaBucket) (admissionR
 			availableRequests = available
 		}
 	}
-	totalRemaining, groupRemaining := remaining[0], remaining[1]
-	if len(remaining) > 2 {
+	totalRemaining, groupRemaining := remaining[0], remaining[0]
+	if len(remaining) > 1 {
 		totalRemaining, groupRemaining = remaining[len(remaining)-2], remaining[len(remaining)-1]
 	}
 	return admissionResult{

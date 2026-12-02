@@ -3,7 +3,7 @@
   "info": {
     "title": "Travigo Transport API",
     "version": "0.1.0",
-    "description": "Travigo transport API. Customer keys use the same /core transport URLs as Travigo. The current product assumption is that all transport data held by Travigo can be exported to a customer; app-key access remains limited to the documented operations, scopes and request bounds."
+    "description": "Travigo transport API. Customer keys use the same /core transport URLs as Travigo. The current product assumption is that all transport data held by Travigo can be exported to a customer; app-key access is limited by the documented operation allowlist, scopes and account quotas."
   },
   "servers": [
     {
@@ -664,11 +664,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 100
+              "minLength": 1
             },
             "required": true,
-            "description": "Required stop name; maximum 100 characters."
+            "description": "Stop name. The existing route requires this value."
           },
           {
             "name": "transport_type",
@@ -677,10 +676,8 @@
             "schema": {
               "type": "array",
               "items": {
-                "type": "string",
-                "maxLength": 32
-              },
-              "maxItems": 10
+                "type": "string"
+              }
             },
             "style": "form",
             "explode": false
@@ -1727,6 +1724,16 @@
               "type": "string",
               "format": "date"
             }
+          },
+          {
+            "name": "realtime_only",
+            "in": "query",
+            "required": false,
+            "description": "Return the realtime journey projection only.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -1735,7 +1742,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Journey"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Journey"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RealtimeJourney"
+                    }
+                  ],
+                  "description": "A scheduled journey by default, or a realtime journey when realtime_only is true."
                 }
               }
             },
@@ -2404,11 +2419,99 @@
           {
             "name": "count",
             "in": "query",
-            "description": "Maximum of 5 plans.",
+            "description": "Number of plans requested. Defaults to 5.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "max_changes",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of changes. Defaults to 3.",
             "schema": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 5
+              "default": 3
+            }
+          },
+          {
+            "name": "max_transfer_distance_metres",
+            "in": "query",
+            "required": false,
+            "description": "Maximum transfer distance in metres. Defaults to 1000.",
+            "schema": {
+              "type": "integer",
+              "default": 1000
+            }
+          },
+          {
+            "name": "max_journey_duration_minutes",
+            "in": "query",
+            "required": false,
+            "description": "Maximum journey duration in minutes. Defaults to 720.",
+            "schema": {
+              "type": "integer",
+              "default": 720
+            }
+          },
+          {
+            "name": "include_fares",
+            "in": "query",
+            "required": false,
+            "description": "Include fare quotes when available.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "fare_age",
+            "in": "query",
+            "required": false,
+            "description": "Passenger age used for fare calculation; values outside 0 through 120 are rejected.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 120
+            }
+          },
+          {
+            "name": "fare_cards",
+            "in": "query",
+            "required": false,
+            "description": "JSON-encoded array of fare card selections.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fare_rider",
+            "in": "query",
+            "required": false,
+            "description": "Fare rider category used for fare calculation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fare_media",
+            "in": "query",
+            "required": false,
+            "description": "Fare media category used for fare calculation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "Use the WebUI projection for expanded planner references.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "web"
+              ]
             }
           }
         ],

@@ -80,9 +80,7 @@ func TransportMiddleware() fiber.Handler {
 		if !contains(identity.Key.Scopes, operation.Scope) || !contains(identity.App.Scopes, operation.Scope) || !contains(identity.Account.Scopes, operation.Scope) {
 			return problem(c, fiber.StatusForbidden, "insufficient_scope", "The key does not grant this operation")
 		}
-		if err := validatePublicRequest(c, operation); err != nil {
-			return problem(c, fiber.StatusBadRequest, "invalid_request", err.Error())
-		}
+		preparePublicTransportRequest(c, operation)
 		releaseCapacity, acquired := acquireTransportCapacity(operation.Group)
 		if !acquired {
 			recordUsage(identity, operation, "admission_failure", 0, "", requestStartedAt)
