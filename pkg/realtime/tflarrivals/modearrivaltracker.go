@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/travigo/travigo/pkg/railclasses"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
+	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 )
@@ -46,6 +46,7 @@ const modeArrivalMaxConcurrentJourneys = 32
 var platformMatchRegex = regexp.MustCompile(`(\w+) (?:- )?Platform (\d+)`)
 var nameRegex = regexp.MustCompile("(.+) (Underground|DLR) Station")
 var stopTimezones sync.Map
+var getDVLAAPIKey = func() (string, error) { return util.GetOptionalSecret(dvlaves.APIKeySecretPath) }
 
 func validatedStopTimezone(name string) *time.Location {
 	if cached, ok := stopTimezones.Load(name); ok {
@@ -309,8 +310,13 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 
 			Stops: map[string]*ctdf.RealtimeJourneyStops{},
 		}
-		if snapshot != nil && strings.TrimSpace(os.Getenv(dvlaves.APIKeyEnvironmentVariable)) != "" {
-			realtimeJourney.VehicleRegistration = dvlaves.RegistrationFromVehicleRef(predictions[0].VehicleID)
+		if snapshot != nil {
+			apiKey, err := getDVLAAPIKey()
+			if err != nil {
+				log.Warn().Err(err).Msg("Failed to load optional DVLA API key from SOPS secrets")
+			} else if strings.TrimSpace(apiKey) != "" {
+				realtimeJourney.VehicleRegistration = dvlaves.RegistrationFromVehicleRef(predictions[0].VehicleID)
+			}
 		}
 	}
 	if tripID := predictions[0].TripID; tripID != "" {

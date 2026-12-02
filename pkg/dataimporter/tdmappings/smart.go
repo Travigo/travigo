@@ -14,6 +14,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/railtd"
+	"github.com/travigo/travigo/pkg/util"
 	"github.com/urfave/cli/v2"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/options"
@@ -54,9 +55,13 @@ func readSMARTSource(ctx context.Context, path string) ([]byte, error) {
 		}
 		source = file
 	} else {
-		username, password := os.Getenv("TRAVIGO_NETWORKRAIL_USERNAME"), os.Getenv("TRAVIGO_NETWORKRAIL_PASSWORD")
-		if username == "" || password == "" {
-			return nil, fmt.Errorf("set TRAVIGO_NETWORKRAIL_USERNAME and TRAVIGO_NETWORKRAIL_PASSWORD or pass --smart")
+		username, err := util.GetSecret("rail.networkRail.username")
+		if err != nil {
+			return nil, fmt.Errorf("load Network Rail username: %w", err)
+		}
+		password, err := util.GetSecret("rail.networkRail.password")
+		if err != nil {
+			return nil, fmt.Errorf("load Network Rail password: %w", err)
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, smartURL, nil)
 		if err != nil {

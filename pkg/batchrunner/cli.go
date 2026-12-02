@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/util"
 	"github.com/urfave/cli/v2"
 )
 
@@ -69,8 +69,12 @@ func RegisterCLI() *cli.Command {
 					}
 					server := NewServer(store, runner)
 
+					serverHandler, err := server.Handler()
+					if err != nil {
+						return fmt.Errorf("configure batch runner authentication: %w", err)
+					}
 					log.Info().Str("address", config.Address).Str("artifact_address", config.ArtifactAddress).Str("storage", config.StoragePath).Msg("Starting batch runner")
-					return http.ListenAndServe(config.Address, server.Handler())
+					return http.ListenAndServe(config.Address, serverHandler)
 				},
 			},
 			{
@@ -138,9 +142,11 @@ func triggerRun(baseURL string, options RunOptions) error {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	if token := os.Getenv("TRAVIGO_BATCH_RUNNER_AUTH_TOKEN"); token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
+	token, err := util.GetSecret("services.batchRunner.authToken")
+	if err != nil {
+		return fmt.Errorf("load batch runner authentication token: %w", err)
 	}
+	request.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := http.DefaultClient.Do(request)
 	if err != nil {

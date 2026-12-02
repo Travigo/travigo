@@ -140,7 +140,6 @@ func TestTaskLogSupportsIncrementalOffsets(t *testing.T) {
 }
 
 func TestServerRequiresAdminPermission(t *testing.T) {
-	t.Setenv("TRAVIGO_BATCH_RUNNER_AUTH_TOKEN", "")
 	handler := NewServer(nil, nil).handlerWithTokenValidator(func(_ context.Context, token string) ([]string, error) {
 		switch token {
 		case "admin":
@@ -176,10 +175,9 @@ func TestServerRequiresAdminPermission(t *testing.T) {
 }
 
 func TestServerAcceptsInternalBatchRunnerToken(t *testing.T) {
-	t.Setenv("TRAVIGO_BATCH_RUNNER_AUTH_TOKEN", "internal-token")
-	handler := NewServer(nil, nil).handlerWithTokenValidator(func(_ context.Context, _ string) ([]string, error) {
+	handler := NewServer(nil, nil).handlerWithTokenValidatorAndInternalToken(func(_ context.Context, _ string) ([]string, error) {
 		return nil, errors.New("JWT validation should not run")
-	})
+	}, "internal-token")
 
 	request := httptest.NewRequest(http.MethodGet, "/not-found", nil)
 	request.Header.Set("Authorization", "Bearer internal-token")

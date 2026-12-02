@@ -185,7 +185,7 @@ datasets:
       siriservice: "general-message"
     sourceauthentication:
       header:
-        apikey: TRAVIGO_FR_IDFM_API_KEY
+        apikey: providers.fr.idfm.apiKey
     importdestination: realtime-queue
     supportedobjects:
       servicealerts: true
@@ -197,7 +197,7 @@ datasets:
   #     siriservice: estimated-timetable
   #   sourceauthentication:
   #     header:
-  #       apikey: TRAVIGO_FR_IDFM_API_KEY
+  #       apikey: providers.fr.idfm.apiKey
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     realtimejourneys: true
@@ -212,7 +212,7 @@ datasets:
   #     siriservice: stop-monitoring
   #   sourceauthentication:
   #     header:
-  #       apikey: TRAVIGO_FR_IDFM_API_KEY
+  #       apikey: providers.fr.idfm.apiKey
   #   importdestination: realtime-queue
   #   supportedobjects:
   #     realtimejourneys: true

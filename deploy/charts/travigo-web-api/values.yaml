@@ -25,12 +25,6 @@ redis:
   address: "redis-headless.redis:6379"
   passwordSecret: redis-password
 
-bods:
-  apiKeySecret: travigo-bods-api
-
-tfl:
-  apiKeySecret: travigo-tfl-api-key
-
 auth:
   domain: travigo.uk.auth0.com
   audience: https://api.travigo.app

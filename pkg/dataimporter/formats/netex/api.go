@@ -310,15 +310,20 @@ func bodsAPIKey(dataset datasets.DataSet) (string, error) {
 	if dataset.SourceAuthentication == nil {
 		return "", fmt.Errorf("BODS fares API authentication is not configured")
 	}
-	environment := util.GetEnvironmentVariables()
-	for key, variable := range dataset.SourceAuthentication.Query {
+
+	for key, secretPath := range dataset.SourceAuthentication.Query {
 		if key != "api_key" {
 			continue
 		}
-		if value := strings.TrimSpace(environment[variable]); value != "" {
-			return value, nil
+		value, err := util.GetSecret(secretPath)
+		if err != nil {
+			return "", fmt.Errorf("load BODS API key: %w", err)
 		}
-		return "", fmt.Errorf("%s must be set", variable)
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return "", fmt.Errorf("secret %q is empty in secrets.sops.yaml", secretPath)
+		}
+		return value, nil
 	}
 	return "", fmt.Errorf("BODS fares API key is not configured")
 }

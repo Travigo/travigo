@@ -19,7 +19,7 @@ datasets:
   source: "http://developer.trimet.org/ws/V1/TripUpdate"
   sourceauthentication:
     query:
-      appID: TRAVIGO_TRIMET_APP_ID
+      appID: providers.us.trimet.appId
   linkeddataset: us-trimet-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -29,7 +29,7 @@ datasets:
   source: "http://developer.trimet.org/ws/gtfs/VehiclePositions"
   sourceauthentication:
     query:
-      appID: TRAVIGO_TRIMET_APP_ID
+      appID: providers.us.trimet.appId
   linkeddataset: us-trimet-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -41,7 +41,7 @@ datasets:
   source: "http://developer.trimet.org/ws/V1/FeedSpecAlerts"
   sourceauthentication:
     query:
-      appID: TRAVIGO_TRIMET_APP_ID
+      appID: providers.us.trimet.appId
   linkeddataset: us-trimet-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

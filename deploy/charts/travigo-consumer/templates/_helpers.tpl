@@ -60,3 +60,8 @@ Create the name of the service account to use
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{- define "travigo-consumer.sops.env" -}}
+- name: SOPS_AGE_KEY_FILE
+  value: /var/run/secrets/sops/keys.txt
+{{- end }}

@@ -350,20 +350,21 @@ func TestCreateJobSchedulesSmallTasksOnDefaultNodes(t *testing.T) {
 // 	}
 // }
 
-func TestChildJobReceivesTfLAPIKeySecret(t *testing.T) {
-	environment := childJobEnv(Config{TfLAPIKeySecret: "custom-tfl-secret"})
+func TestChildJobLoadsCredentialsFromSOPSFile(t *testing.T) {
+	environment := childJobEnv(Config{})
+	keyFileConfigured := false
 	for _, variable := range environment {
-		if variable["name"] != "TRAVIGO_TFL_API_KEY" {
-			continue
+		name, _ := variable["name"].(string)
+		if strings.HasSuffix(name, "_API_KEY") || strings.HasSuffix(name, "_APP_ID") || strings.HasSuffix(name, "_SERVICE_ACCOUNT") || strings.HasSuffix(name, "_AUTH_TOKEN") {
+			t.Fatalf("static credential %q should be loaded from the SOPS file", name)
 		}
-		valueFrom := variable["valueFrom"].(map[string]any)
-		secretRef := valueFrom["secretKeyRef"].(map[string]any)
-		if secretRef["name"] != "custom-tfl-secret" || secretRef["key"] != "api_key" {
-			t.Fatalf("TfL secret ref = %#v", secretRef)
+		if variable["name"] == "SOPS_AGE_KEY_FILE" && variable["value"] == "/var/run/secrets/sops/keys.txt" {
+			keyFileConfigured = true
 		}
-		return
 	}
-	t.Fatal("TRAVIGO_TFL_API_KEY was not added to child job environment")
+	if !keyFileConfigured {
+		t.Fatal("SOPS age key file path was not added to child job environment")
+	}
 }
 
 func createJobPodSpec(t *testing.T, task *Task) map[string]any {

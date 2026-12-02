@@ -236,6 +236,15 @@ func (c *kubernetesClient) createJob(ctx context.Context, config Config, jobName
 	podSpec := map[string]any{
 		"restartPolicy":      "Never",
 		"serviceAccountName": config.JobServiceAccountName,
+		"volumes": []map[string]any{
+			{
+				"name": "sops-age-key",
+				"secret": map[string]any{
+					"secretName": "travigo-sops-age-key",
+					"items":      []map[string]any{{"key": "keys.txt", "path": "keys.txt"}},
+				},
+			},
+		},
 		"containers": []map[string]any{
 			{
 				"name":            "main",
@@ -243,6 +252,9 @@ func (c *kubernetesClient) createJob(ctx context.Context, config Config, jobName
 				"imagePullPolicy": config.JobImagePullPolicy,
 				"args":            task.Args,
 				"env":             childJobEnv(config),
+				"volumeMounts": []map[string]any{
+					{"name": "sops-age-key", "mountPath": "/var/run/secrets/sops", "readOnly": true},
+				},
 			},
 		},
 	}
@@ -773,23 +785,7 @@ func jobLabelValue(id string) string {
 func childJobEnv(config Config) []map[string]any {
 	return []map[string]any{
 		valueEnv("TRAVIGO_LOG_FORMAT", "JSON"),
-		secretEnv("TRAVIGO_BODS_API_KEY", config.BodsAPIKeySecret, "api_key", false),
-		secretEnv("TRAVIGO_TFL_API_KEY", config.TfLAPIKeySecret, "api_key", false),
-		secretEnv("TRAVIGO_IE_NATIONALTRANSPORT_API_KEY", config.IENationalTransportAPIKeySecret, "api_key", false),
-		secretEnv("TRAVIGO_NATIONALRAIL_USERNAME", config.NationalRailCredentialsSecret, "username", true),
-		secretEnv("TRAVIGO_NATIONALRAIL_PASSWORD", config.NationalRailCredentialsSecret, "password", true),
-		secretEnv("TRAVIGO_NETWORKRAIL_USERNAME", config.NetworkRailCredentialsSecret, "username", false),
-		secretEnv("TRAVIGO_NETWORKRAIL_PASSWORD", config.NetworkRailCredentialsSecret, "password", false),
-		secretEnv("TRAVIGO_SE_TRAFIKLAB_STATIC_API_KEY", config.TrafiklabStaticSecret, "api_key", false),
-		secretEnv("TRAVIGO_SE_TRAFIKLAB_REALTIME_API_KEY", config.TrafiklabRealtimeSecret, "api_key", false),
-		secretEnv("TRAVIGO_JP_ODPT_API_KEY", config.OdptAPIKeySecret, "api_key", false),
-		secretEnv("TRAVIGO_CA_TRANSLINK_API_KEY", config.TranslinkAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_WMATA_API_KEY", config.WmataAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_AU_TFNSW_API_KEY", config.AuTfNSWAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_SG_LTA_API_KEY", config.SgLTAAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_BE_BMC_API_KEY", config.BeBMCAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_FI_FINTRAFFIC_API_KEY", config.FiFintrafficAPIKeySecret, "api_key", true),
-		secretEnv("TRAVIGO_TRIMET_APP_ID", config.TrimetAppIDSecret, "app_id", true),
+		valueEnv("SOPS_AGE_KEY_FILE", "/var/run/secrets/sops/keys.txt"),
 		secretEnv("TRAVIGO_MONGODB_CONNECTION", config.MongoDBConnectionSecret, "connectionString.standard", false),
 		valueEnv("TRAVIGO_MONGODB_DATABASE", config.MongoDBDatabase),
 		valueEnv("TRAVIGO_ELASTICSEARCH_ADDRESS", config.ElasticsearchAddress),

@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	ProviderID                = "gb-dvla-ves"
-	CollectionName            = "dvla_ves_vehicle_cache"
-	APIKeyEnvironmentVariable = "TRAVIGO_DVLA_VES_API_KEY"
-	endpoint                  = "https://driver-vehicle-licensing.api.gov.uk/vehicle-enquiry/v1/vehicles"
-	rateKey                   = "vehicle-data-provider:gb-dvla-ves:rate"
+	ProviderID       = "gb-dvla-ves"
+	CollectionName   = "dvla_ves_vehicle_cache"
+	APIKeySecretPath = "providers.uk.dvla.ves.apiKey"
+	endpoint         = "https://driver-vehicle-licensing.api.gov.uk/vehicle-enquiry/v1/vehicles"
+	rateKey          = "vehicle-data-provider:gb-dvla-ves:rate"
 )
 
 var validRegistration = regexp.MustCompile(`^[A-Z0-9]{2,7}$`)

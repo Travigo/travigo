@@ -13,7 +13,7 @@ import (
 
 func customAuthNationalRailLogin(ctx context.Context, client *http.Client, endpoint, username, password string) (string, error) {
 	if username == "" || password == "" {
-		return "", errors.New("TRAVIGO_NATIONALRAIL_USERNAME and TRAVIGO_NATIONALRAIL_PASSWORD must be set")
+		return "", errors.New("rail.nationalRail.credentials.username and rail.nationalRail.credentials.password are required in secrets.sops.yaml")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

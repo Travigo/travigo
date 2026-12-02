@@ -34,7 +34,9 @@ func RegisterCLI() *cli.Command {
 						return err
 					}
 
-					dataaggregator.Setup()
+					if err := dataaggregator.Setup(); err != nil {
+						return err
+					}
 
 					return SetupServer(c.String("listen"))
 				},

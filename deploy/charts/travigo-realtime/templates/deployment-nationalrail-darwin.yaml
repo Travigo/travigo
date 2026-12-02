@@ -42,6 +42,7 @@ spec:
             {{- end }}
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-realtime.sops.env" . | nindent 12 }}
             - name: TRAVIGO_MONGODB_CONNECTION
               valueFrom:
                 secretKeyRef:
@@ -80,20 +81,12 @@ spec:
                   name: {{ $.Values.elasticsearch.accountSecret }}
                   key: password
                   optional: false
-            - name: TRAVIGO_NATIONALRAIL_DARWIN_STOMP_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.nationalRail.darwinCredentialsSecret }}
-                  key: username
-                  optional: false
-            - name: TRAVIGO_NATIONALRAIL_DARWIN_STOMP_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.nationalRail.darwinCredentialsSecret }}
-                  key: password
-                  optional: false
           resources:
             {{- toYaml .Values.runner.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "travigo-realtime.sops.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "travigo-realtime.sops.volumes" . | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

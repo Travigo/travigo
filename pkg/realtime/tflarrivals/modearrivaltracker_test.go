@@ -10,7 +10,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
-	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
 
@@ -198,7 +197,9 @@ func TestTfLBusArrivalsQueueDVLAEnrichmentOnlyWhenCreated(t *testing.T) {
 		_ = redis_client.Client.Close()
 		redis_client.Client = old
 	})
-	t.Setenv(dvlaves.APIKeyEnvironmentVariable, "test-key")
+	previousDVLAAPIKey := getDVLAAPIKey
+	getDVLAAPIKey = func() (string, error) { return "test-key", nil }
+	t.Cleanup(func() { getDVLAAPIKey = previousDVLAAPIKey })
 
 	now := time.Now().UTC()
 	stopIDs := []string{"dvla-test-stop-a", "dvla-test-stop-b"}

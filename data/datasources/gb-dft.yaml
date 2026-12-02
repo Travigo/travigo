@@ -124994,7 +124994,7 @@ datasets:
   refreshinterval: 45s
   sourceauthentication:
     query:
-      api_key: TRAVIGO_BODS_API_KEY
+      api_key: providers.uk.bods.apiKey
   supportedobjects:
     realtimejourneys: true
   linkeddataset: gb-dft-bods-gtfs-schedule-*
@@ -125007,7 +125007,7 @@ datasets:
   refreshinterval: 24h
   sourceauthentication:
     query:
-      api_key: TRAVIGO_BODS_API_KEY
+      api_key: providers.uk.bods.apiKey
   supportedobjects:
     fares: true
   linkeddataset: gb-dft-bods-gtfs-schedule-*
@@ -125017,7 +125017,7 @@ datasets:
   refreshinterval: 25s
   sourceauthentication:
     query:
-      api_key: TRAVIGO_BODS_API_KEY
+      api_key: providers.uk.bods.apiKey
   supportedobjects:
     realtimejourneys: true
   linkeddataset: gb-dft-bods-gtfs-schedule-*
@@ -125030,7 +125030,7 @@ datasets:
   refreshinterval: 5m
   sourceauthentication:
     query:
-      api_key: TRAVIGO_BODS_API_KEY
+      api_key: providers.uk.bods.apiKey
   supportedobjects:
     servicealerts: true
   linkeddataset: gb-dft-bods-gtfs-schedule-*

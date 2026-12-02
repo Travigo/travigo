@@ -20,27 +20,12 @@ type Config struct {
 	JobActiveDeadlineSeconds int64
 	AllowConcurrentRuns      bool
 
-	BodsAPIKeySecret                string
-	TfLAPIKeySecret                 string
-	IENationalTransportAPIKeySecret string
-	NationalRailCredentialsSecret   string
-	NetworkRailCredentialsSecret    string
-	TrafiklabStaticSecret           string
-	TrafiklabRealtimeSecret         string
-	OdptAPIKeySecret                string
-	TranslinkAPIKeySecret           string
-	WmataAPIKeySecret               string
-	AuTfNSWAPIKeySecret             string
-	SgLTAAPIKeySecret               string
-	BeBMCAPIKeySecret               string
-	FiFintrafficAPIKeySecret        string
-	TrimetAppIDSecret               string
-	MongoDBConnectionSecret         string
-	MongoDBDatabase                 string
-	ElasticsearchAddress            string
-	ElasticsearchUserSecret         string
-	RedisAddress                    string
-	RedisPasswordSecret             string
+	MongoDBConnectionSecret string
+	MongoDBDatabase         string
+	ElasticsearchAddress    string
+	ElasticsearchUserSecret string
+	RedisAddress            string
+	RedisPasswordSecret     string
 }
 
 func ConfigFromEnv() Config {
@@ -58,27 +43,12 @@ func ConfigFromEnv() Config {
 		JobActiveDeadlineSeconds: int64(envIntOrDefault("TRAVIGO_BATCH_JOB_ACTIVE_DEADLINE_SECONDS", 0)),
 		AllowConcurrentRuns:      os.Getenv("TRAVIGO_BATCH_ALLOW_CONCURRENT_RUNS") == "true",
 
-		BodsAPIKeySecret:                envOrDefault("TRAVIGO_BATCH_BODS_API_KEY_SECRET", "travigo-bods-api"),
-		TfLAPIKeySecret:                 envOrDefault("TRAVIGO_BATCH_TFL_API_KEY_SECRET", "travigo-tfl-api-key"),
-		IENationalTransportAPIKeySecret: envOrDefault("TRAVIGO_BATCH_IE_NATIONALTRANSPORT_API_KEY_SECRET", "travigo-ie-nationaltransport-api"),
-		NationalRailCredentialsSecret:   envOrDefault("TRAVIGO_BATCH_NATIONALRAIL_CREDENTIALS_SECRET", "travigo-nationalrail-credentials"),
-		NetworkRailCredentialsSecret:    envOrDefault("TRAVIGO_BATCH_NETWORKRAIL_CREDENTIALS_SECRET", "travigo-networkrail-credentials"),
-		TrafiklabStaticSecret:           envOrDefault("TRAVIGO_BATCH_TRAFIKLAB_STATIC_SECRET", "travigo-trafiklab-sweden-static"),
-		TrafiklabRealtimeSecret:         envOrDefault("TRAVIGO_BATCH_TRAFIKLAB_REALTIME_SECRET", "travigo-trafiklab-sweden-realtime"),
-		OdptAPIKeySecret:                envOrDefault("TRAVIGO_BATCH_ODPT_API_KEY_SECRET", "travigo-odtp-japan-gtfs"),
-		TranslinkAPIKeySecret:           envOrDefault("TRAVIGO_BATCH_TRANSLINK_API_KEY_SECRET", "travigo-translink-api-key"),
-		WmataAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_WMATA_API_KEY_SECRET", "travigo-wmata-api-key"),
-		AuTfNSWAPIKeySecret:             envOrDefault("TRAVIGO_BATCH_AU_TFNSW_API_KEY_SECRET", "travigo-au-tfnsw-api-key"),
-		SgLTAAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_SG_LTA_API_KEY_SECRET", "travigo-sg-lta-api-key"),
-		BeBMCAPIKeySecret:               envOrDefault("TRAVIGO_BATCH_BE_BMC_API_KEY_SECRET", "travigo-be-bmc-api-key"),
-		FiFintrafficAPIKeySecret:        envOrDefault("TRAVIGO_BATCH_FI_FINTRAFFIC_API_KEY_SECRET", "travigo-fi-fintraffic-api-key"),
-		TrimetAppIDSecret:               envOrDefault("TRAVIGO_BATCH_TRIMET_APP_ID_SECRET", "travigo-trimet-app-id"),
-		MongoDBConnectionSecret:         envOrDefault("TRAVIGO_BATCH_MONGODB_CONNECTION_SECRET", "travigo-mongodb-admin-travigo"),
-		MongoDBDatabase:                 envOrDefault("TRAVIGO_BATCH_MONGODB_DATABASE", "travigo"),
-		ElasticsearchAddress:            envOrDefault("TRAVIGO_BATCH_ELASTICSEARCH_ADDRESS", "https://primary-es-http.elastic:9200"),
-		ElasticsearchUserSecret:         envOrDefault("TRAVIGO_BATCH_ELASTICSEARCH_USER_SECRET", "travigo-elasticsearch-user"),
-		RedisAddress:                    envOrDefault("TRAVIGO_BATCH_REDIS_ADDRESS", "redis-headless.redis:6379"),
-		RedisPasswordSecret:             envOrDefault("TRAVIGO_BATCH_REDIS_PASSWORD_SECRET", "redis-password"),
+		MongoDBConnectionSecret: envOrDefault("TRAVIGO_BATCH_MONGODB_CONNECTION_SECRET", "travigo-mongodb-admin-travigo"),
+		MongoDBDatabase:         envOrDefault("TRAVIGO_BATCH_MONGODB_DATABASE", "travigo"),
+		ElasticsearchAddress:    envOrDefault("TRAVIGO_BATCH_ELASTICSEARCH_ADDRESS", "https://primary-es-http.elastic:9200"),
+		ElasticsearchUserSecret: envOrDefault("TRAVIGO_BATCH_ELASTICSEARCH_USER_SECRET", "travigo-elasticsearch-user"),
+		RedisAddress:            envOrDefault("TRAVIGO_BATCH_REDIS_ADDRESS", "redis-headless.redis:6379"),
+		RedisPasswordSecret:     envOrDefault("TRAVIGO_BATCH_REDIS_PASSWORD_SECRET", "redis-password"),
 	}
 }
 

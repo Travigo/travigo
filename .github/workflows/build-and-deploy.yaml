@@ -84,7 +84,7 @@ jobs:
     runs-on: arc
     environment: production
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -112,7 +112,7 @@ jobs:
       name: production
       url: https://api.travigo.app/realtime-stats/queue
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -140,7 +140,7 @@ jobs:
       name: production
       url: https://api.travigo.app/core
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -169,7 +169,7 @@ jobs:
       name: production
       url: https://api.travigo.app/stats
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -197,7 +197,7 @@ jobs:
       name: production
       url: https://api.travigo.app/events-queue/stats
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -225,7 +225,7 @@ jobs:
       name: production
       url: https://api.travigo.app/notify-queue/stats
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'
@@ -252,7 +252,7 @@ jobs:
     environment: 
       name: production
 
-    needs: travigo-docker
+    needs: [travigo-docker]
 
     permissions:
       contents: 'read'

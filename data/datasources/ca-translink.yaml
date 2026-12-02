@@ -19,7 +19,7 @@ datasets:
   source: "https://gtfsapi.translink.ca/v3/gtfsposition"
   sourceauthentication:
     query:
-      apikey: TRAVIGO_CA_TRANSLINK_API_KEY
+      apikey: providers.ca.translink.apiKey
   linkeddataset: ca-translink-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -31,7 +31,7 @@ datasets:
   source: "https://gtfsapi.translink.ca/v3/gtfsrealtime"
   sourceauthentication:
     query:
-      apikey: TRAVIGO_CA_TRANSLINK_API_KEY
+      apikey: providers.ca.translink.apiKey
   linkeddataset: ca-translink-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -41,7 +41,7 @@ datasets:
   source: "https://gtfsapi.translink.ca/v3/gtfsalerts"
   sourceauthentication:
     query:
-      apikey: TRAVIGO_CA_TRANSLINK_API_KEY
+      apikey: providers.ca.translink.apiKey
   linkeddataset: ca-translink-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

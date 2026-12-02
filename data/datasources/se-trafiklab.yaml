@@ -5,7 +5,7 @@ provider:
   website: "https://trafiklab.se"
 sourceauthentication:
   query:
-    key: TRAVIGO_SE_TRAFIKLAB_REALTIME_API_KEY
+    key: providers.se.trafiklab.realtimeApiKey
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule
@@ -13,7 +13,7 @@ datasets:
   datasetsize: large
   sourceauthentication:
     query:
-      key: TRAVIGO_SE_TRAFIKLAB_STATIC_API_KEY
+      key: providers.se.trafiklab.staticApiKey
   supportedobjects:
     stops: true
     services: true

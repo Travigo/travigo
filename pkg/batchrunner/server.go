@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,16 +25,20 @@ func NewServer(store *Store, runner *Runner) *Server {
 	}
 }
 
-func (s *Server) Handler() http.Handler {
+func (s *Server) Handler() (http.Handler, error) {
 	validate, err := newTokenValidator()
 	if err != nil {
-		log.Fatalf("Failed to set up the jwt validator: %v", err)
+		return nil, err
 	}
 	return requireAdmin(s.routes(), validate)
 }
 
 func (s *Server) handlerWithTokenValidator(validate tokenValidator) http.Handler {
-	return requireAdmin(s.routes(), validate)
+	return requireAdminWithToken(s.routes(), validate, "")
+}
+
+func (s *Server) handlerWithTokenValidatorAndInternalToken(validate tokenValidator, internalToken string) http.Handler {
+	return requireAdminWithToken(s.routes(), validate, internalToken)
 }
 
 func (s *Server) routes() http.Handler {

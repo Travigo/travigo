@@ -49,15 +49,11 @@ spec:
           env:
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-data-importer.sops.env" . | nindent 12 }}
             - name: AUTH0_DOMAIN
               value: {{ .Values.auth.domain | quote }}
             - name: AUTH0_AUDIENCE
               value: {{ .Values.auth.audience | quote }}
-            - name: TRAVIGO_BATCH_RUNNER_AUTH_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "travigo-data-importer.fullname" . }}-batch-runner-auth
-                  key: token
             - name: TRAVIGO_BATCH_ADDRESS
               value: ":8080"
             - name: TRAVIGO_BATCH_ARTIFACT_ADDRESS
@@ -80,36 +76,6 @@ spec:
               value: {{ .Values.batchRunner.job.activeDeadlineSeconds | quote }}
             - name: TRAVIGO_BATCH_ALLOW_CONCURRENT_RUNS
               value: {{ .Values.batchRunner.allowConcurrentRuns | quote }}
-            - name: TRAVIGO_BATCH_BODS_API_KEY_SECRET
-              value: {{ .Values.bods.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_TFL_API_KEY_SECRET
-              value: {{ .Values.tfl.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_IE_NATIONALTRANSPORT_API_KEY_SECRET
-              value: {{ .Values.ie_nationaltransport.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_NATIONALRAIL_CREDENTIALS_SECRET
-              value: {{ .Values.nationalRail.credentialsSecret | quote }}
-            - name: TRAVIGO_BATCH_NETWORKRAIL_CREDENTIALS_SECRET
-              value: {{ .Values.nationalRail.networkRailCredentialsSecret | quote }}
-            - name: TRAVIGO_BATCH_TRAFIKLAB_STATIC_SECRET
-              value: {{ .Values.se_trafiklab.staticSecret | quote }}
-            - name: TRAVIGO_BATCH_TRAFIKLAB_REALTIME_SECRET
-              value: {{ .Values.se_trafiklab.realtimeSecret | quote }}
-            - name: TRAVIGO_BATCH_ODPT_API_KEY_SECRET
-              value: {{ .Values.jp_odpt.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_TRANSLINK_API_KEY_SECRET
-              value: {{ .Values.translink.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_WMATA_API_KEY_SECRET
-              value: {{ .Values.wmata.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_AU_TFNSW_API_KEY_SECRET
-              value: {{ .Values.au_tfnsw.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_SG_LTA_API_KEY_SECRET
-              value: {{ .Values.sg_lta.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_BE_BMC_API_KEY_SECRET
-              value: {{ .Values.be_bmc.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_FI_FINTRAFFIC_API_KEY_SECRET
-              value: {{ .Values.fi_fintraffic.apiKeySecret | quote }}
-            - name: TRAVIGO_BATCH_TRIMET_APP_ID_SECRET
-              value: {{ .Values.trimet.appIDSecret | quote }}
             - name: TRAVIGO_BATCH_MONGODB_CONNECTION_SECRET
               value: {{ .Values.database.connectionStringSecret | quote }}
             - name: TRAVIGO_BATCH_MONGODB_DATABASE
@@ -121,72 +87,6 @@ spec:
                   key: connectionString.standard
             - name: TRAVIGO_MONGODB_DATABASE
               value: {{ .Values.database.database | quote }}
-            - name: TRAVIGO_NATIONALRAIL_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.nationalRail.credentialsSecret | quote }}
-                  key: username
-                  optional: true
-            - name: TRAVIGO_NATIONALRAIL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.nationalRail.credentialsSecret | quote }}
-                  key: password
-                  optional: true
-            - name: TRAVIGO_NETWORKRAIL_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.nationalRail.networkRailCredentialsSecret | quote }}
-                  key: username
-                  optional: true
-            - name: TRAVIGO_NETWORKRAIL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.nationalRail.networkRailCredentialsSecret | quote }}
-                  key: password
-                  optional: true
-            - name: TRAVIGO_SE_TRAFIKLAB_STATIC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.se_trafiklab.staticSecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_JP_ODPT_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.jp_odpt.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_WMATA_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.wmata.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_AU_TFNSW_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.au_tfnsw.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_SG_LTA_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.sg_lta.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_BE_BMC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.be_bmc.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
-            - name: TRAVIGO_FI_FINTRAFFIC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.fi_fintraffic.apiKeySecret | quote }}
-                  key: api_key
-                  optional: true
             - name: TRAVIGO_BATCH_ELASTICSEARCH_ADDRESS
               value: {{ .Values.elasticsearch.address | quote }}
             - name: TRAVIGO_BATCH_ELASTICSEARCH_USER_SECRET
@@ -195,17 +95,19 @@ spec:
               value: {{ .Values.redis.address | quote }}
             - name: TRAVIGO_BATCH_REDIS_PASSWORD_SECRET
               value: {{ .Values.redis.passwordSecret | quote }}
-          {{- if .Values.batchRunner.persistence.enabled }}
           volumeMounts:
+            {{- include "travigo-data-importer.sops.volumeMounts" . | nindent 12 }}
+            {{- if .Values.batchRunner.persistence.enabled }}
             - name: batch-runner-storage
               mountPath: {{ .Values.batchRunner.storagePath }}
-          {{- end }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-      {{- if .Values.batchRunner.persistence.enabled }}
       volumes:
+        {{- include "travigo-data-importer.sops.volumes" . | nindent 8 }}
+        {{- if .Values.batchRunner.persistence.enabled }}
         - name: batch-runner-storage
           persistentVolumeClaim:
             claimName: {{ default (printf "%s-batch-runner" (include "travigo-data-importer.fullname" .)) .Values.batchRunner.persistence.existingClaim }}
-      {{- end }}
+        {{- end }}
 {{- end }}

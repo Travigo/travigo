@@ -3,6 +3,7 @@ package batchrunner
 import (
 	"context"
 	"crypto/subtle"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/auth0/go-jwt-middleware/v2/jwks"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
 	"github.com/travigo/travigo/pkg/api"
+	"github.com/travigo/travigo/pkg/util"
 )
 
 type tokenValidator func(context.Context, string) ([]string, error)
@@ -45,7 +47,15 @@ func newTokenValidator() (tokenValidator, error) {
 	}, nil
 }
 
-func requireAdmin(next http.Handler, validate tokenValidator) http.Handler {
+func requireAdmin(next http.Handler, validate tokenValidator) (http.Handler, error) {
+	token, err := util.GetSecret("services.batchRunner.authToken")
+	if err != nil {
+		return nil, fmt.Errorf("load batch runner authentication token: %w", err)
+	}
+	return requireAdminWithToken(next, validate, token), nil
+}
+
+func requireAdminWithToken(next http.Handler, validate tokenValidator, internalToken string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if !strings.HasPrefix(authHeader, "Bearer ") || len(authHeader) == len("Bearer ") {
@@ -54,7 +64,7 @@ func requireAdmin(next http.Handler, validate tokenValidator) http.Handler {
 		}
 
 		token := strings.TrimPrefix(authHeader, "Bearer ")
-		if internalToken := os.Getenv("TRAVIGO_BATCH_RUNNER_AUTH_TOKEN"); internalToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(internalToken)) == 1 {
+		if internalToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(internalToken)) == 1 {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -36,6 +36,7 @@ spec:
           env:
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-web-api.sops.env" . | nindent 12 }}
             - name: TRAVIGO_DEBUG
               value: "YES"
             - name: TRAVIGO_MONGODB_CONNECTION
@@ -54,12 +55,6 @@ spec:
             #       optional: false
             # - name: TRAVIGO_REALTIME_MONGODB_DATABASE
             #   value: {{ $.Values.database.realtime.database }}
-            - name: TRAVIGO_BODS_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.bods.apiKeySecret }}
-                  key: api_key
-                  optional: false
             - name: TRAVIGO_ELASTICSEARCH_ADDRESS
               value: {{ $.Values.elasticsearch.address }}
             - name: TRAVIGO_ELASTICSEARCH_USERNAME
@@ -82,12 +77,6 @@ spec:
                   name: {{ $.Values.redis.passwordSecret }}
                   key: password
                   optional: false
-            - name: TRAVIGO_TFL_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $.Values.tfl.apiKeySecret }}
-                  key: api_key
-                  optional: false
             {{- if .Values.departureGraph.enabled }}
             - name: TRAVIGO_DEPARTURE_GRAPH_ADDRESS
               value: {{ printf "http://%s-departure-graph:%v" (include "travigo-web-api.fullname" .) .Values.departureGraph.service.port | quote }}
@@ -107,6 +96,10 @@ spec:
             - ":8080"
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "travigo-web-api.sops.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "travigo-web-api.sops.volumes" . | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

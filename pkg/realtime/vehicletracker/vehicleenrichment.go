@@ -15,6 +15,7 @@ import (
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
 	"github.com/travigo/travigo/pkg/redis_client"
+	"github.com/travigo/travigo/pkg/util"
 )
 
 const (
@@ -35,7 +36,12 @@ return 0
 `)
 
 func startVehicleEnrichment(ctx context.Context) bool {
-	apiKey := strings.TrimSpace(os.Getenv(dvlaves.APIKeyEnvironmentVariable))
+	apiKey, err := util.GetOptionalSecret(dvlaves.APIKeySecretPath)
+	if err != nil {
+		log.Warn().Err(err).Msg("Failed to load optional DVLA API key from SOPS secrets")
+		return false
+	}
+	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" {
 		return false
 	}

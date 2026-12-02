@@ -5,7 +5,7 @@ provider:
   website: "https://opendata.transport.nsw.gov.au/"
 sourceauthentication:
   header:
-    Authorization: TRAVIGO_AU_TFNSW_API_KEY
+    Authorization: providers.au.tfNSW.apiKey
   headerprefix:
     Authorization: "apikey "
 datasets:

@@ -10,8 +10,8 @@ datasets:
   datasetsize: medium
   sourceauthentication:
     basic:
-      username: TRAVIGO_NETWORKRAIL_USERNAME
-      password: TRAVIGO_NETWORKRAIL_PASSWORD
+      username: rail.networkRail.username
+      password: rail.networkRail.password
   unpackbundle: gz
   supportedobjects:
     stops: true

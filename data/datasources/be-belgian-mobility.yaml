@@ -55,7 +55,7 @@ datasets:
     realtimejourneys: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: delijn-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/delijn/rt/service-alert?format=protobuf"
@@ -66,7 +66,7 @@ datasets:
     servicealerts: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: tec-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
@@ -77,7 +77,7 @@ datasets:
     realtimejourneys: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: tec-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/service-alert?format=protobuf"
@@ -88,7 +88,7 @@ datasets:
     servicealerts: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: tec-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/vehicle-position?format=protobuf"
@@ -101,7 +101,7 @@ datasets:
     realtimejourneys: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: nmbssncb-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/trip-update?format=protobuf"
@@ -112,7 +112,7 @@ datasets:
     realtimejourneys: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey
 - identifier: nmbssncb-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/service-alert?format=protobuf"
@@ -123,4 +123,4 @@ datasets:
     servicealerts: true
   sourceauthentication:
     header:
-      bmc-partner-key: TRAVIGO_BE_BMC_API_KEY
+      bmc-partner-key: providers.be.bmc.apiKey

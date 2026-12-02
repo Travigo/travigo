@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"os"
+	"fmt"
 	"strings"
 
 	firebase "firebase.google.com/go/v4"
@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"google.golang.org/api/option"
 )
@@ -31,7 +32,10 @@ func notificationWebLink(path string) string {
 }
 
 func (m *PushManager) Setup() error {
-	fireBaseAuthKey := os.Getenv("TRAVIGO_FIREBASE_SERVICE_ACCOUNT")
+	fireBaseAuthKey, err := util.GetSecret("services.notifications.firebase.serviceAccount")
+	if err != nil {
+		return fmt.Errorf("load Firebase service account: %w", err)
+	}
 
 	decodedKey, err := base64.StdEncoding.DecodeString(fireBaseAuthKey)
 	if err != nil {

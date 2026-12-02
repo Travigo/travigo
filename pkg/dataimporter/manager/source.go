@@ -188,13 +188,13 @@ func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) err
 	if dataset.SourceAuthentication == nil {
 		return nil
 	}
-	env := util.GetEnvironmentVariables()
-	for key, variable := range dataset.SourceAuthentication.Query {
-		if env[variable] == "" {
-			return fmt.Errorf("%s must be set", variable)
+	for key, secretPath := range dataset.SourceAuthentication.Query {
+		value, err := util.GetSecret(secretPath)
+		if err != nil {
+			return fmt.Errorf("load datasource secret %q: %w", secretPath, err)
 		}
 		q := req.URL.Query()
-		q.Add(key, env[variable])
+		q.Add(key, value)
 		req.URL.RawQuery = q.Encode()
 	}
 	auth := dataset.SourceAuthentication
@@ -202,29 +202,41 @@ func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) err
 		req.Header.Set(key, value)
 	}
 	if auth.Basic.Username != "" && auth.Basic.Password != "" {
-		if env[auth.Basic.Username] == "" {
-			return fmt.Errorf("%s must be set", auth.Basic.Username)
+		username, err := util.GetSecret(auth.Basic.Username)
+		if err != nil {
+			return fmt.Errorf("load datasource username secret %q: %w", auth.Basic.Username, err)
 		}
-		if env[auth.Basic.Password] == "" {
-			return fmt.Errorf("%s must be set", auth.Basic.Password)
+		password, err := util.GetSecret(auth.Basic.Password)
+		if err != nil {
+			return fmt.Errorf("load datasource password secret %q: %w", auth.Basic.Password, err)
 		}
-		req.SetBasicAuth(env[auth.Basic.Username], env[auth.Basic.Password])
+		req.SetBasicAuth(username, password)
 	}
-	for key, variable := range auth.Header {
-		if env[variable] == "" {
-			return fmt.Errorf("%s must be set", variable)
+	for key, secretPath := range auth.Header {
+		value, err := util.GetSecret(secretPath)
+		if err != nil {
+			return fmt.Errorf("load datasource header secret %q: %w", secretPath, err)
 		}
-		req.Header.Set(key, auth.HeaderPrefix[key]+env[variable])
+		req.Header.Set(key, auth.HeaderPrefix[key]+value)
 	}
 	if auth.AuthHeader != "" {
-		if env[auth.AuthHeader] == "" {
-			return fmt.Errorf("%s must be set", auth.AuthHeader)
+		value, err := util.GetSecret(auth.AuthHeader)
+		if err != nil {
+			return fmt.Errorf("load datasource authorization secret %q: %w", auth.AuthHeader, err)
 		}
-		req.Header.Set("Authorization", "Bearer "+env[auth.AuthHeader])
+		req.Header.Set("Authorization", "Bearer "+value)
 	}
 	if auth.Custom == "gb-nationalrail-login" {
+		username, err := util.GetSecret("rail.nationalRail.credentials.username")
+		if err != nil {
+			return fmt.Errorf("load National Rail username: %w", err)
+		}
+		password, err := util.GetSecret("rail.nationalRail.credentials.password")
+		if err != nil {
+			return fmt.Errorf("load National Rail password: %w", err)
+		}
 		token, err := customAuthNationalRailLogin(req.Context(), http.DefaultClient, "https://opendata.nationalrail.co.uk/authenticate",
-			env["TRAVIGO_NATIONALRAIL_USERNAME"], env["TRAVIGO_NATIONALRAIL_PASSWORD"])
+			username, password)
 		if err != nil {
 			return err
 		}

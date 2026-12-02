@@ -46,6 +46,7 @@ spec:
             {{- end }}
             - name: TRAVIGO_LOG_FORMAT
               value: JSON
+            {{- include "travigo-consumer.sops.env" . | nindent 12 }}
             - name: TRAVIGO_MONGODB_CONNECTION
               valueFrom:
                 secretKeyRef:
@@ -88,11 +89,35 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- with .Values.volumeMounts }}
           volumeMounts:
+            - name: sops-age-key
+              mountPath: /var/run/secrets/sops
+              readOnly: true
             {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if not .Values.volumeMounts }}
+          volumeMounts:
+            - name: sops-age-key
+              mountPath: /var/run/secrets/sops
+              readOnly: true
           {{- end }}
       {{- with .Values.volumes }}
       volumes:
+        - name: sops-age-key
+          secret:
+            secretName: travigo-sops-age-key
+            items:
+              - key: keys.txt
+                path: keys.txt
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if not .Values.volumes }}
+      volumes:
+        - name: sops-age-key
+          secret:
+            secretName: travigo-sops-age-key
+            items:
+              - key: keys.txt
+                path: keys.txt
       {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

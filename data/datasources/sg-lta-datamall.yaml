@@ -5,7 +5,7 @@ provider:
   website: "https://datamall.lta.gov.sg/"
 sourceauthentication:
   header:
-    AccountKey: TRAVIGO_SG_LTA_API_KEY
+    AccountKey: providers.sg.lta.apiKey
 datasets:
 - identifier: train-gtfs-schedule
   format: gtfs-schedule
