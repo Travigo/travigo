@@ -277,6 +277,9 @@ func (l *transferBuildLease) SaveSnapshots(ctx context.Context, snapshots []tran
 		if snapshot.ID == "" {
 			return errors.New("transfer snapshot ID is required")
 		}
+		// RepairTile is a temporary key used only by the full-repair scratch
+		// collection. Durable snapshots retain the canonical incremental tile.
+		snapshot.RepairTile = ""
 		models = append(models, mongo.NewReplaceOneModel().SetFilter(bson.M{"_id": snapshot.ID}).SetReplacement(snapshot).SetUpsert(true))
 	}
 	if len(models) > 0 {

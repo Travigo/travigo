@@ -13,6 +13,7 @@ import (
 
 const (
 	transferSnapshotTileDegrees        = 0.05
+	transferRepairTileDegrees          = 0.01
 	maxTransferLocalityTiles           = 50000
 	maxTransferLocalityIDs             = 10000
 	maxTransferLocalityIDBytes         = 1 << 20
@@ -20,6 +21,14 @@ const (
 )
 
 func transferSnapshotTile(lat, lon float64) string {
+	return transferTile(lat, lon, transferSnapshotTileDegrees)
+}
+
+func transferRepairSnapshotTile(lat, lon float64) string {
+	return transferTile(lat, lon, transferRepairTileDegrees)
+}
+
+func transferTile(lat, lon, tileDegrees float64) string {
 	// Normalize longitude so equivalent points around the date line share the
 	// same bounded tile coordinate space.
 	lon = math.Mod(lon+180, 360)
@@ -27,8 +36,8 @@ func transferSnapshotTile(lat, lon float64) string {
 		lon += 360
 	}
 	lon -= 180
-	latIndex := int(math.Floor((lat + 90) / transferSnapshotTileDegrees))
-	lonIndex := int(math.Floor((lon + 180) / transferSnapshotTileDegrees))
+	latIndex := int(math.Floor((lat + 90) / tileDegrees))
+	lonIndex := int(math.Floor((lon + 180) / tileDegrees))
 	return fmt.Sprintf("%d:%d", latIndex, lonIndex)
 }
 
@@ -205,6 +214,75 @@ func transferLocalityCandidates(seeds []transferSnapshot, radius int) ([]string,
 		ids = append(ids, id)
 	}
 	return tiles, ids
+}
+
+// transferRepairLocalityTiles uses a finer, repair-only tile grid. It bounds
+// longitude by both the exact distance window and the existing walk-grid
+// window, then filters candidates by exact directional distance.
+func transferRepairLocalityTiles(seeds []transferSnapshot, radius int) []string {
+	tileSet := make(map[string]struct{})
+	for _, seed := range seeds {
+		lat0, lat1, lon0, lon1, tileCount := transferRepairTileBounds(seed, radius)
+		for lat := lat0; lat <= lat1; lat++ {
+			for lon := lon0; lon <= lon1; lon++ {
+				wrapped := lon % tileCount
+				if wrapped < 0 {
+					wrapped += tileCount
+				}
+				tileSet[fmt.Sprintf("%d:%d", lat, wrapped)] = struct{}{}
+				if len(tileSet) > maxTransferLocalityTiles {
+					return nil
+				}
+			}
+		}
+	}
+	tiles := make([]string, 0, len(tileSet))
+	for tile := range tileSet {
+		tiles = append(tiles, tile)
+	}
+	return tiles
+}
+
+func transferRepairTileBounds(seed transferSnapshot, radius int) (lat0, lat1, lon0, lon1, tileCount int) {
+	if radius < 0 {
+		radius = 0
+	}
+	latDelta := float64(radius) / metresPerDegree
+	minLat := math.Max(-90, seed.Latitude-latDelta)
+	maxLat := math.Min(90, seed.Latitude+latDelta)
+	lat0 = int(math.Floor((math.Nextafter(minLat, math.Inf(-1)) + 90) / transferRepairTileDegrees))
+	lat1 = int(math.Floor((math.Nextafter(maxLat, math.Inf(1)) + 90) / transferRepairTileDegrees))
+	tileCount = int(math.Round(360 / transferRepairTileDegrees))
+
+	cosLatitude := math.Abs(math.Cos(seed.Latitude * math.Pi / 180))
+	distanceLonRange := 180.0
+	if cosLatitude > 0 {
+		distanceLonRange = float64(radius) / (metresPerDegree * cosLatitude)
+	}
+	// The transfer grid compares raw longitudes (it does not wrap at the
+	// date line), so clip the distance interval to valid stop coordinates
+	// before intersecting it with the grid-cell interval.
+	minLon := math.Max(-180, seed.Longitude-distanceLonRange)
+	maxLon := math.Min(180, seed.Longitude+distanceLonRange)
+	cellDegrees := float64(radius) / metresPerDegree
+	if cellDegrees > 0 {
+		gridCosLatitude := math.Max(cosLatitude, .01)
+		gridRange := int(math.Ceil((float64(radius) / (metresPerDegree * gridCosLatitude)) / cellDegrees))
+		if gridRange < 1 {
+			gridRange = 1
+		}
+		fromGridLongitude := int(math.Floor(seed.Longitude / cellDegrees))
+		gridMinLon := float64(fromGridLongitude-gridRange) * cellDegrees
+		gridMaxLon := float64(fromGridLongitude+gridRange+1) * cellDegrees
+		minLon = math.Max(minLon, gridMinLon)
+		maxLon = math.Min(maxLon, gridMaxLon)
+	}
+	lon0 = int(math.Floor((math.Nextafter(minLon, math.Inf(-1)) + 180) / transferRepairTileDegrees))
+	lon1 = int(math.Floor((math.Nextafter(maxLon, math.Inf(1)) + 180) / transferRepairTileDegrees))
+	if maxLon-minLon >= 360 {
+		lon0, lon1 = 0, tileCount-1
+	}
+	return lat0, lat1, lon0, lon1, tileCount
 }
 
 func normalizedLongitude(lon float64) float64 {

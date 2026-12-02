@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxTransferMembershipQueryRefs        = 256
+	maxTransferMembershipQueryRefs        = 1024
 	maxTransferMembershipQueryBytes       = 1 << 20
 	maxTransferMembershipSingleQueryBytes = 8 << 20
 	maxTransferMembershipDeltaCandidates  = 50000

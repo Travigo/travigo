@@ -15,6 +15,7 @@ type transferSnapshot struct {
 	Latitude     float64  `bson:"lat"`
 	Longitude    float64  `bson:"lon"`
 	Tile         string   `bson:"tile"`
+	RepairTile   string   `bson:"repairtile,omitempty"`
 	Associations []string `bson:"associations"`
 	Platforms    []string `bson:"platforms"`
 }
