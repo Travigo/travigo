@@ -5,3 +5,5 @@
 ## Table of contents
 * [Common Transport Data Format](ctdf/README.md)
 * [Data Sources](data-sources/README.md)
+* [Developer API and portal design](developer-api-design.md)
+* [Developer API implementation guide](developer-api-implementation.md)
