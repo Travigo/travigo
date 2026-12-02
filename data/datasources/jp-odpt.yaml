@@ -1181,6 +1181,8 @@ datasets:
 - identifier: "realtime-akihabusservice-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_AkihaBusService_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-akihabusservice-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1199,6 +1201,8 @@ datasets:
 - identifier: "realtime-akitacity-akitacitybus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_AkitaCity_AkitaCityBus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-akitacity-akitacitybus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1226,6 +1230,8 @@ datasets:
 - identifier: "realtime-aomoricity-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_AomoriCity_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-aomoricity-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1253,6 +1259,8 @@ datasets:
 - identifier: "realtime-gunmabus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_GunmaBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-gunmabus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1280,6 +1288,8 @@ datasets:
 - identifier: "realtime-gunmachuobus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_GunmachuoBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-gunmachuobus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1298,6 +1308,8 @@ datasets:
 - identifier: "realtime-hokkaidotakushokubus-takusyoku-regular-line-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_HokkaidoTakushokuBus_Takusyoku_regular_line_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-hokkaidotakushokubus-takusyoku-regular-line"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1325,6 +1337,8 @@ datasets:
 - identifier: "realtime-iyotetsubus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_IyotetsuBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-iyotetsubus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1352,6 +1366,8 @@ datasets:
 - identifier: "realtime-izuhakonebus-izhb-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_IzuhakoneBus_IZHB_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-izuhakonebus-izhb"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1379,6 +1395,8 @@ datasets:
 - identifier: "realtime-joshinhire-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_JoshinHire_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-joshinhire-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1406,6 +1424,8 @@ datasets:
 - identifier: "realtime-joshinkankobus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_JoshinKankoBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-joshinkankobus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1433,6 +1453,8 @@ datasets:
 - identifier: "realtime-juobus-isesaki-honjo-line-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_JuoBus_Isesaki_Honjo_Line_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-juobus-isesaki-honjo-line"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1460,6 +1482,8 @@ datasets:
 - identifier: "realtime-kan-etsutransportation-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_Kan_etsuTransportation_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kan-etsutransportation-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1487,6 +1511,8 @@ datasets:
 - identifier: "realtime-kantobus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_KantoBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kantobus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1514,6 +1540,8 @@ datasets:
 - identifier: "realtime-kawasakitsurumirinkobus-allrinko-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_KawasakiTsurumiRinkoBus_allrinko_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kawasakitsurumirinkobus-allrinko"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1541,6 +1569,8 @@ datasets:
 - identifier: "realtime-keifukubus-keifuku-rosen-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KeifukuBus_keifuku_rosen_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-keifukubus-keifuku-rosen"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1559,6 +1589,8 @@ datasets:
 - identifier: "realtime-keiobus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_KeioBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-keiobus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1586,6 +1618,8 @@ datasets:
 - identifier: "realtime-keiseitransitbus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KeiseiTransitBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-keiseitransitbus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1613,6 +1647,8 @@ datasets:
 - identifier: "realtime-kenkohokubukotsu-localbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KenkoHokubuKotsu_Localbus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kenkohokubukotsu-localbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1631,6 +1667,8 @@ datasets:
 - identifier: "realtime-kiyosecity-kiyobus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KiyoseCity_KiyoBus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kiyosecity-kiyobus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1658,6 +1696,8 @@ datasets:
 - identifier: "realtime-kochikoryokotsu-localbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiKoryoKotsu_Localbus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kochikoryokotsu-localbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1685,6 +1725,8 @@ datasets:
 - identifier: "realtime-kochiseinantraffic-localbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiSeinanTraffic_Localbus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kochiseinantraffic-localbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1712,6 +1754,8 @@ datasets:
 - identifier: "realtime-kyotobus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_KyotoBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kyotobus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1739,6 +1783,8 @@ datasets:
 - identifier: "realtime-kyotobus-alllinesanotherversion-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_KyotoBus_AllLinesAnotherversion_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-kyotobus-alllinesanotherversion"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1766,6 +1812,8 @@ datasets:
 - identifier: "realtime-matsuecitytrafficoffice-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_MatsueCityTrafficOffice_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-matsuecitytrafficoffice-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1793,6 +1841,8 @@ datasets:
 - identifier: "realtime-nagaitransportation-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_NagaiTransportation_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-nagaitransportation-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1820,6 +1870,8 @@ datasets:
 - identifier: "realtime-nagoyahousingcityplanningbureau-nagoyasrt-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_NagoyaHousingCityPlanningBureau_NagoyaSRT_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-nagoyahousingcityplanningbureau-nagoyasrt-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1847,6 +1899,8 @@ datasets:
 - identifier: "realtime-nipponchuobus-maebashi-area-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_NipponChuoBus_Maebashi_Area_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-nipponchuobus-maebashi-area"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1874,6 +1928,8 @@ datasets:
 - identifier: "realtime-nishitokyobus-ntbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_NishiTokyoBus_NTBus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-nishitokyobus-ntbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1901,6 +1957,8 @@ datasets:
 - identifier: "realtime-sendaimunicipal-bus-realtime-information-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_SendaiMunicipal_bus_realtime_information_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-sendaimunicipal-bus-realtime-information"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1919,6 +1977,8 @@ datasets:
 - identifier: "realtime-sentetsubus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_SentetsuBus_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-sentetsubus-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1946,6 +2006,8 @@ datasets:
 - identifier: "realtime-shimoden-shimoden-bus-gtfs-realtime-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_Shimoden_Shimoden_BUS_GTFS_Realtime_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-shimoden-shimoden-bus-gtfs-realtime"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -1973,6 +2035,8 @@ datasets:
 - identifier: "realtime-susakicity-citybus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_SusakiCity_Citybus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-susakicity-citybus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2000,6 +2064,8 @@ datasets:
 - identifier: "realtime-takasakicity-yosiibus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_TakasakiCity_yosiibus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-takasakicity-yosiibus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2027,6 +2093,8 @@ datasets:
 - identifier: "realtime-tokyosuginamicity-greenslowmobility-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_TokyoSuginamiCity_GreenSlowMobility_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-tokyosuginamicity-greenslowmobility"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2054,6 +2122,8 @@ datasets:
 - identifier: "realtime-tosacity-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_TosaCity_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-tosacity-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2081,6 +2151,8 @@ datasets:
 - identifier: "realtime-tosadentraffic-airportbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_TosadenTraffic_Airportbus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-tosadentraffic-airportbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2108,6 +2180,8 @@ datasets:
 - identifier: "realtime-tosadentraffic-regularbus-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_TosadenTraffic_Regularbus_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-tosadentraffic-regularbus"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2135,6 +2209,8 @@ datasets:
 - identifier: "realtime-transportationbureau-cityofkawasaki-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_TransportationBureau_CityOfKawasaki_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-transportationbureau-cityofkawasaki-alllines"
   importdestination: "realtime-queue"
   supportedobjects:
@@ -2162,6 +2238,8 @@ datasets:
 - identifier: "realtime-urbandevelopment-aomoricity-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_UrbanDevelopment_AomoriCity_AllLines_vehicle"
+  customconfig:
+    locationonly: "true"
   linkeddataset: "jp-odpt-schedule-urbandevelopment-aomoricity-alllines"
   importdestination: "realtime-queue"
   supportedobjects:

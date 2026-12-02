@@ -39,6 +39,8 @@ datasets:
   - identifier: gtfs-realtime-84209
     format: gtfs-realtime
     source: "https://gtfsrt.renfe.com/vehicle_positions_LD.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-ave-espagne-france-gtfs-schedule-82386
     importdestination: realtime-queue
     supportedobjects:
@@ -599,6 +601,8 @@ datasets:
   - identifier: gtfs-realtime-84094
     format: gtfs-realtime
     source: "https://lio.2cloud.app/api/gtfsrt/2.0/vehiclepositions/LIO65-6765-2617-7480/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-lio-occitanie-gtfs-schedule-81026
     importdestination: realtime-queue
     supportedobjects:
@@ -901,6 +905,8 @@ datasets:
   - identifier: gtfs-realtime-83714
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/fluo-haut-rhin-68-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-grand-est-gtfs-schedule-80419
     importdestination: realtime-queue
     supportedobjects:
@@ -1189,6 +1195,8 @@ datasets:
   - identifier: gtfs-realtime-80723
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/aleop-pdl-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-arrets-horaires-et-circuits-des-lignes-de-transports-aleop-1-gtfs-schedule-80721
     importdestination: realtime-queue
     supportedobjects:
@@ -1397,6 +1405,8 @@ datasets:
   - identifier: gtfs-realtime-82296
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/atoumod-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-base-de-donnees-multimodale-des-reseaux-de-transport-public-normands-gtfs-schedule-81942
     importdestination: realtime-queue
     supportedobjects:
@@ -1579,6 +1589,8 @@ datasets:
   - identifier: gtfs-realtime-84178
     format: gtfs-realtime
     source: "https://api.okina.fr/gateway/cvl/gtfsrt/vehicle-positions?useoriginalId=true"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-remi-offre-theorique-mobilite-reseau-interurbain-regional-gtfs-schedule-83530
     importdestination: realtime-queue
     supportedobjects:
@@ -2547,6 +2559,8 @@ datasets:
   - identifier: gtfs-realtime-83319
     format: gtfs-realtime
     source: "https://ara-api.enroute.mobi/rla/gtfs/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-donnees-statiques-et-dynamiques-du-reseau-de-transport-lignes-dazur-gtfs-schedule-83178
     importdestination: realtime-queue
     supportedobjects:
@@ -2661,6 +2675,8 @@ datasets:
   - identifier: gtfs-realtime-84202
     format: gtfs-realtime
     source: "https://gtfsproxy.e-tam.fr/COMMON/VehiclePosition.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-tam-en-temps-reel-gtfs-rt-urbain-et-suburbain-gtfs-schedule-84199
     importdestination: realtime-queue
     supportedobjects:
@@ -2823,6 +2839,8 @@ datasets:
   - identifier: gtfs-realtime-82163
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/star-rennes-integration-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-dans-les-formats-gtfs-et-netex-ainsi-que-les-urls-dacces-au-gtfs-rt-1-gtfs-schedule-83282
     importdestination: realtime-queue
     supportedobjects:
@@ -2880,6 +2898,8 @@ datasets:
   - identifier: gtfs-realtime-82474
     format: gtfs-realtime
     source: "https://feed-rdtpm-toulon.ratpdev.com/VehiclePosition/GTFS-RT"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-metropole-toulon-provence-mediterranee-gtfs-schedule-79560
     importdestination: realtime-queue
     supportedobjects:
@@ -3017,6 +3037,8 @@ datasets:
   - identifier: gtfs-realtime-84081
     format: gtfs-realtime
     source: "https://ext.saemartinique.ovh:4435/ProfilGtfsRt2_0RSProducer-Centre/VehiclePosition.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-martinique-transport-gtfs-schedule-79898
     importdestination: realtime-queue
     supportedobjects:
@@ -3100,6 +3122,8 @@ datasets:
   - identifier: gtfs-realtime-84086
     format: gtfs-realtime
     source: "https://ext.saemartinique.ovh:4435/ProfilGtfsRt2_0RSProducer-Nord/VehiclePosition.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-martinique-transport-gtfs-schedule-80606
     importdestination: realtime-queue
     supportedobjects:
@@ -3355,6 +3379,8 @@ datasets:
   - identifier: gtfs-realtime-81786
     format: gtfs-realtime
     source: "https://ara-api.enroute.mobi/irigo/gtfs/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-cu-angers-loire-metropole-gtfs-schedule-80036
     importdestination: realtime-queue
     supportedobjects:
@@ -3461,6 +3487,8 @@ datasets:
   - identifier: gtfs-realtime-80699
     format: gtfs-realtime
     source: "https://data.filbleu.fr/ws-tr/gtfs-rt/opendata/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-fil-bleu-syndicat-des-mobilites-gtfs-gtfs-rt-gtfs-schedule-80694
     importdestination: realtime-queue
     supportedobjects:
@@ -3742,6 +3770,8 @@ datasets:
   - identifier: gtfs-realtime-84038
     format: gtfs-realtime
     source: "https://opendata.transports-lia.fr/gtfs-rt/VehiclePosition.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-de-transport-en-commun-lia-gtfs-siri-gtfs-schedule-84037
     importdestination: realtime-queue
     supportedobjects:
@@ -3779,6 +3809,8 @@ datasets:
   - identifier: gtfs-realtime-82896
     format: gtfs-realtime
     source: "https://gtfs.bus-tracker.fr/gtfs-rt/lia/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-de-transport-en-commun-lia-gtfs-siri-gtfs-schedule-84037
     importdestination: realtime-queue
     supportedobjects:
@@ -3819,6 +3851,8 @@ datasets:
   - identifier: gtfs-realtime-80732
     format: gtfs-realtime
     source: "http://185.220.72.38:8085/ProfilGtfsRt2_0RSProducer-TANGO/VehiclePosition.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-du-reseau-tango-de-nimes-metropole-gtfs-gtfs-rt-gtfs-schedule-82911
     importdestination: realtime-queue
     supportedobjects:
@@ -3828,6 +3862,8 @@ datasets:
   - identifier: gtfs-realtime-84125
     format: gtfs-realtime
     source: "https://gtfs.bus-tracker.fr/gtfs-rt/tango/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-du-reseau-tango-de-nimes-metropole-gtfs-gtfs-rt-gtfs-schedule-82911
     importdestination: realtime-queue
     supportedobjects:
@@ -3885,6 +3921,8 @@ datasets:
   - identifier: gtfs-realtime-67732
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/divia-dijon-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-gtfs-diviamobilites-gtfs-schedule-80742
     importdestination: realtime-queue
     supportedobjects:
@@ -3967,6 +4005,8 @@ datasets:
   - identifier: gtfs-realtime-81512
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/lemet-metz-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-fichiers-gtfs-eurometropole-de-metz-gtfs-schedule-80725
     importdestination: realtime-queue
     supportedobjects:
@@ -4012,6 +4052,8 @@ datasets:
   - identifier: gtfs-realtime-83118
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/citea-valence-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ce-jeu-de-donnees-contient-la-liste-des-arrets-des-horaires-et-des-parcours-theoriques-du-reseau-de-transport-urbain-et-interurbain-de-vrm-gtfs-schedule-82148
     importdestination: realtime-queue
     supportedobjects:
@@ -4108,6 +4150,8 @@ datasets:
   - identifier: gtfs-realtime-74509
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/bibus-brest-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-et-temps-reel-des-bus-et-tramways-circulant-sur-le-territoire-de-brest-metropole-gtfs-schedule-43286
     importdestination: realtime-queue
     supportedobjects:
@@ -4443,6 +4487,8 @@ datasets:
   - identifier: gtfs-realtime-80662
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/alterneo-civis-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-donnees-du-reseau-alterneo-gtfs-schedule-80676
     importdestination: realtime-queue
     supportedobjects:
@@ -4510,6 +4556,8 @@ datasets:
   - identifier: gtfs-realtime-80710
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/ametis-amiens-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ametis-gtfs-schedule-80223
     importdestination: realtime-queue
     supportedobjects:
@@ -4632,6 +4680,8 @@ datasets:
   - identifier: gtfs-realtime-82095
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/kiceo-vannes-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-kiceo-gtfs-schedule-82553
     importdestination: realtime-queue
     supportedobjects:
@@ -4677,6 +4727,8 @@ datasets:
   - identifier: gtfs-realtime-81543
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/tcat-troyes-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-donnees-tcat-troyes-champagne-metropole-1-gtfs-schedule-79847
     importdestination: realtime-queue
     supportedobjects:
@@ -4821,6 +4873,8 @@ datasets:
   - identifier: gtfs-realtime-80184
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/palmbus-cannes-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-et-temps-reel-gtfs-gtfs-rt-du-reseau-palmbus-cannes-pays-de-lerins-gtfs-schedule-79420
     importdestination: realtime-queue
     supportedobjects:
@@ -4904,6 +4958,8 @@ datasets:
   - identifier: gtfs-realtime-83386
     format: gtfs-realtime
     source: "https://cacl.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/CACL-1823-7594-1349/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-agence-agglobus-gtfs-schedule-83781
     importdestination: realtime-queue
     supportedobjects:
@@ -4932,6 +4988,8 @@ datasets:
   - identifier: gtfs-realtime-83331
     format: gtfs-realtime
     source: "https://alesy.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/ALESY-6574-4401-7572/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-des-lignes-urbaines-et-interurbaines-sur-le-reseau-alesy-gtfs-gtfs-schedule-75062
     importdestination: realtime-queue
     supportedobjects:
@@ -5116,6 +5174,8 @@ datasets:
   - identifier: gtfs-realtime-83843
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/rubis-bourg-en-bresse-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ca-du-bassin-de-bourg-en-bresse-gtfs-schedule-84244
     importdestination: realtime-queue
     supportedobjects:
@@ -5266,6 +5326,8 @@ datasets:
   - identifier: gtfs-realtime-82783
     format: gtfs-realtime
     source: "https://feed-beemob-beziers.ratpdev.com/GTFS-RT_vehiclePosition/gtfs-rt.bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-et-temps-reel-du-reseau-de-transports-beemob-beziers-mediterranee-gtfs-schedule-83368
     importdestination: realtime-queue
     supportedobjects:
@@ -5311,6 +5373,8 @@ datasets:
   - identifier: gtfs-realtime-81579
     format: gtfs-realtime
     source: "https://sete.ceccli.com/gtfs/VehiclePositions.pb"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-bus-sete-agglopole-mobilite-gtfs-schedule-81575
     importdestination: realtime-queue
     supportedobjects:
@@ -5541,6 +5605,8 @@ datasets:
   - identifier: gtfs-realtime-84157
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/rtca-carcassonne-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-rtca-gtfs-schedule-81876
     importdestination: realtime-queue
     supportedobjects:
@@ -5714,6 +5780,8 @@ datasets:
   - identifier: gtfs-realtime-82731
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/transurbain-evreux-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-transurbain-evreux-portes-de-normandie-gtfs-schedule-80613
     importdestination: realtime-queue
     supportedobjects:
@@ -6037,6 +6105,8 @@ datasets:
   - identifier: gtfs-realtime-83928
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/mouveo-saint-omer-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-transports-en-commun-audomarois-1-gtfs-schedule-83987
     importdestination: realtime-queue
     supportedobjects:
@@ -6226,6 +6296,8 @@ datasets:
   - identifier: gtfs-realtime-83285
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/seine-eure-semo-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-semo-val-de-reuil-louviers-seine-eure-agglo-gtfs-schedule-81338
     importdestination: realtime-queue
     supportedobjects:
@@ -6281,6 +6353,8 @@ datasets:
   - identifier: gtfs-realtime-83748
     format: gtfs-realtime
     source: "https://feed-qub-quimper.ratpdev.com/GTFS-RT_vehiclePosition/gtfs-rt.bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-et-du-reseau-de-transports-qub-transports-urbains-de-quimper-bretagne-occidentale-gtfs-schedule-83408
     importdestination: realtime-queue
     supportedobjects:
@@ -6903,6 +6977,8 @@ datasets:
   - identifier: gtfs-realtime-83079
     format: gtfs-realtime
     source: "https://accm.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/ACCM-RSUD-4552-8552-5459/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-donnees-statiques-et-temps-reels-reseau-envia-gtfs-schedule-82662
     importdestination: realtime-queue
     supportedobjects:
@@ -6939,6 +7015,8 @@ datasets:
   - identifier: gtfs-realtime-84138
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/mobivie-vichy-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-mobivie-reseau-urbain-vichy-communaute-gtfs-schedule-84137
     importdestination: realtime-queue
     supportedobjects:
@@ -7153,6 +7231,8 @@ datasets:
   - identifier: gtfs-realtime-83078
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/sngo-vernon-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ca-seine-normandie-agglomeration-gtfs-schedule-80655
     importdestination: realtime-queue
     supportedobjects:
@@ -7607,6 +7687,8 @@ datasets:
   - identifier: gtfs-realtime-83764
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/lila-presquile-cap-atlantique-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-scolaire-lila-gtfs-schedule-83762
     importdestination: realtime-queue
     supportedobjects:
@@ -7763,6 +7845,8 @@ datasets:
   - identifier: gtfs-realtime-82719
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/fluo-forbus-forbach-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-fr-200052264-t0007-0000-1-gtfs-schedule-80467
     importdestination: realtime-queue
     supportedobjects:
@@ -7839,6 +7923,8 @@ datasets:
   - identifier: gtfs-realtime-79746
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/axeo-guingamp-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-scolaire-guingamp-paimpol-mobilite-gtfs-schedule-72361
     importdestination: realtime-queue
     supportedobjects:
@@ -7939,6 +8025,8 @@ datasets:
   - identifier: gtfs-realtime-82142
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/astrobus-lisieux-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-astrobus-lisieux-normandie-gtfs-schedule-82140
     importdestination: realtime-queue
     supportedobjects:
@@ -8004,6 +8092,8 @@ datasets:
   - identifier: gtfs-realtime-81420
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/zest-menton-riviera-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-reseau-zest-gtfs-schedule-79559
     importdestination: realtime-queue
     supportedobjects:
@@ -8130,6 +8220,8 @@ datasets:
   - identifier: gtfs-realtime-82596
     format: gtfs-realtime
     source: "http://h21.hanoverdisplays.com:52320/api-1.0/gtfs-rt/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-distribus-gtfs-schedule-79528
     importdestination: realtime-queue
     supportedobjects:
@@ -8184,6 +8276,8 @@ datasets:
   - identifier: gtfs-realtime-83538
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/montelibus-montelimar-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-montelibus-gtfs-schedule-82545
     importdestination: realtime-queue
     supportedobjects:
@@ -8211,6 +8305,8 @@ datasets:
   - identifier: gtfs-realtime-82578
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/riom-rlv-mobilites-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-rlv-mobilites-gtfs-schedule-82547
     importdestination: realtime-queue
     supportedobjects:
@@ -8257,6 +8353,8 @@ datasets:
   - identifier: gtfs-realtime-65913
     format: gtfs-realtime
     source: "https://leo.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/LEO-6547-2543-6895?&format=bin&network=AURMLEBUS"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-de-transports-en-commun-de-la-communaute-dagglomeration-de-lauxerrois-gtfs-schedule-78934
     importdestination: realtime-queue
     supportedobjects:
@@ -8496,6 +8594,8 @@ datasets:
   - identifier: gtfs-realtime-81988
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/tgl-longwy-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-du-reseau-tgl-gtfs-schedule-84148
     importdestination: realtime-queue
     supportedobjects:
@@ -8802,6 +8902,8 @@ datasets:
   - identifier: gtfs-realtime-84015
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/maelis-montlucon-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-et-reel-du-reseau-maelis-montlucon-communaute-gtfs-gtfs-schedule-84114
     importdestination: realtime-queue
     supportedobjects:
@@ -9009,6 +9111,8 @@ datasets:
   - identifier: gtfs-realtime-79742
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/surf-fougeres-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-surf-gtfs-schedule-64280
     importdestination: realtime-queue
     supportedobjects:
@@ -9158,6 +9262,8 @@ datasets:
   - identifier: gtfs-realtime-81341
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/tgd-dole-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-de-transport-du-grand-dole-gtfs-schedule-81254
     importdestination: realtime-queue
     supportedobjects:
@@ -9334,6 +9440,8 @@ datasets:
   - identifier: gtfs-realtime-82551
     format: gtfs-realtime
     source: "https://flers-agglo.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/FLERS-5197-3181-6523/bin?network=FA"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ca-flers-agglo-gtfs-schedule-82094
     importdestination: realtime-queue
     supportedobjects:
@@ -9373,6 +9481,8 @@ datasets:
   - identifier: gtfs-realtime-82549
     format: gtfs-realtime
     source: "https://flers-agglo.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/FLERS-5197-3181-6523/bin?network=104"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ca-flers-agglo-gtfs-schedule-83782
     importdestination: realtime-queue
     supportedobjects:
@@ -9456,6 +9566,8 @@ datasets:
   - identifier: gtfs-realtime-83855
     format: gtfs-realtime
     source: "https://ole.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/OLE-2187-9024-3517/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-du-reseau-ole-lunel-agglo-gtfs-et-gtfs-rt-gtfs-schedule-83852
     importdestination: realtime-queue
     supportedobjects:
@@ -9609,6 +9721,8 @@ datasets:
   - identifier: gtfs-realtime-83139
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/beaune-cote-et-bus-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-de-la-c-a-beaune-cote-sud-gtfs-gtfs-schedule-82660
     importdestination: realtime-queue
     supportedobjects:
@@ -9905,6 +10019,8 @@ datasets:
   - identifier: gtfs-realtime-83392
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/deepmob-dieppe-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-deepmob-dieppe-maritime-gtfs-schedule-80680
     importdestination: realtime-queue
     supportedobjects:
@@ -10080,6 +10196,8 @@ datasets:
   - identifier: gtfs-realtime-81925
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/transpor-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-transport-en-commun-du-reseau-transpor-gtfs-gtfs-schedule-79551
     importdestination: realtime-queue
     supportedobjects:
@@ -10107,6 +10225,8 @@ datasets:
   - identifier: gtfs-realtime-82723
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/neva-granville-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-neva-granville-terre-et-mer-gtfs-schedule-82721
     importdestination: realtime-queue
     supportedobjects:
@@ -10162,6 +10282,8 @@ datasets:
   - identifier: gtfs-realtime-84194
     format: gtfs-realtime
     source: "https://tcvo.2cloud.app/api/gtfsrt/2.0/vehiclepositions/TCVO-8420-1937-5506/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-transport-en-commun-de-la-ville-dorange-ccpop-1-gtfs-schedule-82715
     importdestination: realtime-queue
     supportedobjects:
@@ -10756,6 +10878,8 @@ datasets:
   - identifier: gtfs-realtime-83838
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/ficibus-fecamp-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ficibus-fecamp-caux-littoral-gtfs-schedule-82311
     importdestination: realtime-queue
     supportedobjects:
@@ -10783,6 +10907,8 @@ datasets:
   - identifier: gtfs-realtime-83523
     format: gtfs-realtime
     source: "https://gtfs.bus-tracker.fr/gtfs-rt/ficibus/vehicle-positions"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-ficibus-fecamp-caux-littoral-gtfs-schedule-82311
     importdestination: realtime-queue
     supportedobjects:
@@ -10810,6 +10936,8 @@ datasets:
   - identifier: gtfs-realtime-82186
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/le-vib-vierzon-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-reseau-urbain-le-vib-gtfs-schedule-82554
     importdestination: realtime-queue
     supportedobjects:
@@ -11154,6 +11282,8 @@ datasets:
   - identifier: gtfs-realtime-83889
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/jybus-rumilly-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transports-jybus-a-rumilly-gtfs-schedule-80092
     importdestination: realtime-queue
     supportedobjects:
@@ -11263,6 +11393,8 @@ datasets:
   - identifier: gtfs-realtime-81335
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/moova-vesoul-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-horaires-theoriques-du-reseau-moova-communaute-dagglomeration-de-vesoul-gtfs-gtfs-schedule-81222
     importdestination: realtime-queue
     supportedobjects:
@@ -11503,6 +11635,8 @@ datasets:
   - identifier: gtfs-realtime-82909
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/fluo-sel-et-vermois-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-offre-de-transport-du-reseau-de-la-communaute-de-communes-des-pays-du-sel-et-du-vermois-gtfs-schedule-82907
     importdestination: realtime-queue
     supportedobjects:
@@ -11657,6 +11791,8 @@ datasets:
   - identifier: gtfs-realtime-82713
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/hobus-honfleur-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-hobus-honfleur-gtfs-schedule-82711
     importdestination: realtime-queue
     supportedobjects:
@@ -11713,6 +11849,8 @@ datasets:
   - identifier: gtfs-realtime-83150
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/vikibus-yvetot-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-vikibus-yvetot-normandie-gtfs-schedule-81975
     importdestination: realtime-queue
     supportedobjects:
@@ -11833,6 +11971,8 @@ datasets:
   - identifier: gtfs-realtime-82632
     format: gtfs-realtime
     source: "https://proxy.transport.data.gouv.fr/resource/moca-caux-austreberthe-gtfs-rt-vehicle-position"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-moca-communaute-de-communes-caux-austreberthe-gtfs-schedule-82309
     importdestination: realtime-queue
     supportedobjects:
@@ -11947,6 +12087,8 @@ datasets:
   - identifier: gtfs-realtime-83192
     format: gtfs-realtime
     source: "https://cvlmobilite.plateforme-2cloud.com/api/gtfsrt/2.0/vehiclepositions/CVLMOBILITE-4423-7657-4931/bin"
+    customconfig:
+      locationonly: "true"
     linkeddataset: fr-cc-chinon-vienne-et-loire-gtfs-schedule-82150
     importdestination: realtime-queue
     supportedobjects:
