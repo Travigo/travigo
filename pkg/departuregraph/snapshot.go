@@ -7,6 +7,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -15,41 +17,50 @@ import (
 )
 
 type snapshotFile struct {
-	Version                int
-	WrittenAt              time.Time
-	Strings                []string
-	StopIdentifiers        []stopIdentifierRecord
-	Stops                  []stopRecord
-	StopAliasOffsets       []uint32
-	StopAliases            []stringID
-	StopGrid               map[spatialCell][]uint32
-	TransferOffsets        []uint32
-	Transfers              []transferRecord
-	TransferRestrictions   []transferRestriction
-	TopologyReady          bool
-	ReverseTransferOffsets []uint32
-	ReverseTransferOrigins []uint32
-	ArrivalJourneyOffsets  []uint32
-	ArrivalJourneys        []journeyID
-	ArrivalPatternOffsets  []uint32
-	ArrivalPatterns        []uint64
-	StaticPatterns         []staticPatternRecord
-	StaticPatternStops     []uint32
-	JourneyPatterns        []uint32
-	StaticRoutingReady     bool
-	Journeys               []journeyRecord
-	Paths                  []pathRecord
-	Replacements           []stringID
-	JourneyDays            map[journeyDayKey]bool
-	DayJourneys            map[dayKey][]journeyID
-	Departures             map[bucketKey][]journeyID // v1-v7
-	Boardings              map[bucketKey][]departureEntry
-	CompleteStops          map[bucketKey]bool
-	CompleteDays           map[dayKey]bool
-	ScanDays               []dayKey
-	ScanCursor             string
-	ScanProcessed          int64
-	ScanActive             int64
+	Version                 int
+	WrittenAt               time.Time
+	Strings                 []string // v1-v9
+	StringData              []byte   // v10+
+	StringOffsets           []uint32 // v10+
+	StopIdentifiers         []stopIdentifierRecord
+	Stops                   []stopRecord
+	StopAliasOffsets        []uint32
+	StopAliases             []stringID
+	StopGrid                map[spatialCell][]uint32
+	TransferOffsets         []uint32
+	Transfers               []transferRecord
+	TransferRestrictions    []transferRestriction
+	TopologyReady           bool
+	ReverseTransferOffsets  []uint32
+	ReverseTransferOrigins  []uint32
+	ArrivalJourneyOffsets   []uint32 // v1-v8
+	ArrivalJourneys         []journeyID
+	ArrivalPatternOffsets   []uint32
+	ArrivalPatterns         []uint64
+	StaticPatterns          []staticPatternRecord
+	StaticPatternStops      []uint32
+	JourneyPatterns         []uint32
+	PatternDepartureGroups  []patternDepartureGroup
+	PatternDepartureIndexes []uint32
+	StaticRoutingReady      bool
+	Journeys                []journeyRecord
+	Paths                   []pathRecord         // v1-v9
+	PathTemplates           []pathTemplateRecord // v10+
+	PathTimes               []pathTimeRecord     // v10+
+	Replacements            []stringID
+	JourneyDays             map[journeyDayKey]bool    // v1-v9
+	DayJourneys             map[dayKey][]journeyID    // v1-v9
+	DayJourneyBits          map[dayKey][]uint64       // v10+
+	Departures              map[bucketKey][]journeyID // v1-v7
+	DepartureBuckets        map[bucketKey]departureBucket
+	FlatDepartures          []departureEntry
+	Boardings               map[bucketKey][]departureEntry // v8-v9 all, v10+ mutable incomplete days only
+	CompleteStops           map[bucketKey]bool
+	CompleteDays            map[dayKey]bool
+	ScanDays                []dayKey
+	ScanCursor              string
+	ScanProcessed           int64
+	ScanActive              int64
 }
 
 // Save writes the current graph generation to the configured snapshot path.
@@ -156,47 +167,57 @@ func (g *Graph) save(path string, data *graphData) error {
 	return nil
 }
 
-// writeSnapshot captures array prefixes and bucket slice headers under the graph
-// lock. Mutable index maps are copied; path and departure arrays are shared.
-// The maintenance barrier keeps those prefixes immutable until encoding finishes.
-// Ordinary append-only fills and scans keep running, and disk I/O holds no mu.
+// writeSnapshot captures immutable array prefixes and sealed CSR maps directly,
+// cloning only the small/mutable maps used during incomplete scans or lazy fills.
 func (data *graphData) writeSnapshot(w io.Writer) error {
 	data.checkpointMu.RLock()
 	defer data.checkpointMu.RUnlock()
 	data.mu.RLock()
+	var clonedBits map[dayKey][]uint64
+	if data.DayJourneyBits != nil {
+		clonedBits = make(map[dayKey][]uint64, len(data.DayJourneyBits))
+		for day, words := range data.DayJourneyBits {
+			clonedBits[day] = slices.Clone(words)
+		}
+	}
 	snapshot := snapshotFile{
-		Version:                snapshotVersion,
-		WrittenAt:              time.Now(),
-		Strings:                data.Strings,
-		StopIdentifiers:        data.StopIdentifiers,
-		Stops:                  data.Stops,
-		StopAliasOffsets:       data.StopAliasOffsets,
-		StopAliases:            data.StopAliases,
-		StopGrid:               data.StopGrid,
-		TransferOffsets:        data.TransferOffsets,
-		Transfers:              data.Transfers,
-		TransferRestrictions:   data.TransferRestrictions,
-		TopologyReady:          data.TopologyReady,
-		ReverseTransferOffsets: data.ReverseTransferOffsets,
-		ReverseTransferOrigins: data.ReverseTransferOrigins,
-		ArrivalPatternOffsets:  data.ArrivalPatternOffsets,
-		ArrivalPatterns:        data.ArrivalPatterns,
-		StaticPatterns:         data.StaticPatterns,
-		StaticPatternStops:     data.StaticPatternStops,
-		JourneyPatterns:        data.JourneyPatterns,
-		StaticRoutingReady:     data.StaticRoutingReady,
-		Journeys:               data.Journeys,
-		Paths:                  data.Paths,
-		Replacements:           data.Replacements,
-		JourneyDays:            maps.Clone(data.JourneyDays),
-		DayJourneys:            maps.Clone(data.DayJourneys),
-		Boardings:              maps.Clone(data.Departures),
-		CompleteStops:          maps.Clone(data.CompleteStops),
-		CompleteDays:           maps.Clone(data.CompleteDays),
-		ScanDays:               append([]dayKey(nil), data.ScanDays...),
-		ScanCursor:             data.ScanCursor,
-		ScanProcessed:          data.ScanProcessed,
-		ScanActive:             data.ScanActive,
+		Version:                 snapshotVersion,
+		WrittenAt:               time.Now(),
+		StringData:              data.StringData,
+		StringOffsets:           data.StringOffsets,
+		StopIdentifiers:         data.StopIdentifiers,
+		Stops:                   data.Stops,
+		StopAliasOffsets:        data.StopAliasOffsets,
+		StopAliases:             data.StopAliases,
+		StopGrid:                data.StopGrid,
+		TransferOffsets:         data.TransferOffsets,
+		Transfers:               data.Transfers,
+		TransferRestrictions:    data.TransferRestrictions,
+		TopologyReady:           data.TopologyReady,
+		ReverseTransferOffsets:  data.ReverseTransferOffsets,
+		ReverseTransferOrigins:  data.ReverseTransferOrigins,
+		ArrivalPatternOffsets:   data.ArrivalPatternOffsets,
+		ArrivalPatterns:         data.ArrivalPatterns,
+		StaticPatterns:          data.StaticPatterns,
+		StaticPatternStops:      data.StaticPatternStops,
+		JourneyPatterns:         data.JourneyPatterns,
+		PatternDepartureGroups:  data.PatternDepartureGroups,
+		PatternDepartureIndexes: data.PatternDepartureIndexes,
+		StaticRoutingReady:      data.StaticRoutingReady,
+		Journeys:                data.Journeys,
+		PathTemplates:           data.PathTemplates,
+		PathTimes:               data.PathTimes,
+		Replacements:            data.Replacements,
+		DayJourneyBits:          clonedBits,
+		DepartureBuckets:        data.DepartureBuckets,
+		FlatDepartures:          data.FlatDepartures,
+		Boardings:               maps.Clone(data.Departures),
+		CompleteStops:           maps.Clone(data.CompleteStops),
+		CompleteDays:            maps.Clone(data.CompleteDays),
+		ScanDays:                slices.Clone(data.ScanDays),
+		ScanCursor:              data.ScanCursor,
+		ScanProcessed:           data.ScanProcessed,
+		ScanActive:              data.ScanActive,
 	}
 	data.mu.RUnlock()
 	return encodeSnapshot(w, snapshot)
@@ -226,10 +247,6 @@ func (g *Graph) restore(path string) error {
 		return fmt.Errorf("unsupported departure graph snapshot version %d", snapshot.Version)
 	}
 	if snapshot.Version < 4 {
-		// Older snapshots stored every origin arrival on the path record. The
-		// compact v4 record cannot decode that removed field, so use the first
-		// departure as the origin-arrival fallback until the next rolling build.
-		// Board and planner searches do not consume this first arrival directly.
 		for index := range snapshot.Journeys {
 			record := &snapshot.Journeys[index]
 			if record.PathCount > 0 && int(record.PathStart) < len(snapshot.Paths) {
@@ -237,40 +254,42 @@ func (g *Graph) restore(path string) error {
 			}
 		}
 	}
-	legacyDepartures := snapshot.Boardings == nil
 
 	restored := &graphData{
-		Strings:                snapshot.Strings,
-		StopIDs:                map[string]stringID{"": 0},
-		StopIdentifiers:        snapshot.StopIdentifiers,
-		Stops:                  snapshot.Stops,
-		StopAliasOffsets:       snapshot.StopAliasOffsets,
-		StopAliases:            snapshot.StopAliases,
-		StopGrid:               snapshot.StopGrid,
-		TransferOffsets:        snapshot.TransferOffsets,
-		Transfers:              snapshot.Transfers,
-		TransferRestrictions:   snapshot.TransferRestrictions,
-		TopologyReady:          snapshot.TopologyReady,
-		ReverseTransferOffsets: snapshot.ReverseTransferOffsets,
-		ReverseTransferOrigins: snapshot.ReverseTransferOrigins,
-		ArrivalPatternOffsets:  snapshot.ArrivalPatternOffsets,
-		ArrivalPatterns:        snapshot.ArrivalPatterns,
-		StaticPatterns:         snapshot.StaticPatterns,
-		StaticPatternStops:     snapshot.StaticPatternStops,
-		JourneyPatterns:        snapshot.JourneyPatterns,
-		StaticRoutingReady:     snapshot.StaticRoutingReady,
-		Journeys:               snapshot.Journeys,
-		Paths:                  snapshot.Paths,
-		Replacements:           snapshot.Replacements,
-		JourneyDays:            snapshot.JourneyDays,
-		DayJourneys:            snapshot.DayJourneys,
-		Departures:             snapshot.Boardings,
-		CompleteStops:          snapshot.CompleteStops,
-		CompleteDays:           snapshot.CompleteDays,
-		ScanDays:               snapshot.ScanDays,
-		ScanCursor:             snapshot.ScanCursor,
-		ScanProcessed:          snapshot.ScanProcessed,
-		ScanActive:             snapshot.ScanActive,
+		StopIDs:                 map[string]stringID{"": 0},
+		StopIdentifiers:         snapshot.StopIdentifiers,
+		Stops:                   snapshot.Stops,
+		StopAliasOffsets:        snapshot.StopAliasOffsets,
+		StopAliases:             snapshot.StopAliases,
+		StopGrid:                snapshot.StopGrid,
+		TransferOffsets:         snapshot.TransferOffsets,
+		Transfers:               snapshot.Transfers,
+		TransferRestrictions:    snapshot.TransferRestrictions,
+		TopologyReady:           snapshot.TopologyReady,
+		ReverseTransferOffsets:  snapshot.ReverseTransferOffsets,
+		ReverseTransferOrigins:  snapshot.ReverseTransferOrigins,
+		ArrivalPatternOffsets:   snapshot.ArrivalPatternOffsets,
+		ArrivalPatterns:         snapshot.ArrivalPatterns,
+		StaticPatterns:          snapshot.StaticPatterns,
+		StaticPatternStops:      snapshot.StaticPatternStops,
+		JourneyPatterns:         snapshot.JourneyPatterns,
+		PatternDepartureGroups:  snapshot.PatternDepartureGroups,
+		PatternDepartureIndexes: snapshot.PatternDepartureIndexes,
+		StaticRoutingReady:      snapshot.StaticRoutingReady,
+		Journeys:                snapshot.Journeys,
+		Replacements:            snapshot.Replacements,
+		CompleteStops:           snapshot.CompleteStops,
+		CompleteDays:            snapshot.CompleteDays,
+		ScanDays:                snapshot.ScanDays,
+		ScanCursor:              snapshot.ScanCursor,
+		ScanProcessed:           snapshot.ScanProcessed,
+		ScanActive:              snapshot.ScanActive,
+	}
+	if restored.CompleteStops == nil {
+		restored.CompleteStops = map[bucketKey]bool{}
+	}
+	if restored.CompleteDays == nil {
+		restored.CompleteDays = map[dayKey]bool{}
 	}
 	if !restored.validTopologyLocked() {
 		if restored.TopologyReady {
@@ -279,98 +298,49 @@ func (g *Graph) restore(path string) error {
 		restored.TopologyReady = false
 		restored.StaticRoutingReady = false
 	}
-	if len(restored.Strings) == 0 {
-		restored.Strings = []string{""}
-	}
-	if restored.Departures == nil {
-		restored.Departures = map[bucketKey][]departureEntry{}
-	}
-	if restored.JourneyDays == nil {
-		restored.JourneyDays = map[journeyDayKey]bool{}
-	}
-	if restored.DayJourneys == nil {
-		restored.DayJourneys = map[dayKey][]journeyID{}
-		for day := range restored.CompleteDays {
-			seen := make([]bool, len(restored.Journeys))
-			if legacyDepartures {
-				for key, journeys := range snapshot.Departures {
-					if key.Day != day {
-						continue
-					}
-					for _, journey := range journeys {
-						if int(journey) < len(seen) {
-							seen[journey] = true
-						}
-					}
-				}
-			} else {
-				for key, journeys := range restored.Departures {
-					if key.Day != day {
-						continue
-					}
-					for _, entry := range journeys {
-						journey := entry.journey()
-						if int(journey) < len(seen) {
-							seen[journey] = true
-						}
-					}
-				}
-			}
-			for journey, active := range seen {
-				if active {
-					restored.DayJourneys[day] = append(restored.DayJourneys[day], journeyID(journey))
-				}
-			}
+
+	if snapshot.Version < 10 {
+		if len(snapshot.Strings) == 0 {
+			snapshot.Strings = []string{""}
 		}
-	}
-	if legacyDepartures {
-		for day, journeys := range restored.DayJourneys {
-			for _, journey := range journeys {
-				if int(journey) >= len(restored.Journeys) {
-					continue
-				}
-				record := restored.Journeys[journey]
-				for pathIndex := uint32(0); pathIndex < record.PathCount; pathIndex++ {
-					path := restored.Paths[record.PathStart+pathIndex]
-					if path.OriginStopRef == 0 || !canBoardAt(path.OriginActivity) {
-						continue
-					}
-					if entry, ok := packDepartureEntry(journey, pathIndex, path.OriginDeparture); ok {
-						key := bucketKey{Day: day, StopRef: path.OriginStopRef}
-						restored.Departures[key] = append(restored.Departures[key], entry)
-					}
-				}
-			}
+		totalBytes := 0
+		for _, s := range snapshot.Strings {
+			totalBytes += len(s)
 		}
-		// Release the legacy four-byte index before rebuilding the static
-		// corridor structures; migration temporarily holds both formats.
-		snapshot.Departures = nil
-		restored.sortDepartureBucketsLocked(nil)
+		restored.StringData = make([]byte, 0, totalBytes)
+		restored.StringOffsets = make([]uint32, 1, len(snapshot.Strings)+1)
+		for _, s := range snapshot.Strings {
+			restored.StringData = append(restored.StringData, s...)
+			restored.StringOffsets = append(restored.StringOffsets, uint32(len(restored.StringData)))
+		}
+		snapshot.Strings = nil
+
+		if err := migrateLegacySnapshotTimetable(&snapshot, restored); err != nil {
+			return err
+		}
+	} else {
+		restored.StringData = snapshot.StringData
+		restored.StringOffsets = snapshot.StringOffsets
+		if len(restored.StringOffsets) < 2 {
+			restored.StringOffsets = []uint32{0, 0}
+		}
+		restored.PathTemplates = snapshot.PathTemplates
+		restored.PathTimes = snapshot.PathTimes
+		restored.DepartureBuckets = snapshot.DepartureBuckets
+		restored.FlatDepartures = snapshot.FlatDepartures
+		restored.Departures = snapshot.Boardings
+		restored.DayJourneyBits = snapshot.DayJourneyBits
 	}
 	snapshot.ArrivalJourneyOffsets = nil
 	snapshot.ArrivalJourneys = nil
-	if restored.CompleteStops == nil {
-		restored.CompleteStops = map[bucketKey]bool{}
-	}
-	if restored.CompleteDays == nil {
-		restored.CompleteDays = map[dayKey]bool{}
-	}
-	if snapshot.Version < 9 {
-		if err := restored.repairLegacySnapshotTimes(); err != nil {
-			return err
-		}
-	}
+
 	// Paths repeat stop IDs many times. Deduplicate by compact numeric ID before
-	// hashing the corresponding stop string into StopIDs; with large snapshots
-	// this avoids hundreds of millions of redundant map writes.
-	seenStopIDs := make([]uint64, (len(restored.Strings)+63)/64)
-	addStopID := func(stopID stringID) {
-		index := int(stopID)
-		if index >= len(restored.Strings) {
-			return
-		}
-		value := restored.Strings[index]
-		if value == "" {
+	// hashing the corresponding stop string into StopIDs.
+	strCount := restored.stringCount()
+	seenStopIDs := make([]uint64, (strCount+63)/64)
+	addStopID := func(id stringID) {
+		index := int(id)
+		if index >= strCount {
 			return
 		}
 		word := index / 64
@@ -379,28 +349,30 @@ func (g *Graph) restore(path string) error {
 			return
 		}
 		seenStopIDs[word] |= mask
-		restored.StopIDs[value] = stopID
+		value := restored.stringValue(id)
+		if value != "" {
+			restored.StopIDs[value] = id
+		}
 	}
-	for _, path := range restored.Paths {
-		addStopID(path.OriginStopRef)
-		addStopID(path.DestinationStopRef)
+	for _, tmpl := range restored.PathTemplates {
+		addStopID(tmpl.OriginStopRef)
+		addStopID(tmpl.DestinationStopRef)
 	}
 	for _, identifier := range restored.StopIdentifiers {
 		addStopID(identifier.Identifier)
-	}
-	restored.buildStopIndexByStringIDLocked()
-	restored.rebuildIncomingJourneyStateStopsLocked()
-	if len(restored.CompleteDays) > 0 {
-		if !restored.StaticRoutingReady || len(restored.ReverseTransferOffsets) != len(restored.Stops)+1 || len(restored.ArrivalPatternOffsets) != len(restored.Stops)+1 || len(restored.JourneyPatterns) != len(restored.Journeys) {
-			restored.buildStaticRoutingIndexesLocked()
-		} else if restored.PatternDepartureBuckets == nil {
-			restored.buildPatternDepartureIndexesLocked()
-		}
 	}
 	for key := range restored.CompleteStops {
 		addStopID(key.StopRef)
 	}
 	seenStopIDs = nil
+
+	restored.buildStopIndexByStringIDLocked()
+	restored.rebuildIncomingJourneyStateStopsLocked()
+	if len(restored.CompleteDays) > 0 {
+		if !restored.StaticRoutingReady || len(restored.ReverseTransferOffsets) != len(restored.Stops)+1 || len(restored.ArrivalPatternOffsets) != len(restored.Stops)+1 || len(restored.JourneyPatterns) != len(restored.Journeys) || restored.PatternDepartureGroups == nil && len(restored.DepartureBuckets) > 0 {
+			restored.buildStaticRoutingIndexesLocked()
+		}
+	}
 	if len(restored.ScanDays) > 0 || len(restored.CompleteDays) == 0 {
 		restored.ensureBuildIndexesLocked()
 	} else {
@@ -408,8 +380,8 @@ func (g *Graph) restore(path string) error {
 	}
 
 	g.current.Store(restored)
-	if snapshot.Version < 9 {
-		// Convert a complete legacy checkpoint even when no timetable changes.
+	if snapshot.Version < snapshotVersion {
+		// Upgrade legacy checkpoints even when no timetable changes.
 		g.snapshotRevision.Add(1)
 	}
 	if restored.snapshotComplete() {
@@ -428,19 +400,177 @@ func (g *Graph) restore(path string) error {
 	return nil
 }
 
+func migrateLegacySnapshotTimetable(snapshot *snapshotFile, restored *graphData) error {
+	legacyDepartures := snapshot.Boardings == nil
+	if snapshot.Boardings == nil {
+		snapshot.Boardings = map[bucketKey][]departureEntry{}
+	}
+	dayJourneys := snapshot.DayJourneys
+	if dayJourneys == nil {
+		dayJourneys = map[dayKey][]journeyID{}
+		for day := range restored.CompleteDays {
+			seen := make([]bool, len(restored.Journeys))
+			if legacyDepartures {
+				for key, journeys := range snapshot.Departures {
+					if key.Day != day {
+						continue
+					}
+					for _, journey := range journeys {
+						if int(journey) < len(seen) {
+							seen[journey] = true
+						}
+					}
+				}
+			} else {
+				for key, entries := range snapshot.Boardings {
+					if key.Day != day {
+						continue
+					}
+					for _, entry := range entries {
+						if j := int(entry.journey()); j < len(seen) {
+							seen[j] = true
+						}
+					}
+				}
+			}
+			for journey, active := range seen {
+				if active {
+					dayJourneys[day] = append(dayJourneys[day], journeyID(journey))
+				}
+			}
+		}
+	}
+	if legacyDepartures {
+		for day, journeys := range dayJourneys {
+			for _, journey := range journeys {
+				if int(journey) >= len(restored.Journeys) {
+					continue
+				}
+				record := restored.Journeys[journey]
+				for pathIndex := uint32(0); pathIndex < record.PathCount; pathIndex++ {
+					path := snapshot.Paths[record.PathStart+pathIndex]
+					if path.OriginStopRef == 0 || !canBoardAt(path.OriginActivity) {
+						continue
+					}
+					if entry, ok := packDepartureEntry(journey, pathIndex, path.OriginDeparture); ok {
+						key := bucketKey{Day: day, StopRef: path.OriginStopRef}
+						snapshot.Boardings[key] = append(snapshot.Boardings[key], entry)
+					}
+				}
+			}
+		}
+		snapshot.Departures = nil
+	}
+
+	if snapshot.Version < 9 {
+		if err := repairLegacySnapshotTimes(snapshot, restored, dayJourneys); err != nil {
+			return err
+		}
+	}
+
+	// Convert legacy []pathRecord into deduplicated PathTemplates + PathTimes.
+	restored.PathTimes = make([]pathTimeRecord, len(snapshot.Paths))
+	templateHashes := make(map[uint64][]uint32)
+	for jIdx := range restored.Journeys {
+		record := &restored.Journeys[jIdx]
+		if uint64(record.PathStart)+uint64(record.PathCount) > uint64(len(snapshot.Paths)) {
+			return fmt.Errorf("invalid snapshot journey path bounds")
+		}
+		templates := make([]pathTemplateRecord, record.PathCount)
+		for pIdx := uint32(0); pIdx < record.PathCount; pIdx++ {
+			p := snapshot.Paths[record.PathStart+pIdx]
+			restored.PathTimes[record.PathStart+pIdx] = pathTimeRecord{
+				OriginDeparture:    p.OriginDeparture,
+				DestinationArrival: p.DestinationArrival,
+			}
+			templates[pIdx] = pathTemplateRecord{
+				OriginStopRef:       p.OriginStopRef,
+				DestinationStopRef:  p.DestinationStopRef,
+				OriginPlatform:      p.OriginPlatform,
+				DestinationDisplay:  p.DestinationDisplay,
+				OriginActivity:      p.OriginActivity,
+				DestinationActivity: p.DestinationActivity,
+			}
+		}
+		hash := hashPathTemplates(templates)
+		matched := false
+		for _, cand := range templateHashes[hash] {
+			if int(cand+record.PathCount) <= len(restored.PathTemplates) && equalPathTemplates(restored.PathTemplates[cand:cand+record.PathCount], templates) {
+				record.TemplateStart = cand
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			start := uint32(len(restored.PathTemplates))
+			restored.PathTemplates = append(restored.PathTemplates, templates...)
+			templateHashes[hash] = append(templateHashes[hash], start)
+			record.TemplateStart = start
+		}
+	}
+	snapshot.Paths = nil
+	restored.PathTemplates = clipExact(restored.PathTemplates)
+
+	// Move completed-day buckets into CSR DepartureBuckets + FlatDepartures;
+	// retain incomplete days in mutable Departures.
+	restored.DepartureBuckets = make(map[bucketKey]departureBucket)
+	restored.Departures = make(map[bucketKey][]departureEntry)
+	completeCount := 0
+	for key, entries := range snapshot.Boardings {
+		if restored.CompleteDays[key.Day] {
+			completeCount += len(entries)
+		}
+	}
+	restored.FlatDepartures = make([]departureEntry, 0, completeCount)
+	for key, entries := range snapshot.Boardings {
+		if restored.CompleteDays[key.Day] {
+			start := uint32(len(restored.FlatDepartures))
+			restored.FlatDepartures = append(restored.FlatDepartures, entries...)
+			restored.DepartureBuckets[key] = departureBucket{
+				DepartureStart: start,
+				DepartureCount: uint32(len(entries)),
+			}
+		} else {
+			restored.Departures[key] = entries
+		}
+	}
+	if legacyDepartures {
+		restored.sortDepartureBucketsLocked(nil, nil)
+	}
+	snapshot.Boardings = nil
+
+	// Migrate JourneyDays / DayJourneys for incomplete days into DayJourneyBits.
+	restored.DayJourneyBits = map[dayKey][]uint64{}
+	for key, active := range snapshot.JourneyDays {
+		if active && !restored.CompleteDays[key.Day] {
+			restored.setJourneyOnDayLocked(key.Day, key.Journey)
+		}
+	}
+	for day, journeys := range dayJourneys {
+		if restored.CompleteDays[day] {
+			continue
+		}
+		for _, id := range journeys {
+			restored.setJourneyOnDayLocked(day, id)
+		}
+	}
+	snapshot.JourneyDays = nil
+	snapshot.DayJourneys = nil
+	return nil
+}
+
 // Legacy snapshots can contain the 366-day offset produced from time.Time{}.
-// Repair only affected journeys, then replace their boarding entries. An
-// unrepairable checkpoint is rejected so startup can rebuild from MongoDB.
-func (d *graphData) repairLegacySnapshotTimes() error {
+// Repair only affected journeys, then replace their boarding entries.
+func repairLegacySnapshotTimes(snapshot *snapshotFile, restored *graphData, dayJourneys map[dayKey][]journeyID) error {
 	repaired := map[journeyID]bool{}
-	for index, record := range d.Journeys {
+	for index, record := range restored.Journeys {
 		_, initialOK := packDepartureEntry(0, 0, record.InitialArrival)
 		_, departureOK := packDepartureEntry(0, 0, record.DepartureSeconds)
 		invalid := !initialOK || !departureOK
-		if uint64(record.PathStart)+uint64(record.PathCount) > uint64(len(d.Paths)) {
+		if uint64(record.PathStart)+uint64(record.PathCount) > uint64(len(snapshot.Paths)) {
 			return fmt.Errorf("invalid snapshot journey path bounds")
 		}
-		for _, path := range d.Paths[record.PathStart : record.PathStart+record.PathCount] {
+		for _, path := range snapshot.Paths[record.PathStart : record.PathStart+record.PathCount] {
 			_, departureOK := packDepartureEntry(0, 0, path.OriginDeparture)
 			_, arrivalOK := packDepartureEntry(0, 0, path.DestinationArrival)
 			invalid = invalid || !departureOK || !arrivalOK
@@ -448,13 +578,13 @@ func (d *graphData) repairLegacySnapshotTimes() error {
 		if !invalid {
 			continue
 		}
-		journey := d.materializeJourney(journeyID(index))
+		journey := materializeLegacyPathJourney(restored, snapshot.Paths, journeyID(index))
 		if err := ctdf.InterpolateMissingJourneyTimes(journey); err != nil {
 			return fmt.Errorf("repair snapshot journey %s: %w", journey.PrimaryIdentifier, err)
 		}
 		offset := 0
 		for origin, destination := range journey.LegCalls() {
-			stored := &d.Paths[int(record.PathStart)+offset]
+			stored := &snapshot.Paths[int(record.PathStart)+offset]
 			stored.OriginDeparture = serviceSeconds(origin.Departure)
 			stored.DestinationArrival = serviceSeconds(destination.Arrival)
 			if _, ok := packDepartureEntry(0, 0, stored.OriginDeparture); !ok {
@@ -465,41 +595,90 @@ func (d *graphData) repairLegacySnapshotTimes() error {
 			}
 			offset++
 		}
-		d.Journeys[index].InitialArrival = serviceSeconds(journey.Calls[0].Arrival)
-		d.Journeys[index].DepartureSeconds = serviceSeconds(journey.DepartureTime)
+		restored.Journeys[index].InitialArrival = serviceSeconds(journey.Calls[0].Arrival)
+		restored.Journeys[index].DepartureSeconds = serviceSeconds(journey.DepartureTime)
 		repaired[journeyID(index)] = true
 	}
 	if len(repaired) == 0 {
 		return nil
 	}
-	for key, entries := range d.Departures {
+	for key, entries := range snapshot.Boardings {
 		kept := entries[:0]
 		for _, entry := range entries {
 			if !repaired[entry.journey()] {
 				kept = append(kept, entry)
 			}
 		}
-		d.Departures[key] = kept
+		snapshot.Boardings[key] = kept
 	}
-	for day, journeys := range d.DayJourneys {
+	for day, journeys := range dayJourneys {
 		for _, id := range journeys {
 			if !repaired[id] {
 				continue
 			}
-			record := d.Journeys[id]
+			record := restored.Journeys[id]
 			for index := uint32(0); index < record.PathCount; index++ {
-				path := d.Paths[record.PathStart+index]
+				path := snapshot.Paths[record.PathStart+index]
 				if path.OriginStopRef == 0 || !canBoardAt(path.OriginActivity) {
 					continue
 				}
 				entry, _ := packDepartureEntry(id, index, path.OriginDeparture)
 				key := bucketKey{Day: day, StopRef: path.OriginStopRef}
-				d.Departures[key] = append(d.Departures[key], entry)
+				snapshot.Boardings[key] = append(snapshot.Boardings[key], entry)
 			}
 		}
 	}
-	d.sortDepartureBucketsLocked(nil)
-	d.StaticRoutingReady = false
+	for key, entries := range snapshot.Boardings {
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].departureSeconds() != entries[j].departureSeconds() {
+				return entries[i].departureSeconds() < entries[j].departureSeconds()
+			}
+			if entries[i].journey() != entries[j].journey() {
+				return entries[i].journey() < entries[j].journey()
+			}
+			return entries[i].pathIndex() < entries[j].pathIndex()
+		})
+		snapshot.Boardings[key] = entries
+	}
+	restored.StaticRoutingReady = false
 	log.Info().Int("journeys", len(repaired)).Msg("Repaired missing times in legacy departure graph snapshot")
 	return nil
+}
+
+func materializeLegacyPathJourney(d *graphData, paths []pathRecord, id journeyID) *ctdf.Journey {
+	record := d.Journeys[id]
+	journey := &ctdf.Journey{
+		PrimaryIdentifier: d.stringValue(record.PrimaryID),
+		DepartureTime:     serviceTime(record.DepartureSeconds),
+		Calls:             make([]ctdf.JourneyCall, 0, record.PathCount+1),
+	}
+	for index := uint32(0); index < record.PathCount; index++ {
+		path := paths[record.PathStart+index]
+		originRef := d.stringValue(path.OriginStopRef)
+		destinationRef := d.stringValue(path.DestinationStopRef)
+		var origin *ctdf.JourneyCall
+		if index > 0 && paths[record.PathStart+index-1].DestinationStopRef == path.OriginStopRef {
+			origin = &journey.Calls[len(journey.Calls)-1]
+		} else {
+			if len(journey.Calls) > 0 {
+				journey.Calls[len(journey.Calls)-1].End = true
+			}
+			originArrival := path.OriginDeparture
+			if index == 0 {
+				originArrival = record.InitialArrival
+			}
+			journey.Calls = append(journey.Calls, ctdf.JourneyCall{
+				StopRef: originRef, Start: true, Arrival: serviceTime(originArrival),
+			})
+			origin = &journey.Calls[len(journey.Calls)-1]
+		}
+		origin.Departure = serviceTime(path.OriginDeparture)
+		journey.Calls = append(journey.Calls, ctdf.JourneyCall{
+			StopRef: destinationRef, Arrival: serviceTime(path.DestinationArrival),
+		})
+		if index+1 == record.PathCount || paths[record.PathStart+index+1].OriginStopRef != path.DestinationStopRef {
+			journey.Calls[len(journey.Calls)-1].End = true
+		}
+	}
+	return journey
 }

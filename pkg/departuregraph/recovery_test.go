@@ -97,7 +97,7 @@ func TestInvalidJourneyTimesAreRejectedBeforeAllocation(t *testing.T) {
 			journey := testJourney()
 			change(journey)
 			data.addJourney(20261102, journey)
-			if len(data.Journeys) != 0 || len(data.Paths) != 0 || len(data.Strings) != 1 || data.stats().RejectedJourneyDays != 1 {
+			if len(data.Journeys) != 0 || len(data.PathTimes) != 0 || len(data.PathTemplates) != 0 || data.stringCount() != 1 || data.stats().RejectedJourneyDays != 1 {
 				t.Fatal("invalid journey retained partial graph state")
 			}
 		})

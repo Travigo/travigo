@@ -49,13 +49,17 @@ type transferRestriction struct {
 	ToTripRef    stringID
 }
 
-type topologyTransfer struct {
-	from         uint32
-	record       transferRecord
+type pendingTransferRestriction struct {
 	fromRouteRef string
 	toRouteRef   string
 	fromTripRef  string
 	toTripRef    string
+}
+
+type topologyTransfer struct {
+	from           uint32
+	record         transferRecord
+	restrictionIdx int32
 }
 
 func (d *graphData) topologyReady() bool {
@@ -99,44 +103,57 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	d.mu.Unlock()
 
 	identifierToStop := map[string]uint32{}
-	stopAliases := make([][]stringID, 0, 65536)
+	const stopBatchSize = 1000
+	pendingStops := make([]*ctdf.Stop, 0, stopBatchSize)
+	flushStops := func() {
+		if len(pendingStops) == 0 {
+			return
+		}
+		d.mu.Lock()
+		for _, stop := range pendingStops {
+			index := uint32(len(d.Stops))
+			record := stopRecord{PrimaryRef: d.internStop(stop.PrimaryIdentifier)}
+			if stop.Location != nil && len(stop.Location.Coordinates) == 2 {
+				record.Longitude = float32(stop.Location.Coordinates[0])
+				record.Latitude = float32(stop.Location.Coordinates[1])
+				record.HasLocation = true
+				cell := cellForCoordinates(float64(record.Longitude), float64(record.Latitude))
+				d.StopGrid[cell] = append(d.StopGrid[cell], index)
+			}
+			d.Stops = append(d.Stops, record)
+			d.StopAliasOffsets = append(d.StopAliasOffsets, uint32(len(d.StopAliases)))
+			for _, identifier := range stop.GetAllStopIDs() {
+				if identifier == "" {
+					continue
+				}
+				if _, exists := identifierToStop[identifier]; !exists || identifier == stop.PrimaryIdentifier {
+					identifierToStop[identifier] = index
+				}
+				d.StopAliases = append(d.StopAliases, d.internStop(identifier))
+			}
+		}
+		d.mu.Unlock()
+		pendingStops = pendingStops[:0]
+	}
 	if err := loader.ScanStops(ctx, func(stop *ctdf.Stop) error {
 		if stop == nil || stop.PrimaryIdentifier == "" {
 			return nil
 		}
-		d.mu.Lock()
-		index := uint32(len(d.Stops))
-		record := stopRecord{PrimaryRef: d.internStop(stop.PrimaryIdentifier)}
-		if stop.Location != nil && len(stop.Location.Coordinates) == 2 {
-			record.Longitude = float32(stop.Location.Coordinates[0])
-			record.Latitude = float32(stop.Location.Coordinates[1])
-			record.HasLocation = true
-			d.StopGrid[cellForCoordinates(float64(record.Longitude), float64(record.Latitude))] = append(
-				d.StopGrid[cellForCoordinates(float64(record.Longitude), float64(record.Latitude))], index,
-			)
+		pendingStops = append(pendingStops, stop)
+		if len(pendingStops) >= stopBatchSize {
+			flushStops()
 		}
-		d.Stops = append(d.Stops, record)
-		aliases := make([]stringID, 0, len(stop.GetAllStopIDs()))
-		for _, identifier := range stop.GetAllStopIDs() {
-			if identifier == "" {
-				continue
-			}
-			if _, exists := identifierToStop[identifier]; !exists || identifier == stop.PrimaryIdentifier {
-				identifierToStop[identifier] = index
-			}
-			aliases = append(aliases, d.internStop(identifier))
-		}
-		stopAliases = append(stopAliases, aliases)
-		d.mu.Unlock()
 		return nil
 	}); err != nil {
 		return fmt.Errorf("load journey graph stops: %w", err)
 	}
+	flushStops()
 	if len(identifierToStop) == 0 {
 		return fmt.Errorf("load journey graph stops: no valid stops found; topology will be retried")
 	}
 
 	transfers := make([]topologyTransfer, 0, len(d.Stops)*4)
+	pendingRestrictions := make([]pendingTransferRestriction, 0)
 	forbidden := map[[2]uint32]bool{}
 	if err := loader.ScanTransfers(ctx, func(transfer *ctdf.StopTransfer) error {
 		if transfer == nil || transfer.FromStopRef == "" || transfer.ToStopRef == "" {
@@ -161,33 +178,54 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		if total <= 0 {
 			return nil
 		}
-		transfers = append(transfers, topologyTransfer{from: from, record: transferRecord{
-			ToStop:                   to,
-			Type:                     packTransferType(transfer.Type),
-			DistanceMetres:           positiveUint32(transfer.DistanceMetres),
-			WalkDurationSeconds:      positiveUint32(transfer.WalkDurationSeconds),
-			MinChangeDurationSeconds: positiveUint32(transfer.MinChangeDurationSeconds),
-			TotalDurationSeconds:     positiveUint32(total),
-		}, fromRouteRef: transfer.FromRouteRef, toRouteRef: transfer.ToRouteRef, fromTripRef: transfer.FromTripRef, toTripRef: transfer.ToTripRef})
+		restrictionIdx := int32(-1)
+		if transfer.FromRouteRef != "" || transfer.ToRouteRef != "" || transfer.FromTripRef != "" || transfer.ToTripRef != "" {
+			restrictionIdx = int32(len(pendingRestrictions))
+			pendingRestrictions = append(pendingRestrictions, pendingTransferRestriction{
+				fromRouteRef: transfer.FromRouteRef,
+				toRouteRef:   transfer.ToRouteRef,
+				fromTripRef:  transfer.FromTripRef,
+				toTripRef:    transfer.ToTripRef,
+			})
+		}
+		transfers = append(transfers, topologyTransfer{
+			from: from,
+			record: transferRecord{
+				ToStop:                   to,
+				Type:                     packTransferType(transfer.Type),
+				DistanceMetres:           positiveUint32(transfer.DistanceMetres),
+				WalkDurationSeconds:      positiveUint32(transfer.WalkDurationSeconds),
+				MinChangeDurationSeconds: positiveUint32(transfer.MinChangeDurationSeconds),
+				TotalDurationSeconds:     positiveUint32(total),
+			},
+			restrictionIdx: restrictionIdx,
+		})
 		return nil
 	}); err != nil {
 		return fmt.Errorf("load journey graph transfers: %w", err)
 	}
 
+	restrictionOf := func(t topologyTransfer) pendingTransferRestriction {
+		if t.restrictionIdx < 0 {
+			return pendingTransferRestriction{}
+		}
+		return pendingRestrictions[t.restrictionIdx]
+	}
 	sort.Slice(transfers, func(i, j int) bool {
 		if transfers[i].from == transfers[j].from {
 			if transfers[i].record.ToStop == transfers[j].record.ToStop {
-				if transfers[i].fromRouteRef != transfers[j].fromRouteRef {
-					return transfers[i].fromRouteRef < transfers[j].fromRouteRef
+				ri, rj := restrictionOf(transfers[i]), restrictionOf(transfers[j])
+				if ri.fromRouteRef != rj.fromRouteRef {
+					return ri.fromRouteRef < rj.fromRouteRef
 				}
-				if transfers[i].toRouteRef != transfers[j].toRouteRef {
-					return transfers[i].toRouteRef < transfers[j].toRouteRef
+				if ri.toRouteRef != rj.toRouteRef {
+					return ri.toRouteRef < rj.toRouteRef
 				}
-				if transfers[i].fromTripRef != transfers[j].fromTripRef {
-					return transfers[i].fromTripRef < transfers[j].fromTripRef
+				if ri.fromTripRef != rj.fromTripRef {
+					return ri.fromTripRef < rj.fromTripRef
 				}
-				if transfers[i].toTripRef != transfers[j].toTripRef {
-					return transfers[i].toTripRef < transfers[j].toTripRef
+				if ri.toTripRef != rj.toTripRef {
+					return ri.toTripRef < rj.toTripRef
 				}
 				if transfers[i].record.Type != transfers[j].record.Type {
 					return transfers[i].record.Type < transfers[j].record.Type
@@ -208,16 +246,11 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	sort.Slice(d.StopIdentifiers, func(i, j int) bool { return d.StopIdentifiers[i].Identifier < d.StopIdentifiers[j].Identifier })
 	d.buildStopIndexByStringIDLocked()
 	d.TransferOffsets = make([]uint32, len(d.Stops)+1)
-	d.StopAliasOffsets = make([]uint32, len(d.Stops)+1)
-	for stopIndex, aliases := range stopAliases {
-		d.StopAliasOffsets[stopIndex] = uint32(len(d.StopAliases))
-		d.StopAliases = append(d.StopAliases, aliases...)
-	}
-	d.StopAliasOffsets[len(d.Stops)] = uint32(len(d.StopAliases))
+	d.StopAliasOffsets = append(d.StopAliasOffsets, uint32(len(d.StopAliases)))
 	type transferIdentity struct {
-		from, to                             uint32
-		kind                                 uint8
-		fromRoute, toRoute, fromTrip, toTrip string
+		from, to uint32
+		kind     uint8
+		restrict pendingTransferRestriction
 	}
 	var previous transferIdentity
 	previousSet := false
@@ -228,21 +261,20 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 			transfer := transfers[transferIndex]
 			transferIndex++
 			key := [2]uint32{transfer.from, transfer.record.ToStop}
+			r := restrictionOf(transfer)
 			identity := transferIdentity{
-				from: transfer.from, to: transfer.record.ToStop, kind: transfer.record.Type,
-				fromRoute: transfer.fromRouteRef, toRoute: transfer.toRouteRef,
-				fromTrip: transfer.fromTripRef, toTrip: transfer.toTripRef,
+				from: transfer.from, to: transfer.record.ToStop, kind: transfer.record.Type, restrict: r,
 			}
 			if forbidden[key] || (previousSet && identity == previous) {
 				continue
 			}
 			transferOffset := uint32(len(d.Transfers))
 			d.Transfers = append(d.Transfers, transfer.record)
-			if transfer.fromRouteRef != "" || transfer.toRouteRef != "" || transfer.fromTripRef != "" || transfer.toTripRef != "" {
+			if transfer.restrictionIdx >= 0 {
 				d.TransferRestrictions = append(d.TransferRestrictions, transferRestriction{
 					Transfer:     transferOffset,
-					FromRouteRef: d.intern(transfer.fromRouteRef), ToRouteRef: d.intern(transfer.toRouteRef),
-					FromTripRef: d.intern(transfer.fromTripRef), ToTripRef: d.intern(transfer.toTripRef),
+					FromRouteRef: d.intern(r.fromRouteRef), ToRouteRef: d.intern(r.toRouteRef),
+					FromTripRef: d.intern(r.fromTripRef), ToTripRef: d.intern(r.toTripRef),
 				})
 			}
 			previous = identity
@@ -250,6 +282,7 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		}
 	}
 	d.TransferOffsets[len(d.Stops)] = uint32(len(d.Transfers))
+	d.Transfers = clipExact(d.Transfers)
 	d.rebuildIncomingJourneyStateStopsLocked()
 	d.TopologyReady = true
 	if len(d.CompleteDays) > 0 {
@@ -324,13 +357,7 @@ func (d *graphData) stopIndex(identifier string) (uint32, bool) {
 	if !exists {
 		return 0, false
 	}
-	index := sort.Search(len(d.StopIdentifiers), func(index int) bool {
-		return d.StopIdentifiers[index].Identifier >= id
-	})
-	if index >= len(d.StopIdentifiers) || d.StopIdentifiers[index].Identifier != id {
-		return 0, false
-	}
-	return d.StopIdentifiers[index].Stop, true
+	return d.stopIndexForStringID(id)
 }
 
 func (d *graphData) stopIndexForStringID(identifier stringID) (uint32, bool) {
@@ -342,7 +369,7 @@ func (d *graphData) stopIndexForStringID(identifier stringID) (uint32, bool) {
 }
 
 func (d *graphData) buildStopIndexByStringIDLocked() {
-	d.StopIndexByStringID = make([]uint32, len(d.Strings))
+	d.StopIndexByStringID = make([]uint32, d.stringCount())
 	for index := range d.StopIndexByStringID {
 		d.StopIndexByStringID[index] = math.MaxUint32
 	}

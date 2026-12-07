@@ -13,13 +13,13 @@ const (
 )
 
 type corridorKey struct {
-	Destination    uint32
-	MaxVehicleLegs uint8
+	Destination uint32
 }
 
 type corridorCacheEntry struct {
-	minimumRides []uint8
-	lastUsed     uint64
+	minimumRides   []uint8
+	maxVehicleLegs uint8
+	lastUsed       uint64
 }
 
 func (d *graphData) buildStaticRoutingIndexesLocked() {
@@ -32,7 +32,6 @@ func (d *graphData) buildStaticRoutingIndexesLocked() {
 	d.StaticPatterns = nil
 	d.StaticPatternStops = nil
 	d.JourneyPatterns = nil
-	d.PatternDepartureBuckets = nil
 	d.PatternDepartureGroups = nil
 	d.PatternDepartureIndexes = nil
 	d.corridorMu.Lock()
@@ -77,7 +76,8 @@ func (d *graphData) buildStaticRoutingIndexesLocked() {
 }
 
 func (d *graphData) buildStaticPatternsLocked() {
-	byHash := make(map[uint64][]uint32)
+	hashHead := make(map[uint64]uint32)
+	hashNext := make([]uint32, 0, 1024)
 	calls := make([]uint32, 0, 64)
 	d.JourneyPatterns = make([]uint32, len(d.Journeys))
 	for index := range d.JourneyPatterns {
@@ -89,15 +89,15 @@ func (d *graphData) buildStaticPatternsLocked() {
 			calls = make([]uint32, 0, journey.PathCount+1)
 		}
 		for pathIndex := uint32(0); pathIndex < journey.PathCount; pathIndex++ {
-			pathOffset := journey.PathStart + pathIndex
-			if int(pathOffset) >= len(d.Paths) {
+			tmplOffset := journey.TemplateStart + pathIndex
+			if int(tmplOffset) >= len(d.PathTemplates) {
 				break
 			}
-			path := d.Paths[pathOffset]
-			if origin, exists := d.stopIndexForStringID(path.OriginStopRef); exists && (len(calls) == 0 || calls[len(calls)-1] != origin) {
+			tmpl := d.PathTemplates[tmplOffset]
+			if origin, exists := d.stopIndexForStringID(tmpl.OriginStopRef); exists && (len(calls) == 0 || calls[len(calls)-1] != origin) {
 				calls = append(calls, origin)
 			}
-			if destination, exists := d.stopIndexForStringID(path.DestinationStopRef); exists && (len(calls) == 0 || calls[len(calls)-1] != destination) {
+			if destination, exists := d.stopIndexForStringID(tmpl.DestinationStopRef); exists && (len(calls) == 0 || calls[len(calls)-1] != destination) {
 				calls = append(calls, destination)
 			}
 		}
@@ -111,24 +111,31 @@ func (d *graphData) buildStaticPatternsLocked() {
 			hash ^= uint64(stop) + 1
 			hash *= 1099511628211
 		}
-		patternID := uint32(math.MaxUint32)
-		for _, patternID := range byHash[hash] {
-			pattern := d.StaticPatterns[patternID]
+		for candidate, ok := hashHead[hash]; ok; candidate, ok = nextHashCandidate(hashNext, candidate) {
+			pattern := d.StaticPatterns[candidate]
 			stored := d.StaticPatternStops[pattern.StopStart : pattern.StopStart+pattern.StopCount]
 			if pattern.ServiceRef == journey.ServiceRef && equalStopPattern(stored, calls) {
-				d.JourneyPatterns[journeyIndex] = patternID
+				d.JourneyPatterns[journeyIndex] = candidate
 				break
 			}
 		}
 		if d.JourneyPatterns[journeyIndex] != math.MaxUint32 {
 			continue
 		}
-		patternID = uint32(len(d.StaticPatterns))
+		patternID := uint32(len(d.StaticPatterns))
 		d.StaticPatterns = append(d.StaticPatterns, staticPatternRecord{StopStart: uint32(len(d.StaticPatternStops)), StopCount: uint32(len(calls)), ServiceRef: journey.ServiceRef})
 		d.StaticPatternStops = append(d.StaticPatternStops, calls...)
-		byHash[hash] = append(byHash[hash], patternID)
+		prevHead, hasPrev := hashHead[hash]
+		if hasPrev {
+			hashNext = append(hashNext, prevHead)
+		} else {
+			hashNext = append(hashNext, math.MaxUint32)
+		}
+		hashHead[hash] = patternID
 		d.JourneyPatterns[journeyIndex] = patternID
 	}
+	d.StaticPatterns = clipExact(d.StaticPatterns)
+	d.StaticPatternStops = clipExact(d.StaticPatternStops)
 
 	arrivalCounts := make([]uint32, len(d.Stops))
 	for _, pattern := range d.StaticPatterns {
@@ -149,18 +156,27 @@ func (d *graphData) buildStaticPatternsLocked() {
 	d.buildPatternDepartureIndexesLocked()
 }
 
-func (d *graphData) buildPatternDepartureIndexesLocked() {
-	d.PatternDepartureBuckets = make(map[bucketKey]patternDepartureBucket, len(d.Departures))
-	d.PatternDepartureGroups = make([]patternDepartureGroup, 0, len(d.Departures))
-	totalDepartures := 0
-	for _, departures := range d.Departures {
-		totalDepartures += len(departures)
+func nextHashCandidate(hashNext []uint32, current uint32) (uint32, bool) {
+	if int(current) >= len(hashNext) {
+		return 0, false
 	}
-	d.PatternDepartureIndexes = make([]uint32, 0, totalDepartures)
-	for bucket, departures := range d.Departures {
-		groupByPattern := make(map[uint32]int)
-		patterns := make([]uint32, 0, 8)
-		counts := make([]uint32, 0, 8)
+	next := hashNext[current]
+	return next, next != math.MaxUint32
+}
+
+func (d *graphData) buildPatternDepartureIndexesLocked() {
+	d.PatternDepartureGroups = make([]patternDepartureGroup, 0, len(d.DepartureBuckets)*2)
+	d.PatternDepartureIndexes = make([]uint32, 0, len(d.FlatDepartures))
+	groupByPattern := make(map[uint32]int, 16)
+	patterns := make([]uint32, 0, 16)
+	counts := make([]uint32, 0, 16)
+	cursors := make([]uint32, 0, 16)
+
+	for bucketKey, bucket := range d.DepartureBuckets {
+		departures := d.FlatDepartures[bucket.DepartureStart : bucket.DepartureStart+bucket.DepartureCount]
+		clear(groupByPattern)
+		patterns = patterns[:0]
+		counts = counts[:0]
 		validDepartures := 0
 		for _, departure := range departures {
 			journey := departure.journey()
@@ -182,19 +198,26 @@ func (d *graphData) buildPatternDepartureIndexesLocked() {
 			validDepartures++
 		}
 		if len(patterns) == 0 {
+			bucket.GroupStart = 0
+			bucket.GroupCount = 0
+			d.DepartureBuckets[bucketKey] = bucket
 			continue
 		}
-		bucketRecord := patternDepartureBucket{GroupStart: uint32(len(d.PatternDepartureGroups)), GroupCount: uint32(len(patterns))}
+		bucket.GroupStart = uint32(len(d.PatternDepartureGroups))
+		bucket.GroupCount = uint32(len(patterns))
 		indexStart := uint32(len(d.PatternDepartureIndexes))
 		for index, pattern := range patterns {
 			d.PatternDepartureGroups = append(d.PatternDepartureGroups, patternDepartureGroup{
 				Pattern: pattern, IndexStart: indexStart, IndexCount: counts[index],
 			})
-			groupByPattern[pattern] = index
 			indexStart += counts[index]
 		}
-		d.PatternDepartureIndexes = append(d.PatternDepartureIndexes, make([]uint32, validDepartures)...)
-		cursors := make([]uint32, len(patterns))
+		baseIndex := len(d.PatternDepartureIndexes)
+		d.PatternDepartureIndexes = d.PatternDepartureIndexes[:baseIndex+validDepartures]
+		cursors = cursors[:0]
+		for range patterns {
+			cursors = append(cursors, 0)
+		}
 		for departureIndex, departure := range departures {
 			journey := departure.journey()
 			if int(journey) >= len(d.JourneyPatterns) {
@@ -205,12 +228,14 @@ func (d *graphData) buildPatternDepartureIndexesLocked() {
 			if !exists || pattern == math.MaxUint32 {
 				continue
 			}
-			record := d.PatternDepartureGroups[int(bucketRecord.GroupStart)+group]
+			record := d.PatternDepartureGroups[int(bucket.GroupStart)+group]
 			d.PatternDepartureIndexes[record.IndexStart+cursors[group]] = uint32(departureIndex)
 			cursors[group]++
 		}
-		d.PatternDepartureBuckets[bucket] = bucketRecord
+		d.DepartureBuckets[bucketKey] = bucket
 	}
+	d.PatternDepartureGroups = clipExact(d.PatternDepartureGroups)
+	d.PatternDepartureIndexes = clipExact(d.PatternDepartureIndexes)
 }
 
 func equalStopPattern(left, right []uint32) bool {
@@ -238,19 +263,13 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		return nil
 	}
 	var key corridorKey
-	// Performance Review [Set P] [PR070] [P2]: Including the leg limit in the key rebuilds destination
-	// reachability across rounds; multiple nearby destination stops bypass caching,
-	// and concurrent misses duplicate builds. Compute minimum rides once up to the
-	// request's largest limit and reuse for smaller rounds. Consider bounded caching
-	// by canonical destination set and coalescing identical builds, measuring both
-	// memory use and cold-search latency.
 	cacheable := len(destinations) == 1
 	if cacheable {
 		for destination := range destinations {
-			key = corridorKey{Destination: destination, MaxVehicleLegs: uint8(maxVehicleLegs)}
+			key = corridorKey{Destination: destination}
 		}
 		d.corridorMu.Lock()
-		if entry := d.corridors[key]; entry != nil {
+		if entry := d.corridors[key]; entry != nil && entry.maxVehicleLegs >= uint8(maxVehicleLegs) {
 			d.corridorClock++
 			entry.lastUsed = d.corridorClock
 			result := entry.minimumRides
@@ -283,7 +302,7 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		d.corridors = make(map[corridorKey]*corridorCacheEntry, maximumCachedCorridors)
 	}
 	d.corridorClock++
-	d.corridors[key] = &corridorCacheEntry{minimumRides: minimumRides, lastUsed: d.corridorClock}
+	d.corridors[key] = &corridorCacheEntry{minimumRides: minimumRides, maxVehicleLegs: uint8(maxVehicleLegs), lastUsed: d.corridorClock}
 	if len(d.corridors) > maximumCachedCorridors {
 		var oldestKey corridorKey
 		oldestUse := uint64(math.MaxUint64)

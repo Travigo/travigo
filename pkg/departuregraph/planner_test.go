@@ -31,20 +31,19 @@ func TestPlanResultCountDoesNotMultiplyIntermediateState(t *testing.T) {
 func TestPlanLabelDominanceKeepsOnlyEarliestCompleteState(t *testing.T) {
 	queue := &planQueue{maxLabelsPerState: 1}
 	heap.Init(queue)
-	best := map[planState][]planArrival{}
-	base := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
-	first := &planLabel{stop: 1, arrival: base.Add(10 * time.Minute), vehicleLegs: 1}
+	best := newPlanBest()
+	first := &planLabel{stop: 1, arrivalOffset: 10 * time.Minute, vehicleLegs: 1}
 	if !pushPlanLabel(queue, best, first) {
 		t.Fatal("first label was rejected")
 	}
-	if pushPlanLabel(queue, best, &planLabel{stop: 1, arrival: base.Add(11 * time.Minute), vehicleLegs: 1}) {
+	if pushPlanLabel(queue, best, &planLabel{stop: 1, arrivalOffset: 11 * time.Minute, vehicleLegs: 1}) {
 		t.Fatal("dominated later label was retained")
 	}
-	earlier := &planLabel{stop: 1, arrival: base.Add(9 * time.Minute), vehicleLegs: 1}
+	earlier := &planLabel{stop: 1, arrivalOffset: 9 * time.Minute, vehicleLegs: 1}
 	if !pushPlanLabel(queue, best, earlier) || currentPlanLabel(queue, best, first) || !currentPlanLabel(queue, best, earlier) {
 		t.Fatal("earlier label did not replace the previous state")
 	}
-	transferred := &planLabel{stop: 1, arrival: base.Add(12 * time.Minute), vehicleLegs: 1, walked: true, route: appendPlanLeg(nil, PlanLeg{Type: ctdf.JourneyPlanRouteItemTypeTransfer})}
+	transferred := &planLabel{stop: 1, arrivalOffset: 12 * time.Minute, vehicleLegs: 1, walked: true, signature: 12345}
 	if !pushPlanLabel(queue, best, transferred) {
 		t.Fatal("transfer-constrained state was incorrectly dominated")
 	}
@@ -56,19 +55,18 @@ func TestPlanStateOnlyKeepsIncomingJourneyForRestrictedTransfers(t *testing.T) {
 	data.IncomingJourneyStateStops = []bool{false, true}
 	queue := &planQueue{data: data, maxLabelsPerState: 1}
 	heap.Init(queue)
-	base := time.Date(2026, 8, 16, 10, 0, 0, 0, time.UTC)
 
-	unrestricted := map[planState][]planArrival{}
-	if !pushPlanLabel(queue, unrestricted, &planLabel{stop: 0, arrival: base, lastJourney: 1, hasLastJourney: true}) {
+	unrestricted := newPlanBest()
+	if !pushPlanLabel(queue, unrestricted, &planLabel{stop: 0, arrivalOffset: 0, lastJourney: 1, hasLastJourney: true}) {
 		t.Fatal("first unrestricted arrival was rejected")
 	}
-	if pushPlanLabel(queue, unrestricted, &planLabel{stop: 0, arrival: base, lastJourney: 2, hasLastJourney: true}) {
+	if pushPlanLabel(queue, unrestricted, &planLabel{stop: 0, arrivalOffset: 0, lastJourney: 2, hasLastJourney: true}) {
 		t.Fatal("incoming journey unnecessarily split an unrestricted stop state")
 	}
 
-	restricted := map[planState][]planArrival{}
-	if !pushPlanLabel(queue, restricted, &planLabel{stop: 1, arrival: base, lastJourney: 1, hasLastJourney: true}) ||
-		!pushPlanLabel(queue, restricted, &planLabel{stop: 1, arrival: base, lastJourney: 2, hasLastJourney: true}) {
+	restricted := newPlanBest()
+	if !pushPlanLabel(queue, restricted, &planLabel{stop: 1, arrivalOffset: 0, lastJourney: 1, hasLastJourney: true}) ||
+		!pushPlanLabel(queue, restricted, &planLabel{stop: 1, arrivalOffset: 0, lastJourney: 2, hasLastJourney: true}) {
 		t.Fatal("route-restricted stop did not retain distinct incoming journeys")
 	}
 }
@@ -339,7 +337,7 @@ func TestGraphUsesPatternDepartureIndexAndHonoursExclusions(t *testing.T) {
 
 	originID := data.StopIDs["origin"]
 	bucket := bucketKey{Day: makeDayKey(serviceDate), StopRef: originID}
-	patternBucket, exists := data.PatternDepartureBuckets[bucket]
+	patternBucket, exists := data.DepartureBuckets[bucket]
 	if !exists || patternBucket.GroupCount != 1 {
 		t.Fatalf("departure pattern bucket = %#v, exists = %t, want one shared pattern", patternBucket, exists)
 	}
@@ -519,11 +517,11 @@ func TestPlanQueuePrioritisesAdmissibleDestinationEstimate(t *testing.T) {
 		{Longitude: 1.99, Latitude: 52, HasLocation: true},
 		{Longitude: 2, Latitude: 52, HasLocation: true},
 	}
-	queue := newPlanQueue(data, map[uint32]bool{2: true})
-	heap.Init(queue)
 	base := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
-	heap.Push(queue, &planLabel{stop: 0, arrival: base})
-	heap.Push(queue, &planLabel{stop: 1, arrival: base.Add(10 * time.Minute)})
+	queue := newPlanQueue(data, base, map[uint32]bool{2: true})
+	heap.Init(queue)
+	heap.Push(queue, &planLabel{stop: 0, arrivalOffset: 0})
+	heap.Push(queue, &planLabel{stop: 1, arrivalOffset: 10 * time.Minute})
 	if got := heap.Pop(queue).(*planLabel).stop; got != 1 {
 		t.Fatalf("first stop = %d, want destination-directed stop 1", got)
 	}
@@ -532,9 +530,8 @@ func TestPlanQueuePrioritisesAdmissibleDestinationEstimate(t *testing.T) {
 func TestPlanQueuePrioritisesUsefulLowChangeRoute(t *testing.T) {
 	queue := &planQueue{}
 	heap.Init(queue)
-	base := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
-	heap.Push(queue, &planLabel{stop: 0, arrival: base, vehicleLegs: 3})
-	heap.Push(queue, &planLabel{stop: 1, arrival: base.Add(3 * time.Minute), vehicleLegs: 1})
+	heap.Push(queue, &planLabel{stop: 0, arrivalOffset: 0, vehicleLegs: 3})
+	heap.Push(queue, &planLabel{stop: 1, arrivalOffset: 3 * time.Minute, vehicleLegs: 1})
 	if got := heap.Pop(queue).(*planLabel).stop; got != 1 {
 		t.Fatalf("first stop = %d, want lower-change route", got)
 	}
@@ -635,6 +632,9 @@ func TestStaticCorridorFindsUpstreamRideAndTransferLinks(t *testing.T) {
 	if cached := data.planCorridor(map[uint32]bool{destination: true}, 2); len(cached) == 0 || &cached[0] != &corridor[0] {
 		t.Fatal("destination corridor was not cached")
 	}
+	if lower := data.planCorridor(map[uint32]bool{destination: true}, 1); len(lower) == 0 || &lower[0] != &corridor[0] {
+		t.Fatal("smaller vehicle-leg bound did not reuse cached destination corridor")
+	}
 }
 
 func TestStaticCorridorDeduplicatesIdenticalStopPatterns(t *testing.T) {
@@ -729,5 +729,22 @@ func TestPlanClientUsesJourneyGraphEndpoint(t *testing.T) {
 	}
 	if len(result.Plans) != 1 || result.Plans[0].Legs[0].JourneyRef != "journey-1" {
 		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestNormalizePlanConfigClampsUpperBounds(t *testing.T) {
+	config := normalizePlanConfig(PlanRequest{
+		Count:                     100,
+		MaxChanges:                999,
+		MaxJourneyDurationSeconds: 9999999,
+		MaxTransferDistanceMetres: 9999999,
+		OriginLocationStopCount:   9999,
+		MaxExpandedLabels:         99999999,
+		MaxSearchDurationMillis:   99999999,
+	})
+	if config.count != 20 || config.maxVehicleLegs != maxPlanMaxChanges+1 || config.maxDuration != maxPlanDuration ||
+		config.maxTransferDistance != maxPlanTransferDistance || config.originStops != maxPlanOriginStops ||
+		config.maxExpandedLabels != maxPlanExpandedLabels || config.maxSearchDuration != maxPlanSearchDuration {
+		t.Fatalf("unexpected clamped config: %#v", config)
 	}
 }

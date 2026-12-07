@@ -25,17 +25,28 @@ func (w *snapshotWriteCounter) Write(p []byte) (int, error) {
 }
 
 func TestSnapshotMessagesRemainBoundedForLargeArraysAndBuckets(t *testing.T) {
-	snapshot := snapshotFile{Version: snapshotVersion, Paths: make([]pathRecord, 100000), Boardings: map[bucketKey][]departureEntry{
-		{Day: 20261102, StopRef: 1}: make([]departureEntry, 100000),
-	}, StopGrid: map[spatialCell][]uint32{
-		{Longitude: 1, Latitude: 1}: {1, 2},
-		{}:                          nil,
-		{Longitude: -1}:             {3},
-		{Latitude: 2}:               {},
-	}}
-	for i := range snapshot.Paths {
-		snapshot.Paths[i] = pathRecord{OriginStopRef: 1000000, DestinationStopRef: 1000001, OriginDeparture: 90000, DestinationArrival: 91000}
-		snapshot.Boardings[bucketKey{Day: 20261102, StopRef: 1}][i] = departureEntry(1<<60 | uint64(i))
+	snapshot := snapshotFile{
+		Version:        snapshotVersion,
+		PathTimes:      make([]pathTimeRecord, 100000),
+		FlatDepartures: make([]departureEntry, 100000),
+		DepartureBuckets: map[bucketKey]departureBucket{
+			{Day: 20261102, StopRef: 1}: {DepartureStart: 0, DepartureCount: 100000},
+		},
+		Boardings: map[bucketKey][]departureEntry{
+			{Day: 20261102, StopRef: 1}: make([]departureEntry, 100000),
+		},
+		StopGrid: map[spatialCell][]uint32{
+			{Longitude: 1, Latitude: 1}: {1, 2},
+			{}:                          nil,
+			{Longitude: -1}:             {3},
+			{Latitude: 2}:               {},
+		},
+	}
+	for i := range snapshot.PathTimes {
+		snapshot.PathTimes[i] = pathTimeRecord{OriginDeparture: 90000, DestinationArrival: 91000}
+		entry := departureEntry(1<<60 | uint64(i))
+		snapshot.FlatDepartures[i] = entry
+		snapshot.Boardings[bucketKey{Day: 20261102, StopRef: 1}][i] = entry
 	}
 	counter := &snapshotWriteCounter{}
 	if err := encodeSnapshot(counter, snapshot); err != nil {
@@ -68,13 +79,22 @@ func TestSnapshotReaderAcceptsLegacyAndRejectsTruncation(t *testing.T) {
 		t.Fatalf("legacy restore: %v", err)
 	}
 	var current bytes.Buffer
-	if err := encodeSnapshot(&current, snapshotFile{Version: snapshotVersion, Strings: []string{"stop"}}); err != nil {
+	if err := encodeSnapshot(&current, snapshotFile{Version: snapshotVersion, StringData: []byte("stop"), StringOffsets: []uint32{0, 0, 4}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, length := range []int{current.Len() / 2, current.Len() - 1} {
 		if err := decodeSnapshot(bytes.NewReader(current.Bytes()[:length]), &snapshotFile{}); err == nil {
 			t.Fatal("truncated snapshot accepted")
 		}
+	}
+	var v9 bytes.Buffer
+	v9Snap := snapshotFile{Version: 9, Strings: []string{"", "stop"}, Paths: []pathRecord{{OriginStopRef: 1, DestinationStopRef: 1}}}
+	if err := encodeSnapshot(&v9, v9Snap); err != nil {
+		t.Fatal(err)
+	}
+	var decodedV9 snapshotFile
+	if err := decodeSnapshot(&v9, &decodedV9); err != nil || !reflect.DeepEqual(v9Snap, decodedV9) {
+		t.Fatalf("v9 decode failed: %v", err)
 	}
 }
 
@@ -141,7 +161,7 @@ func TestCheckpointIOAllowsAppendsAndReadersButProtectsCompaction(t *testing.T) 
 	if err := decodeSnapshot(&writer.Buffer, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Journeys) != 1 || len(snapshot.DayJourneys[day]) != 1 {
+	if len(snapshot.Journeys) != 1 || len(snapshot.DayJourneyBits[day]) != 1 || snapshot.DayJourneyBits[day][0]&1 == 0 {
 		t.Fatal("checkpoint mixed data from before and after capture")
 	}
 	for _, entries := range snapshot.Boardings {
@@ -171,10 +191,16 @@ func TestLegacySnapshotRepairsMissingTimesAndRewritesFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy.Version = 8
-	legacy.Paths[0].DestinationArrival = 31622400
-	legacy.Paths[1].OriginDeparture = 31622400
-	// The old graph omitted boarding at the untimed intermediate stop.
-	delete(legacy.Boardings, bucketKey{Day: day, StopRef: legacy.Paths[1].OriginStopRef})
+	legacy.Strings = []string{"", "stop-a", "stop-b", "stop-c", "journey-1"}
+	legacy.Paths = []pathRecord{
+		{OriginStopRef: 1, DestinationStopRef: 2, OriginDeparture: 3600, DestinationArrival: 31622400},
+		{OriginStopRef: 2, DestinationStopRef: 3, OriginDeparture: 31622400, DestinationArrival: 5400},
+	}
+	legacy.Journeys = []journeyRecord{{PrimaryID: 4, PathStart: 0, PathCount: 2, DepartureSeconds: 3600, InitialArrival: 3600}}
+	legacy.DayJourneys = map[dayKey][]journeyID{day: {0}}
+	legacy.Boardings = map[bucketKey][]departureEntry{
+		{Day: day, StopRef: 1}: {departureEntry(0)<<uint(departurePathBits+departureTimeBits) | departureEntry(3600+departureTimeBias)},
+	}
 	path := filepath.Join(t.TempDir(), "snapshot.zst")
 	file, err := os.Create(path)
 	if err != nil {
@@ -224,9 +250,9 @@ func TestLegacySnapshotRepairsMissingTimesAndRewritesFormat(t *testing.T) {
 }
 
 func BenchmarkChunkedSnapshot(b *testing.B) {
-	snapshot := snapshotFile{Version: snapshotVersion, Paths: make([]pathRecord, 100000)}
-	for i := range snapshot.Paths {
-		snapshot.Paths[i] = pathRecord{OriginStopRef: 10000, DestinationStopRef: 20000, OriginDeparture: 90000, DestinationArrival: 91000}
+	snapshot := snapshotFile{Version: snapshotVersion, PathTimes: make([]pathTimeRecord, 100000)}
+	for i := range snapshot.PathTimes {
+		snapshot.PathTimes[i] = pathTimeRecord{OriginDeparture: 90000, DestinationArrival: 91000}
 	}
 	for _, chunked := range []bool{false, true} {
 		name := "legacy"

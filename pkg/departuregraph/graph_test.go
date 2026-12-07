@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -275,8 +276,8 @@ func TestBackgroundRebuildCompletesRollingDays(t *testing.T) {
 		t.Fatalf("stop loads=%d scans=%d, want 0 and 1", loader.stopLoads, loader.scans)
 	}
 	data := graph.current.Load()
-	if data.StringIDs != nil || data.JourneyIDs != nil || data.JourneyDays != nil {
-		t.Fatalf("completed graph retained build-only indexes: strings=%t journeys=%t days=%t", data.StringIDs != nil, data.JourneyIDs != nil, data.JourneyDays != nil)
+	if data.StringIDs != nil || data.JourneyIDs != nil || data.TemplateHashes != nil || data.DayJourneyBits != nil {
+		t.Fatalf("completed graph retained build-only indexes: strings=%t journeys=%t templates=%t days=%t", data.StringIDs != nil, data.JourneyIDs != nil, data.TemplateHashes != nil, data.DayJourneyBits != nil)
 	}
 	if len(data.StopIDs) == 0 {
 		t.Fatal("completed graph dropped its request-facing stop index")
@@ -303,8 +304,8 @@ func TestShiftedRollingRebuildKeepsServingAndCompactsInPlace(t *testing.T) {
 	if first != second {
 		t.Fatal("shifted rebuild replaced the serving generation")
 	}
-	if len(second.Journeys) != 1 || len(second.Paths) != 2 || len(second.Departures) != 2 {
-		t.Fatalf("shifted rebuild duplicated graph records: journeys=%d paths=%d departures=%d", len(second.Journeys), len(second.Paths), len(second.Departures))
+	if len(second.Journeys) != 1 || len(second.PathTimes) != 2 || len(second.DepartureBuckets) != 2 {
+		t.Fatalf("shifted rebuild duplicated graph records: journeys=%d paths=%d departures=%d", len(second.Journeys), len(second.PathTimes), len(second.DepartureBuckets))
 	}
 }
 
@@ -350,20 +351,39 @@ func TestSealedGraphRehydratesBuildIndexesForLaterLazyFill(t *testing.T) {
 	waitForStopComplete(t, graph, stop, laterDate)
 
 	data := graph.current.Load()
-	if data.StringIDs == nil || data.JourneyIDs == nil || data.JourneyDays == nil {
-		t.Fatal("sealed graph did not restore its build indexes for mutation")
+	if len(data.Journeys) != 1 || len(data.PathTimes) != 2 {
+		t.Fatalf("lazy fill duplicated compact records: journeys=%d paths=%d", len(data.Journeys), len(data.PathTimes))
 	}
-	if len(data.Journeys) != 1 || len(data.Paths) != 2 {
-		t.Fatalf("lazy fill duplicated compact records: journeys=%d paths=%d", len(data.Journeys), len(data.Paths))
+	// Once the lazy-fill queue drains on a sealed graph, large build-only
+	// maps must be released again so off-window lookups do not pin them in RAM.
+	deadline := time.Now().Add(time.Second)
+	for {
+		data.mu.RLock()
+		sealed := data.StringIDs == nil && data.JourneyIDs == nil && data.TemplateHashes == nil
+		hasBit := data.hasJourneyOnDayLocked(makeDayKey(laterDate), 0)
+		data.mu.RUnlock()
+		if sealed && hasBit {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sealed graph did not re-seal build indexes after lazy fill")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 
 func TestCompactRecordSizes(t *testing.T) {
-	if size := unsafe.Sizeof(pathRecord{}); size != 28 {
-		t.Fatalf("path record size = %d bytes, want 28", size)
+	if size := unsafe.Sizeof(pathTimeRecord{}); size != 8 {
+		t.Fatalf("path time record size = %d bytes, want 8", size)
 	}
-	if size := unsafe.Sizeof(journeyRecord{}); size != 56 {
-		t.Fatalf("journey record size = %d bytes, want 56", size)
+	if size := unsafe.Sizeof(pathTemplateRecord{}); size != 20 {
+		t.Fatalf("path template record size = %d bytes, want 20", size)
+	}
+	if size := unsafe.Sizeof(journeyRecord{}); size != 60 {
+		t.Fatalf("journey record size = %d bytes, want 60", size)
+	}
+	if size := unsafe.Sizeof(departureBucket{}); size != 16 {
+		t.Fatalf("departure bucket size = %d bytes, want 16", size)
 	}
 }
 
@@ -534,7 +554,8 @@ func TestUnchangedCompleteRestoredGraphSkipsCheckpoint(t *testing.T) {
 	if err := restored.restoreTracked(path); err != nil {
 		t.Fatalf("restore graph: %v", err)
 	}
-	if len(restored.current.Load().JourneyPatterns) == 0 || restored.current.Load().PatternDepartureBuckets == nil {
+	restoredData := restored.current.Load()
+	if len(restoredData.JourneyPatterns) == 0 || restoredData.DepartureBuckets == nil || len(restoredData.PatternDepartureGroups) == 0 {
 		t.Fatal("restored snapshot did not rebuild the compact pattern departure index")
 	}
 	if err := restored.Save(); err != nil {
@@ -710,5 +731,135 @@ func TestServiceWindowThresholdAcrossClockChange(t *testing.T) {
 		if !ok || got != test.want {
 			t.Errorf("%s: got %d, %t; want %d", test.instant, got, ok, test.want)
 		}
+	}
+}
+
+func TestRollingCompactionSweepsExpiredStringsAndDeduplicatesTemplates(t *testing.T) {
+	day1 := time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)
+	day2 := day1.AddDate(0, 0, 1)
+
+	makeDayOnlyJourney := func(id string, date time.Time, offsetMinutes int) *ctdf.Journey {
+		j := testJourneyWithID(id)
+		j.OtherIdentifiers = map[string]string{"BlockNumber": "block-" + id}
+		j.DestinationDisplay = "Display-" + id
+		j.ReplacesJourneyRefs = []string{"replaced-" + id}
+		j.Availability = &ctdf.Availability{Match: []ctdf.AvailabilityRule{{
+			Type:  ctdf.AvailabilityDate,
+			Value: date.Format(ctdf.YearMonthDayFormat),
+		}}}
+		dep := serviceTime(int32(9*3600 + offsetMinutes*60))
+		j.Calls[0].Departure = dep
+		j.Calls[1].Arrival = dep.Add(15 * time.Minute)
+		j.Calls[1].Departure = dep.Add(20 * time.Minute)
+		j.Calls[2].Arrival = dep.Add(40 * time.Minute)
+		return j
+	}
+
+	journeys := make([]*ctdf.Journey, 0, 40)
+	for i := 0; i < 20; i++ {
+		journeys = append(journeys, makeDayOnlyJourney(fmt.Sprintf("d1-%02d", i), day1, i))
+	}
+	for i := 0; i < 10; i++ {
+		journeys = append(journeys, makeDayOnlyJourney(fmt.Sprintf("d2-%02d", i), day2, i))
+	}
+
+	loader := &fakeLoader{journeys: journeys}
+	graph := New(loader, Config{Enabled: true, DaysBehind: 0, DaysAhead: 0, BatchSize: 1000})
+	if err := graph.rebuildRolling(context.Background(), day1); err != nil {
+		t.Fatalf("build day 1: %v", err)
+	}
+	data := graph.current.Load()
+	stringsAfterDay1 := data.stringCount()
+	// All 20 day-1 journeys share the exact same stop/platform/display/activity template (2 legs).
+	if len(data.PathTemplates) != 2 || len(data.PathTimes) != 40 {
+		t.Fatalf("day 1 template deduplication failed: templates=%d times=%d", len(data.PathTemplates), len(data.PathTimes))
+	}
+
+	if err := graph.rebuildRolling(context.Background(), day2); err != nil {
+		t.Fatalf("roll to day 2: %v", err)
+	}
+	data = graph.current.Load()
+	if data.stringCount() >= stringsAfterDay1 {
+		t.Fatalf("expired day-1 strings were not swept: before=%d after=%d", stringsAfterDay1, data.stringCount())
+	}
+	if len(data.Journeys) != 10 || len(data.PathTemplates) != 2 || len(data.PathTimes) != 20 {
+		t.Fatalf("compacted day 2 counts unexpected: journeys=%d templates=%d times=%d", len(data.Journeys), len(data.PathTemplates), len(data.PathTimes))
+	}
+	if len(data.Departures) != 0 || len(data.FlatDepartures) != 20 {
+		t.Fatalf("sealed departures not flattened: mutable=%d flat=%d", len(data.Departures), len(data.FlatDepartures))
+	}
+	got, err := graph.JourneysForStop(context.Background(), &ctdf.Stop{PrimaryIdentifier: "stop-a"}, day2)
+	if err != nil || len(got) != 10 || got[0].PrimaryIdentifier != "d2-00" || got[0].OtherIdentifiers["BlockNumber"] != "block-d2-00" {
+		t.Fatalf("day 2 materialization mismatch after string compaction: len=%d err=%v", len(got), err)
+	}
+}
+
+func TestCompleteDayWindowMergeAcrossAliasesRespectsLimitAndDedup(t *testing.T) {
+	serviceDate := time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)
+	graph := New(&fakeLoader{}, Config{Enabled: true})
+	data := graph.current.Load()
+	day := makeDayKey(serviceDate)
+
+	add := func(id, stopA string, depSec int32, secondStop string, secondDepSec int32) {
+		legs := []*ctdf.JourneyPathItem{{
+			OriginStopRef: stopA, DestinationStopRef: "stop-end",
+			OriginDepartureTime: serviceTime(depSec), DestinationArrivalTime: serviceTime(depSec + 300),
+		}}
+		if secondStop != "" {
+			legs = []*ctdf.JourneyPathItem{
+				{OriginStopRef: stopA, DestinationStopRef: secondStop, OriginDepartureTime: serviceTime(depSec), DestinationArrivalTime: serviceTime(depSec + 120)},
+				{OriginStopRef: secondStop, DestinationStopRef: "stop-end", OriginDepartureTime: serviceTime(secondDepSec), DestinationArrivalTime: serviceTime(secondDepSec + 300)},
+			}
+		}
+		data.addJourney(day, &ctdf.Journey{PrimaryIdentifier: id, Calls: ctdf.JourneyCallsFromLegs(legs...)})
+	}
+	// Interleaved departures across platform-1 and platform-2, plus j-loop visiting both.
+	add("j-loop", "p1", 10*3600+60, "p2", 10*3600+300)
+	add("j-p2-early", "p2", 10*3600+120, "", 0)
+	add("j-p1-late", "p1", 10*3600+240, "", 0)
+	data.completeScan([]time.Time{serviceDate})
+
+	stop := &ctdf.Stop{PrimaryIdentifier: "parent", OtherIdentifiers: []string{"p1", "p2"}}
+	gotLimited, err := graph.JourneysForStopWindow(context.Background(), stop, serviceDate, serviceDate.Add(10*time.Hour), 2)
+	if err != nil {
+		t.Fatalf("window query failed: %v", err)
+	}
+	if len(gotLimited) != 2 || gotLimited[0].PrimaryIdentifier != "j-loop" || gotLimited[1].PrimaryIdentifier != "j-p2-early" {
+		t.Fatalf("k-way merge limit=2 got %#v", gotLimited)
+	}
+	gotAll, err := graph.JourneysForStopWindow(context.Background(), stop, serviceDate, serviceDate.Add(10*time.Hour), 0)
+	if err != nil {
+		t.Fatalf("full window query failed: %v", err)
+	}
+	if len(gotAll) != 3 || gotAll[2].PrimaryIdentifier != "j-p1-late" {
+		t.Fatalf("full window got %#v", gotAll)
+	}
+}
+
+func TestOffWindowLazyFillDoesNotDirtyCompleteSnapshotRevision(t *testing.T) {
+	day1 := time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)
+	offWindow := day1.AddDate(0, 0, 5)
+	path := filepath.Join(t.TempDir(), "snapshot.zst")
+	loader := &recoveringTopologyLoader{
+		fakeLoader: fakeLoader{journeys: []*ctdf.Journey{testJourney()}},
+		planningTopologyLoader: planningTopologyLoader{stops: []*ctdf.Stop{
+			{PrimaryIdentifier: "stop-a"}, {PrimaryIdentifier: "stop-b"}, {PrimaryIdentifier: "stop-c"},
+		}},
+	}
+	graph := New(loader, Config{Enabled: true, SnapshotPath: path, DaysBehind: 0, DaysAhead: 0})
+	if err := graph.rebuildRolling(context.Background(), day1); err != nil {
+		t.Fatalf("initial rebuild: %v", err)
+	}
+	if !graph.completeSnapshot.Load() {
+		t.Fatal("expected initial rebuild to save a complete snapshot")
+	}
+	savedRev := graph.snapshotRevision.Load()
+	stop := &ctdf.Stop{PrimaryIdentifier: "stop-a"}
+	if _, err := graph.JourneysForStop(context.Background(), stop, offWindow); err != nil {
+		t.Fatalf("off-window fill: %v", err)
+	}
+	waitForStopComplete(t, graph, stop, offWindow)
+	if graph.snapshotRevision.Load() != savedRev {
+		t.Fatalf("off-window lazy fill dirtied complete snapshot revision: got %d want %d", graph.snapshotRevision.Load(), savedRev)
 	}
 }
