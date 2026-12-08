@@ -1,23 +1,41 @@
 package fareversion
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 const batchSize = 500
 
 type Writer struct {
-	source  *ctdf.DataSourceReference
-	batches map[string][]mongo.WriteModel
+	source     *ctdf.DataSourceReference
+	batches    map[string][]mongo.WriteModel
+	insertOnly bool
 }
 
 func NewWriter(source *ctdf.DataSourceReference) *Writer {
-	return &Writer{source: source, batches: make(map[string][]mongo.WriteModel)}
+	return newWriter(source, false)
+}
+
+// NewInsertWriter writes a fresh fare version without the index lookup and
+// replacement work performed by an upsert. It is intended for staging a new
+// immutable fare version where duplicate identifiers should not occur.
+func NewInsertWriter(source *ctdf.DataSourceReference) *Writer {
+	return newWriter(source, true)
+}
+
+func newWriter(source *ctdf.DataSourceReference, insertOnly bool) *Writer {
+	return &Writer{
+		source:     source,
+		batches:    make(map[string][]mongo.WriteModel),
+		insertOnly: insertOnly,
+	}
 }
 
 func (w *Writer) Add(collection, identifier string, value any) error {
@@ -32,8 +50,12 @@ func (w *Writer) Add(collection, identifier string, value any) error {
 	if identifier == "" || r.PrimaryIdentifier != identifier || r.DatasetID == "" || r.FareVersionID == "" || r.DatasetID != w.source.DatasetID || r.FareVersionID != w.source.FareVersionID {
 		return fmt.Errorf("invalid candidate identity for %s record %q", collection, identifier)
 	}
-	filter := bson.M{"primaryidentifier": identifier, "datasetid": r.DatasetID, "fareversionid": r.FareVersionID}
-	w.batches[collection] = append(w.batches[collection], mongo.NewReplaceOneModel().SetFilter(filter).SetReplacement(value).SetUpsert(true))
+	if w.insertOnly {
+		w.batches[collection] = append(w.batches[collection], mongo.NewInsertOneModel().SetDocument(value))
+	} else {
+		filter := bson.M{"primaryidentifier": identifier, "datasetid": r.DatasetID, "fareversionid": r.FareVersionID}
+		w.batches[collection] = append(w.batches[collection], mongo.NewReplaceOneModel().SetFilter(filter).SetReplacement(value).SetUpsert(true))
+	}
 	if len(w.batches[collection]) >= batchSize {
 		return w.flush(collection)
 	}
@@ -57,11 +79,63 @@ func (w *Writer) flush(collection string) error {
 		return err
 	}
 	batch := w.batches[collection]
-	// Mongo's ordered bulk default preserves sequential upserts for repeated IDs.
-	if _, err := database.GetCollection(collection).BulkWrite(ctx, batch); err != nil {
-		return fmt.Errorf("write %s fare batch: %w", collection, err)
+	fareCollection := database.GetCollection(collection)
+	if w.insertOnly {
+		// Inserts are much cheaper than replacement upserts for a fresh fare
+		// version. If a feed repeats a record (for example modular NeTEx frames),
+		// Mongo reports a duplicate key; retry only those documents as upserts so
+		// the last definition still wins.
+		_, err := fareCollection.BulkWrite(ctx, batch, options.BulkWrite().SetOrdered(false))
+		if err != nil {
+			retries, ok := duplicateInsertRetries(batch, err)
+			if !ok {
+				return fmt.Errorf("write %s fare batch: %w", collection, err)
+			}
+			// Keep retries ordered so repeated identifiers resolve to the last
+			// definition rather than racing concurrent upserts.
+			if _, retryErr := fareCollection.BulkWrite(ctx, retries); retryErr != nil {
+				return fmt.Errorf("write %s fare batch: %w", collection, retryErr)
+			}
+		}
+	} else {
+		// Mongo's ordered bulk default preserves sequential upserts for repeated IDs.
+		if _, err := fareCollection.BulkWrite(ctx, batch); err != nil {
+			return fmt.Errorf("write %s fare batch: %w", collection, err)
+		}
 	}
 	clear(batch)
 	w.batches[collection] = batch[:0]
 	return nil
+}
+
+// duplicateInsertRetries returns replacement writes for insert failures caused
+// solely by identifiers that already exist. Any other write error is returned
+// unchanged so the import fails rather than silently dropping data.
+func duplicateInsertRetries(batch []mongo.WriteModel, err error) ([]mongo.WriteModel, bool) {
+	var bulkErr mongo.BulkWriteException
+	if !errors.As(err, &bulkErr) || len(bulkErr.WriteErrors) == 0 {
+		return nil, false
+	}
+	retries := make([]mongo.WriteModel, 0, len(bulkErr.WriteErrors))
+	for _, writeErr := range bulkErr.WriteErrors {
+		if writeErr.Code != 11000 {
+			return nil, false
+		}
+		insert, ok := writeErr.Request.(*mongo.InsertOneModel)
+		if !ok {
+			return nil, false
+		}
+		record, ok := insert.Document.(interface{ GetFareRecord() ctdf.FareRecord })
+		if !ok {
+			return nil, false
+		}
+		value := record.GetFareRecord()
+		filter := bson.M{
+			"primaryidentifier": value.PrimaryIdentifier,
+			"datasetid":         value.DatasetID,
+			"fareversionid":     value.FareVersionID,
+		}
+		retries = append(retries, mongo.NewReplaceOneModel().SetFilter(filter).SetReplacement(insert.Document).SetUpsert(true))
+	}
+	return retries, len(retries) > 0
 }

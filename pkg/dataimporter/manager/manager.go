@@ -1216,6 +1216,8 @@ func checkFareRecordReferences(checker *fareReferenceChecker, sourceID string, v
 			{"productrefs", "fare_products", record.ProductRefs},
 			{"offerrefs", "fare_offers", record.OfferRefs},
 			{"viarefs", "fare_locations", record.ViaRefs},
+			{"riderrefs", "fare_rider_categories", record.RiderRefs},
+			{"mediarefs", "fare_media", record.MediaRefs},
 		} {
 			for _, value := range ref.values {
 				if value == "" {

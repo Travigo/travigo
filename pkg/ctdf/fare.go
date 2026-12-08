@@ -397,13 +397,17 @@ type FareLegRule struct {
 	DestinationRef         string              `bson:"destinationref,omitempty"`
 	ViaRefs                []string            `bson:"viarefs,omitempty"`
 	RouteRef               string              `bson:"routeref,omitempty"`
+	RouteRefs              []string            `bson:"routerefs,omitempty"`
 	NetworkRef             string              `bson:"networkref,omitempty"`
 	OperatorRef            string              `bson:"operatorref,omitempty"`
+	OperatorRefs           []string            `bson:"operatorrefs,omitempty"`
 	RulePriority           int                 `bson:"rulepriority,omitempty"`
 	JourneyScope           bool                `bson:"journeyscope,omitempty"`
 	EmptyFieldsAreFallback bool                `bson:"emptyfieldsarefallback,omitempty"`
 	RiderRef               string              `bson:"riderref,omitempty"`
+	RiderRefs              []string            `bson:"riderrefs,omitempty"`
 	MediaRef               string              `bson:"mediaref,omitempty"`
+	MediaRefs              []string            `bson:"mediarefs,omitempty"`
 	FromTimeframeRef       string              `bson:"fromtimeframeref,omitempty"`
 	ToTimeframeRef         string              `bson:"totimeframeref,omitempty"`
 	UnresolvedConstraints  []string            `bson:"unresolvedconstraints,omitempty"`
@@ -784,6 +788,13 @@ func (rule FareLegRule) Validate() error {
 	if len(rule.ProductRefs) != len(rule.OfferRefs) {
 		return fmt.Errorf("fare leg rule product and offer variants must align")
 	}
+	for _, refs := range [][]string{rule.ProductRefs, rule.OfferRefs, rule.RouteRefs, rule.OperatorRefs, rule.RiderRefs, rule.MediaRefs} {
+		for _, ref := range refs {
+			if ref == "" {
+				return fmt.Errorf("fare leg rule references cannot be empty")
+			}
+		}
+	}
 	if rule.RulePriority < 0 {
 		return fmt.Errorf("fare leg rule priority cannot be negative")
 	}
@@ -1036,9 +1047,19 @@ func (catalogue FareCatalogue) Validate() error {
 				return fmt.Errorf("fare leg rule %q references missing rider category %q", value.PrimaryIdentifier, value.RiderRef)
 			}
 		}
+		for _, riderRef := range value.RiderRefs {
+			if _, exists := riderIDs[riderRef]; !exists {
+				return fmt.Errorf("fare leg rule %q references missing rider category %q", value.PrimaryIdentifier, riderRef)
+			}
+		}
 		if value.MediaRef != "" {
 			if _, exists := mediaIDs[value.MediaRef]; !exists {
 				return fmt.Errorf("fare leg rule %q references missing media %q", value.PrimaryIdentifier, value.MediaRef)
+			}
+		}
+		for _, mediaRef := range value.MediaRefs {
+			if _, exists := mediaIDs[mediaRef]; !exists {
+				return fmt.Errorf("fare leg rule %q references missing media %q", value.PrimaryIdentifier, mediaRef)
 			}
 		}
 		for _, locationRef := range append(append([]string(nil), value.ViaRefs...), value.OriginRef, value.DestinationRef) {

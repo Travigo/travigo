@@ -370,11 +370,15 @@ func catalogueCommonNetworks(catalogue *fareCatalogue, items []ctdf.JourneyPlanR
 }
 
 func effectiveFareHasRouteRules(items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) bool {
-	return effectiveFareHasRule(items, catalogues, func(rule ctdf.FareLegRule) bool { return rule.RouteRef != "" })
+	return effectiveFareHasRule(items, catalogues, func(rule ctdf.FareLegRule) bool {
+		return rule.RouteRef != "" || len(rule.RouteRefs) > 0
+	})
 }
 
 func effectiveFareHasOperatorRules(items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) bool {
-	return effectiveFareHasRule(items, catalogues, func(rule ctdf.FareLegRule) bool { return rule.OperatorRef != "" })
+	return effectiveFareHasRule(items, catalogues, func(rule ctdf.FareLegRule) bool {
+		return rule.OperatorRef != "" || len(rule.OperatorRefs) > 0
+	})
 }
 
 func effectiveFareHasNetworkRules(items []ctdf.JourneyPlanRouteItem, catalogues map[string]*fareCatalogue) bool {
@@ -508,6 +512,12 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 		addFareRef(offerRefs, rule.OfferRef)
 		addFareRef(riderRefs, rule.RiderRef)
 		addFareRef(mediaRefs, rule.MediaRef)
+		for _, ref := range rule.RiderRefs {
+			addFareRef(riderRefs, ref)
+		}
+		for _, ref := range rule.MediaRefs {
+			addFareRef(mediaRefs, ref)
+		}
 		addFareRef(legGroupRefs, rule.LegGroupRef)
 		addFareRef(timeframeRefs, rule.FromTimeframeRef)
 		addFareRef(timeframeRefs, rule.ToTimeframeRef)
@@ -864,15 +874,12 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 	seenOffers := map[string]bool{}
 	matchedProducts := make([]fareMatchedProduct, 0)
 	for _, rule := range catalogue.rules {
-		routeMatches := fareRouteMatches(rule.RouteRef, journey.ServiceRef, service, serviceFound)
+		routeMatches := fareRuleRouteMatches(rule, journey.ServiceRef, service, serviceFound)
 		if !routeMatches {
 			continue
 		}
-		if rule.OperatorRef != "" {
-			operatorMatches := rule.OperatorRef == journey.OperatorRef
-			if !operatorMatches {
-				continue
-			}
+		if !fareRuleOperatorMatches(rule, journey.OperatorRef) {
+			continue
 		}
 		if rule.NetworkRef != "" && !containsFareRef(serviceNetworks, rule.NetworkRef) {
 			continue
@@ -933,7 +940,7 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 				rulePartialReason = appendFareReason(rulePartialReason, reason)
 			}
 		}
-		if !fareRiderMatches(catalogue, rule.RiderRef, riderRefs, age != nil && rider == "" && rule.RailConditions != nil, requestedRailcards) {
+		if !fareRuleRiderMatches(catalogue, rule, riderRefs, age != nil && rider == "" && rule.RailConditions != nil, requestedRailcards) {
 			if len(riderRefs) == 0 {
 				if rule.RulePriority > deferredPriority {
 					deferredPriority = rule.RulePriority
@@ -944,10 +951,8 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 			}
 			continue
 		}
-		if media != "" && rule.MediaRef != "" {
-			if !mediaRefs[rule.MediaRef] {
-				continue
-			}
+		if !fareRuleMediaMatches(rule, media, mediaRefs) {
+			continue
 		}
 		departureTime, arrivalTime := fareItemValidationTimes(item)
 		fromTimeMatches, fromTimeKnown := fareTimeframeMatches(rule.FromTimeframeRef, departureTime, journey, origin, catalogue.timeframes, catalogue.stopTimezones)
@@ -1070,7 +1075,7 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 					continue
 				}
 			}
-			mediaRef := rule.MediaRef
+			mediaRef := preferredFareRuleRef(rule.MediaRefs, rule.MediaRef, mediaRefs)
 			if mediaRef == "" {
 				mediaRef = product.MediaRef
 			}
@@ -1094,7 +1099,7 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 					conditions = append(conditions, "Ticket medium: "+fareMedia.Name)
 				}
 			}
-			riderRef := rule.RiderRef
+			riderRef := preferredFareRuleRef(rule.RiderRefs, rule.RiderRef, riderRefs)
 			if riderRef == "" {
 				riderRef = product.RiderRef
 			}
@@ -3163,6 +3168,77 @@ func containsFareRef(values []string, ref string) bool {
 		}
 	}
 	return false
+}
+
+func fareRuleRouteMatches(rule ctdf.FareLegRule, serviceRef string, service ctdf.Service, serviceFound bool) bool {
+	if len(rule.RouteRefs) == 0 {
+		return fareRouteMatches(rule.RouteRef, serviceRef, service, serviceFound)
+	}
+	for _, routeRef := range rule.RouteRefs {
+		if fareRouteMatches(routeRef, serviceRef, service, serviceFound) {
+			return true
+		}
+	}
+	return false
+}
+
+func fareRuleOperatorMatches(rule ctdf.FareLegRule, operatorRef string) bool {
+	if len(rule.OperatorRefs) == 0 {
+		return rule.OperatorRef == "" || rule.OperatorRef == operatorRef
+	}
+	if operatorRef == "" {
+		return false
+	}
+	for _, ref := range rule.OperatorRefs {
+		if ref == operatorRef {
+			return true
+		}
+	}
+	return false
+}
+
+func fareRuleRiderMatches(catalogue *fareCatalogue, rule ctdf.FareLegRule, selected map[string]bool, useRailAdultBaseline bool, cards []ctdf.FareRiderCategory) bool {
+	if len(rule.RiderRefs) == 0 {
+		return fareRiderMatches(catalogue, rule.RiderRef, selected, useRailAdultBaseline, cards)
+	}
+	for _, ref := range rule.RiderRefs {
+		if fareRiderMatches(catalogue, ref, selected, useRailAdultBaseline, cards) {
+			return true
+		}
+	}
+	return false
+}
+
+func fareRuleMediaMatches(rule ctdf.FareLegRule, media string, mediaRefs map[string]bool) bool {
+	if media == "" {
+		return true
+	}
+	if len(rule.MediaRefs) == 0 {
+		return rule.MediaRef == "" || mediaRefs[rule.MediaRef]
+	}
+	for _, ref := range rule.MediaRefs {
+		if mediaRefs[ref] {
+			return true
+		}
+	}
+	return false
+}
+
+func preferredFareRuleRef(refs []string, fallback string, selected map[string]bool) string {
+	if len(refs) == 0 {
+		return fallback
+	}
+	for _, ref := range refs {
+		if selected[ref] {
+			return ref
+		}
+	}
+	for _, ref := range refs {
+		if ref != "" {
+			return ref
+		}
+	}
+	return fallback
 }
 
 func fareRouteMatches(routeRef, serviceRef string, service ctdf.Service, serviceFound bool) bool {

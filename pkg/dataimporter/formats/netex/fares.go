@@ -1,6 +1,7 @@
 package netex
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
@@ -90,6 +91,12 @@ func (node *xmlNode) unmarshalXML(decoder *xml.Decoder, start xml.StartElement, 
 			node.Children = append(node.Children, child)
 		case xml.CharData:
 			if len(value) == 0 {
+				continue
+			}
+			if len(bytes.TrimSpace(value)) == 0 {
+				// Pretty-printed BODS documents spend most of their text nodes on
+				// indentation between child elements. Those nodes are not fare
+				// data, and retaining them inflates the DOM for large archives.
 				continue
 			}
 			if textFragments == 0 {
@@ -190,20 +197,31 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		return datasets.DataImportReport{}, fmt.Errorf("NeTEx document set contains no FareFrame")
 	}
 	datasource.OriginalFormat = string(datasets.DataSetFormatNetExFares)
-	baseRecord := func(kind, sourceID string) ctdf.FareRecord {
-		scopedSourceID := format.scopeSourceID(sourceID)
-		identifier := netexID(dataset.Identifier, kind, scopedSourceID)
+	recordWithIdentifier := func(sourceID, identifier string) ctdf.FareRecord {
 		return ctdf.FareRecord{
 			PrimaryIdentifier: identifier,
 			DatasetID:         dataset.Identifier,
 			FareVersionID:     datasource.FareVersionID,
-			SourceIdentifier:  scopedSourceID,
+			SourceIdentifier:  format.scopeSourceID(sourceID),
 			DataSource:        datasource,
 			CreationDateTime:  time.Now(),
 		}
 	}
+	baseRecord := func(kind, sourceID string) ctdf.FareRecord {
+		scopedSourceID := format.scopeSourceID(sourceID)
+		return recordWithIdentifier(sourceID, netexID(dataset.Identifier, kind, scopedSourceID))
+	}
+	legGroupRefs := make(map[string]string)
+	legGroupRef := func(productRef string) string {
+		if ref, exists := legGroupRefs[productRef]; exists {
+			return ref
+		}
+		ref := netexID(dataset.Identifier, "leg-group", productRef)
+		legGroupRefs[productRef] = ref
+		return ref
+	}
 	report := datasets.DataImportReport{FareDataPresent: true}
-	writers := fareversion.NewWriter(datasource)
+	writers := fareversion.NewInsertWriter(datasource)
 	operatorGroups := map[string][]string{}
 	for _, resourceFrame := range resourceFrames {
 		for _, group := range findNodes(resourceFrame, "GroupOfOperators") {
@@ -524,6 +542,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	// repeat the same price in multiple cells; the compound id makes reimports
 	// and repeated modular frames idempotent.
 	seenRules := map[string]bool{}
+	seenOffers := map[string]bool{}
 	tableCount := 0
 	matchedProductTableCount := 0
 	unpricedTableCount := 0
@@ -566,9 +585,6 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				}
 				tableRiderRefs = append(tableRiderRefs, riderRef)
 			}
-			if len(tableRiderRefs) == 0 {
-				tableRiderRefs = []string{""}
-			}
 			prices, err := fareTablePrices(table, matrix, priceGroups, locations, format.scopeSourceID)
 			if err != nil {
 				return report, err
@@ -580,9 +596,6 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			if len(routeRefs) == 0 {
 				routeRefs = tariffRouteRefs(tariffNode, lineGroups, lineRouteRefs)
 			}
-			if len(routeRefs) == 0 {
-				routeRefs = []string{""}
-			}
 			operatorRefs := tariffOperatorRefs(tariffNode, operatorGroups)
 			if len(operatorRefs) == 0 {
 				operatorRefs = append(operatorRefs, format.SourceOperators...)
@@ -591,25 +604,37 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				return report, fmt.Errorf("NeTEx tariff %q has no resolvable operator", tariffSourceID)
 			}
 			tableMediaRefs := mediaRefs[format.scopeSourceID(salesPackageID)]
-			if len(tableMediaRefs) == 0 {
-				tableMediaRefs = []string{""}
+			tableRiderRefs = uniqueStrings(tableRiderRefs)
+			operatorRefs = uniqueStrings(operatorRefs)
+			tableMediaRefs = uniqueStrings(tableMediaRefs)
+			scopedPackageID := format.scopeSourceID(salesPackageID)
+			tariffRef := ""
+			if tariff != nil {
+				tariffRef = tariff.PrimaryIdentifier
 			}
-			for _, riderRef := range tableRiderRefs {
-				for _, price := range prices {
-					scopedPriceID := format.scopeSourceID(price.priceID)
-					money, amountExists := amounts[scopedPriceID]
-					if !amountExists {
-						return report, fmt.Errorf("NeTEx fare table references unknown price %q", price.priceID)
-					}
-					tariffRef := ""
-					if tariff != nil {
-						tariffRef = tariff.PrimaryIdentifier
-					}
-					scopedPackageID := format.scopeSourceID(salesPackageID)
-					sourceKey := strings.Join([]string{product.PrimaryIdentifier, tariffRef, tableSourceID, scopedPackageID, format.scopeSourceID(price.matrixID), scopedPriceID, riderRef}, "\x00")
-					offerRef := netexID(dataset.Identifier, "offer", sourceKey)
+			operatorRuleRefs := make([]string, 0, len(operatorRefs))
+			for _, operatorRef := range operatorRefs {
+				operatorRuleRefs = append(operatorRuleRefs, netexOperatorRef(operatorRef))
+			}
+			operatorRuleRefs = uniqueStrings(operatorRuleRefs)
+			restrictionKey := strings.Join([]string{
+				strings.Join(tableRiderRefs, "\x01"),
+				strings.Join(routeRefs, "\x01"),
+				strings.Join(operatorRuleRefs, "\x01"),
+				strings.Join(tableMediaRefs, "\x01"),
+			}, "\x02")
+			for _, price := range prices {
+				scopedPriceID := format.scopeSourceID(price.priceID)
+				money, amountExists := amounts[scopedPriceID]
+				if !amountExists {
+					return report, fmt.Errorf("NeTEx fare table references unknown price %q", price.priceID)
+				}
+				sourceKey := strings.Join([]string{product.PrimaryIdentifier, tariffRef, tableSourceID, scopedPackageID, format.scopeSourceID(price.matrixID), scopedPriceID}, "\x00")
+				offerRef := netexID(dataset.Identifier, "offer", sourceKey)
+				if !seenOffers[offerRef] {
+					seenOffers[offerRef] = true
 					offer := &ctdf.FareOffer{
-						FareRecord:            baseRecord("offer", sourceKey),
+						FareRecord:            recordWithIdentifier(sourceKey, offerRef),
 						TariffRef:             tariffRef,
 						ProductRef:            product.PrimaryIdentifier,
 						Price:                 money,
@@ -620,39 +645,36 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 						SalesValidTo:          tariffDate(tariff, false),
 						SalesValidToExclusive: tariffDateExclusive(tariff),
 					}
-					offer.PrimaryIdentifier = offerRef
 					if err := writers.Add("fare_offers", offerRef, offer); err != nil {
 						return report, err
 					}
 					report.ImportedFareOffers++
-					for _, routeRef := range routeRefs {
-						for _, operatorRef := range operatorRefs {
-							for _, mediaRef := range tableMediaRefs {
-								ruleKey := strings.Join([]string{product.PrimaryIdentifier, price.originRef, price.destinationRef, format.scopeSourceID(price.matrixID), routeRef, operatorRef, riderRef, mediaRef, offerRef}, "\x00")
-								if seenRules[ruleKey] {
-									continue
-								}
-								seenRules[ruleKey] = true
-								rule := &ctdf.FareLegRule{
-									FareRecord:     baseRecord("rule", ruleKey),
-									LegGroupRef:    netexID(dataset.Identifier, "leg-group", product.PrimaryIdentifier),
-									ProductRef:     product.PrimaryIdentifier,
-									OfferRef:       offerRef,
-									OriginRef:      price.originRef,
-									DestinationRef: price.destinationRef,
-									RouteRef:       routeRef,
-									OperatorRef:    netexOperatorRef(operatorRef),
-									RiderRef:       riderRef,
-									MediaRef:       mediaRef,
-								}
-								if err := writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
-									return report, err
-								}
-								report.ImportedFareRules++
-							}
-						}
-					}
 				}
+				ruleKey := strings.Join([]string{offerRef, price.originRef, price.destinationRef, restrictionKey}, "\x00")
+				ruleRef := netexID(dataset.Identifier, "rule", format.scopeSourceID(ruleKey))
+				if seenRules[ruleRef] {
+					continue
+				}
+				seenRules[ruleRef] = true
+				rule := &ctdf.FareLegRule{
+					// SourceIdentifier must keep the feed namespace prefix: a
+					// failed BODS dataset is discarded by deleting records whose
+					// source identifier starts with that prefix.
+					FareRecord:     recordWithIdentifier(ruleKey, ruleRef),
+					LegGroupRef:    legGroupRef(product.PrimaryIdentifier),
+					ProductRef:     product.PrimaryIdentifier,
+					OfferRef:       offerRef,
+					OriginRef:      price.originRef,
+					DestinationRef: price.destinationRef,
+					RouteRefs:      routeRefs,
+					OperatorRefs:   operatorRuleRefs,
+					RiderRefs:      tableRiderRefs,
+					MediaRefs:      tableMediaRefs,
+				}
+				if err := writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
+					return report, err
+				}
+				report.ImportedFareRules++
 			}
 		}
 	}
