@@ -19,5 +19,6 @@ test/output
 test-data/
 
 .DS_store
+.vscode/
 
 .decrypted~secrets.sops.yaml
