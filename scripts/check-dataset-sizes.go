@@ -1,3 +1,5 @@
+//go:build ignore
+
 // Run from the repository root: go run ./scripts/check-dataset-sizes.go
 package main
 

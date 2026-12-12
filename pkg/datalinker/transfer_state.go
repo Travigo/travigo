@@ -23,6 +23,7 @@ const (
 	transferBuildLeaseID           = "stop-transfer-build"
 	transferBuildLeaseDuration     = 2 * time.Minute
 	transferBuildHeartbeatInterval = 30 * time.Second
+	transferDirtyBatchSize         = 500
 )
 
 // transferBuildLease is an expiring, token-fenced lease. A worker must run
@@ -228,19 +229,22 @@ func (l *transferBuildLease) MarkDirty(ctx context.Context, origins []string) er
 	if len(origins) == 0 {
 		return nil
 	}
-	return forEachTransferRepairIDBatch(uniqueNonempty(origins), func(batch []string) error {
+	for batch := range slices.Chunk(uniqueNonempty(origins), transferDirtyBatchSize) {
 		rows := dirtyOriginRows(batch)
 		if len(rows) == 0 {
-			return nil
+			continue
 		}
-		return l.WithBatch(ctx, func(batchCtx context.Context) error {
+		if err := l.WithBatch(ctx, func(batchCtx context.Context) error {
 			_, err := l.db.Collection(transferDirtyCollection).BulkWrite(batchCtx, dirtyUpserts(rows), options.BulkWrite().SetOrdered(false))
 			if err != nil {
 				return fmt.Errorf("persist dirty transfer origins: %w", err)
 			}
 			return nil
-		})
-	})
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func dirtyOriginRows(origins []string) []interface{} {

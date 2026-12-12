@@ -1,3 +1,5 @@
+//go:build ignore
+
 // Regenerates data/datasources/jp-odpt.yaml from ODPT's public GTFS resource
 // index. Existing dataset identifiers and importer settings are a curation
 // overlay; unmatched feeds already in the file remain as curated supplements.

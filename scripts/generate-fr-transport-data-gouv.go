@@ -1,3 +1,5 @@
+//go:build ignore
+
 // Regenerates data/datasources/fr-transport-data-gouv.yaml from the official
 // transport.data.gouv.fr catalogue. Existing YAML is read as a curation
 // overlay so reviewed provider grouping, stable identifiers, source overrides,
