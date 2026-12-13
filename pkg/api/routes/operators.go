@@ -13,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/developerapi"
 	"go.mongodb.org/mongo-driver/bson"
 )
 
@@ -22,9 +23,9 @@ type operatorRegions struct {
 }
 
 func OperatorsRouter(router fiber.Router) {
-	router.Get("/", listOperators)
-	router.Get("/:identifier", getOperator)
-	router.Get("/:identifier/services", getOperatorServices)
+	developerapi.Get(router, "/", "operators.list", listOperators)
+	developerapi.Get(router, "/:identifier", "operators.get", getOperator)
+	developerapi.Get(router, "/:identifier/services", "operators.services", getOperatorServices)
 }
 
 func listOperators(c *fiber.Ctx) error {

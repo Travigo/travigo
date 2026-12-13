@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"strconv"
 
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
@@ -27,19 +26,4 @@ func decodeCursor(value string) (pageCursor, error) {
 		return pageCursor{}, errors.New("invalid cursor")
 	}
 	return cursor, nil
-}
-
-func redisInt(value any) (int64, error) {
-	switch number := value.(type) {
-	case int64:
-		return number, nil
-	case int:
-		return int64(number), nil
-	case string:
-		return strconv.ParseInt(number, 10, 64)
-	case []byte:
-		return strconv.ParseInt(string(number), 10, 64)
-	default:
-		return 0, errors.New("unexpected quota response value")
-	}
 }

@@ -2,6 +2,7 @@ package developerapi
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -50,7 +51,7 @@ func updateAccountPlan(c *fiber.Ctx) error {
 		details["override_tier"] = override.Tier
 		details["override_expires_at"] = override.ExpiresAt
 	}
-	_, err = withAccountTransaction(c.UserContext(), accountID, func(ctx mongo.SessionContext) (any, error) {
+	err = withAccountTransaction(c.UserContext(), accountID, func(ctx mongo.SessionContext, _ accountRecord) error {
 		set := bson.M{"tier": request.Tier, "updated_at": now}
 		update := bson.M{"$set": set, "$inc": bson.M{"quota_revision": 1}}
 		if override != nil {
@@ -59,12 +60,12 @@ func updateAccountPlan(c *fiber.Ctx) error {
 			update["$unset"] = bson.M{"plan_override": ""}
 		}
 		if _, err := database.GetCollection(accountsCollection).UpdateOne(ctx, bson.M{"_id": accountID, "status": "active"}, update); err != nil {
-			return nil, err
+			return err
 		}
 		_, err := database.GetCollection(auditCollection).InsertOne(ctx, auditRecord{
 			AccountID: accountID, Actor: actor, Action: "plan.updated", TargetID: accountID.Hex(), OccurredAt: now, Details: details,
 		})
-		return nil, err
+		return err
 	})
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return notFound(c)
@@ -82,5 +83,5 @@ func updateAccountPlan(c *fiber.Ctx) error {
 
 func hasDeveloperManagementPermission(c *fiber.Ctx) bool {
 	permissions, _ := c.Locals("account_permissions").([]string)
-	return contains(permissions, "developer:manage") || contains(permissions, "admin:all")
+	return slices.Contains(permissions, "developer:manage") || slices.Contains(permissions, "admin:all")
 }

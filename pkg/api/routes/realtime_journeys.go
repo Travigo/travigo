@@ -7,12 +7,13 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/developerapi"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 )
 
 func RealtimeJourneysRouter(router fiber.Router) {
-	router.Get("/", listRealtimeJourney)
-	router.Get("/:identifier", getRealtimeJourney)
+	developerapi.Get(router, "/", "realtime_journeys.list", listRealtimeJourney)
+	developerapi.Get(router, "/:identifier", "realtime_journeys.get", getRealtimeJourney)
 }
 
 type realtimeJourneyMinimised struct {

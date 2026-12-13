@@ -50,6 +50,6 @@ curl --fail-with-body \
   https://api.travigo.app/core/stops/search
 ```
 
-The current Free tier is shared by all apps and keys on the account. Responses include `Travigo-RateLimit-Limit` and `Travigo-RateLimit-Remaining`; throttled requests return `429` with `Retry-After`. Usage is an operational estimate with a bounded in-memory flush queue, not a billing ledger.
+The current Free tier is shared by all apps and keys on the account. Responses include `Travigo-RateLimit-Limit` and `Travigo-RateLimit-Remaining`; throttled requests return `429` with `Retry-After`. Usage is an operational estimate. The API aggregates counts in memory and flushes every 30 seconds. A crash or sustained storage outage can cause gaps.
 
 The OpenAPI artifact is served from `GET /core/openapi.json`. App keys are accepted only on the documented transport operations; the data export assumption does not expose other `/core` routes to developer keys.

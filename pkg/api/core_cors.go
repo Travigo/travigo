@@ -3,22 +3,43 @@ package api
 import (
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 const coreAllowedHeaders = "Authorization, Content-Type, X-Travigo-Session-ID, X-Travigo-Web"
 const coreExposedHeaders = "Retry-After, Travigo-RateLimit-Limit, Travigo-RateLimit-Remaining, X-Request-ID"
 
-func coreCORS() fiber.Handler {
+type webOrigins map[string]bool
+
+func allowedWebOrigins() webOrigins {
+	configured := strings.TrimSpace(os.Getenv("TRAVIGO_WEB_ALLOWED_ORIGINS"))
+	if configured == "" {
+		configured = "https://travigo.app,https://www.travigo.app"
+	}
+	origins := webOrigins{}
+	for _, origin := range append(strings.Split(configured, ","), os.Getenv("TRAVIGO_WEB_DEV_ORIGIN")) {
+		if normalized := strings.TrimRight(strings.TrimSpace(origin), "/"); normalized != "" {
+			origins[normalized] = true
+		}
+	}
+
+	return origins
+}
+
+func (origins webOrigins) allowed(origin string) bool {
+	return origins[strings.TrimRight(strings.TrimSpace(origin), "/")]
+}
+
+func (origins webOrigins) coreCORS() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		origin := strings.TrimSpace(c.Get(fiber.HeaderOrigin))
 		if origin == "" {
 			return c.Next()
 		}
-		if !isAllowedWebOrigin(origin) {
+		if !origins.allowed(origin) {
 			if c.Method() == fiber.MethodOptions {
 				return c.SendStatus(http.StatusForbidden)
 			}
@@ -35,9 +56,9 @@ func coreCORS() fiber.Handler {
 			return c.Next()
 		}
 
-		methods := allowedCoreMethods(c.Path())
+		methods := allowedCoreMethods(c)
 		requestedMethod := strings.ToUpper(strings.TrimSpace(c.Get("Access-Control-Request-Method")))
-		if requestedMethod == "" || !containsString(methods, requestedMethod) {
+		if requestedMethod == "" || !slices.Contains(methods, requestedMethod) {
 			return c.SendStatus(http.StatusForbidden)
 		}
 		if !allowedCoreRequestHeaders(c.Get("Access-Control-Request-Headers")) {
@@ -50,68 +71,38 @@ func coreCORS() fiber.Handler {
 	}
 }
 
-func allowedCoreMethods(path string) []string {
-	path = strings.ToLower(path)
-	if strings.HasPrefix(path, "/core/developers/") || path == "/core/developers" {
-		return []string{"GET", "POST", "PATCH", "DELETE"}
+func allowedCoreMethods(c *fiber.Ctx) []string {
+	var methods []string
+	for _, route := range c.App().GetRoutes(true) {
+		if route.Method != fiber.MethodHead && fiber.RoutePatternMatch(c.Path(), route.Path) && !slices.Contains(methods, route.Method) {
+			methods = append(methods, route.Method)
+		}
 	}
-	if strings.HasPrefix(path, "/core/browser/session") {
-		return []string{"POST", "DELETE"}
-	}
-	if developerapi.IsSharedTransportPath(path) || path == "/core/openapi.json" {
-		return []string{"GET"}
-	}
-	return []string{"GET", "POST", "PUT", "PATCH", "DELETE"}
+	return methods
 }
 
 func allowedCoreRequestHeaders(value string) bool {
-	allowed := map[string]struct{}{
-		"authorization": {}, "content-type": {}, "x-travigo-session-id": {}, "x-travigo-web": {},
-	}
+	allowed := strings.Split(strings.ToLower(coreAllowedHeaders), ", ")
 	for _, header := range strings.Split(value, ",") {
 		header = strings.ToLower(strings.TrimSpace(header))
 		if header == "" {
 			continue
 		}
-		if _, ok := allowed[header]; !ok {
+		if !slices.Contains(allowed, header) {
 			return false
 		}
 	}
 	return true
 }
 
-func isAllowedWebOrigin(origin string) bool {
-	normalized := strings.TrimRight(origin, "/")
-	configured := strings.TrimSpace(os.Getenv("TRAVIGO_WEB_ALLOWED_ORIGINS"))
-	if configured == "" {
-		configured = "https://travigo.app,https://www.travigo.app"
-	}
-	for _, allowed := range strings.Split(configured, ",") {
-		if normalized == strings.TrimRight(strings.TrimSpace(allowed), "/") && allowed != "" {
-			return true
-		}
-	}
-	developmentOrigin := strings.TrimRight(strings.TrimSpace(os.Getenv("TRAVIGO_WEB_DEV_ORIGIN")), "/")
-	return developmentOrigin != "" && strings.EqualFold(normalized, developmentOrigin)
-}
-
-func requirePortalOrigin() fiber.Handler {
+func (origins webOrigins) requirePortalOrigin() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		switch c.Method() {
 		case fiber.MethodPost, fiber.MethodPut, fiber.MethodPatch, fiber.MethodDelete:
-			if !isAllowedWebOrigin(strings.TrimSpace(c.Get(fiber.HeaderOrigin))) {
+			if !origins.allowed(c.Get(fiber.HeaderOrigin)) {
 				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "The WebUI origin is not allowed"})
 			}
 		}
 		return c.Next()
 	}
-}
-
-func containsString(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
 }

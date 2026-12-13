@@ -40,11 +40,7 @@ type usageTotals struct {
 	ErrorRatePercent  float64 `json:"error_rate_percent"`
 }
 
-func getUsage(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func getUsage(c *fiber.Ctx, account *accountRecord) error {
 	from, to, resolution, err := usageRange(c)
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_range", err.Error())
@@ -79,6 +75,9 @@ func getUsage(c *fiber.Ctx) error {
 	if operationID := c.Query("operation_id"); operationID != "" {
 		found := false
 		for _, operation := range operations {
+			if operation.Scope == "" {
+				continue
+			}
 			if operation.ID == operationID {
 				found = true
 				break

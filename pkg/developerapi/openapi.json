@@ -647,6 +647,126 @@
           }
         ]
       }
+    },
+    "headers": {
+      "Travigo-RateLimit-Limit": {
+        "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "Travigo-RateLimit-Remaining": {
+        "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          },
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LegacyError"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Invalid credential",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Insufficient scope",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Quota exhausted",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "headers": {
+          "Travigo-RateLimit-Limit": {
+            "$ref": "#/components/headers/Travigo-RateLimit-Limit"
+          },
+          "Travigo-RateLimit-Remaining": {
+            "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
+          },
+          "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "The transport handler could not complete the request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LegacyError"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Credential, quota, capacity, or transport service unavailable.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          },
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LegacyError"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The requested transport resource was not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LegacyError"
+            }
+          }
+        }
+      },
+      "BadGateway": {
+        "description": "A required transport data source could not complete the request.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LegacyError"
+            }
+          }
+        }
+      }
     }
   },
   "paths": {
@@ -707,108 +827,30 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -854,128 +896,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1037,128 +987,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1220,128 +1078,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1386,128 +1152,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1552,128 +1226,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1756,128 +1338,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -1922,128 +1412,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -2088,128 +1486,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -2254,128 +1560,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }
@@ -2527,128 +1741,36 @@
             },
             "headers": {
               "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Limit"
               },
               "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
+                "$ref": "#/components/headers/Travigo-RateLimit-Remaining"
               }
             }
           },
           "400": {
-            "description": "Invalid request. Middleware responses use Problem; existing handlers use LegacyError.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Invalid credential",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Insufficient scope",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "The requested transport resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/NotFound"
           },
           "429": {
-            "description": "Quota exhausted",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "headers": {
-              "Travigo-RateLimit-Limit": {
-                "description": "Maximum burst capacity for this operation, bounded by the account total and operation cost, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Travigo-RateLimit-Remaining": {
-                "description": "Requests available after this admission decision, bounded by both the group and account-total balances, in whole requests.",
-                "schema": {
-                  "type": "integer"
-                }
-              },
-              "Retry-After": {
-                "description": "Seconds to wait before retrying.",
-                "schema": {
-                  "type": "integer"
-                }
-              }
-            }
+            "$ref": "#/components/responses/TooManyRequests"
           },
           "500": {
-            "description": "The transport handler could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/InternalError"
           },
           "502": {
-            "description": "A required transport data source could not complete the request.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/BadGateway"
           },
           "503": {
-            "description": "Credential, quota, capacity, or transport service unavailable.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyError"
-                }
-              }
-            }
+            "$ref": "#/components/responses/Unavailable"
           }
         }
       }

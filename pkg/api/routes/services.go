@@ -8,10 +8,11 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
+	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 func ServicesRouter(router fiber.Router) {
-	router.Get("/:identifier", getService)
+	developerapi.Get(router, "/:identifier", "services.get", getService)
 }
 
 func getService(c *fiber.Ctx) error {

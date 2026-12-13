@@ -8,10 +8,11 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
+	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 func OperatorGroupsRouter(router fiber.Router) {
-	router.Get("/:identifier", getOperatorGroup)
+	developerapi.Get(router, "/:identifier", "operator_groups.get", getOperatorGroup)
 }
 
 func getOperatorGroup(c *fiber.Ctx) error {

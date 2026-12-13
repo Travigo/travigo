@@ -15,10 +15,11 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/departuregraph"
+	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 func PlannerRouter(router fiber.Router) {
-	router.Get("/:origin/:destination", getPlanBetweenStops)
+	developerapi.Get(router, "/:origin/:destination", "planner.plan", getPlanBetweenStops)
 }
 
 func getPlanBetweenStops(c *fiber.Ctx) error {

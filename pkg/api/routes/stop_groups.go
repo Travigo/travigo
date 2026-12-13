@@ -5,10 +5,11 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
+	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 func StopGroupsRouter(router fiber.Router) {
-	router.Get("/:identifier", getStopGroup)
+	developerapi.Get(router, "/:identifier", "stop_groups.get", getStopGroup)
 }
 
 func getStopGroup(c *fiber.Ctx) error {

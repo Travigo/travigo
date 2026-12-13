@@ -38,6 +38,8 @@ func RegisterCLI() *cli.Command {
 						return err
 					}
 
+					redis_client.ConnectAdmission()
+					defer redis_client.AdmissionClient.Close()
 					return SetupServer(c.String("listen"))
 				},
 			},

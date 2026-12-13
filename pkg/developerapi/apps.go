@@ -3,7 +3,6 @@ package developerapi
 import (
 	"errors"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -29,11 +28,7 @@ type pageCursor struct {
 	ID        string    `json:"id"`
 }
 
-func createApp(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func createApp(c *fiber.Ctx, account *accountRecord) error {
 	var request appRequest
 	if err := decodeBody(c, &request); err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_request", "App name and scopes are required")
@@ -48,28 +43,24 @@ func createApp(c *fiber.Ctx) error {
 	}
 	now := time.Now().UTC()
 	app := appRecord{AccountID: account.ID, Name: name, Scopes: scopes, Status: "active", CreatedAt: now, UpdatedAt: now}
-	_, err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext) (any, error) {
-		var currentAccount accountRecord
-		if err := database.GetCollection(accountsCollection).FindOne(ctx, bson.M{"_id": account.ID}).Decode(&currentAccount); err != nil {
-			return nil, err
-		}
+	err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext, currentAccount accountRecord) error {
 		policy := tiers[effectiveTier(currentAccount)]
 		count, err := database.GetCollection(appsCollection).CountDocuments(ctx, bson.M{"account_id": account.ID, "status": "active"})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if count >= policy.AppCap {
-			return nil, errCapReached
+			return errCapReached
 		}
 		result, err := database.GetCollection(appsCollection).InsertOne(ctx, app)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		app.ID = result.InsertedID.(primitive.ObjectID)
 		if err := audit(ctx, account.ID, account.Subject, "app.created", app.ID.Hex()); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, nil
+		return nil
 	})
 	if errors.Is(err, errCapReached) {
 		return problem(c, fiber.StatusConflict, "app_cap_reached", "The account has reached its active app limit")
@@ -83,11 +74,7 @@ func createApp(c *fiber.Ctx) error {
 
 var errCapReached = errors.New("developer resource cap reached")
 
-func listApps(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func listApps(c *fiber.Ctx, account *accountRecord) error {
 	filter, limit, err := pageFilter(c, bson.M{"account_id": account.ID})
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_cursor", "The page cursor is invalid")
@@ -105,11 +92,7 @@ func listApps(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"items": items, "next_cursor": next})
 }
 
-func getApp(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func getApp(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
@@ -125,11 +108,7 @@ func getApp(c *fiber.Ctx) error {
 	return c.JSON(appView(app))
 }
 
-func updateApp(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func updateApp(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
@@ -153,15 +132,15 @@ func updateApp(c *fiber.Ctx) error {
 		}
 		set["scopes"] = scopes
 	}
-	_, err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext) (any, error) {
+	err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext, _ accountRecord) error {
 		result, err := database.GetCollection(appsCollection).UpdateOne(ctx, bson.M{"_id": appID, "account_id": account.ID, "status": "active"}, bson.M{"$set": set})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if result.MatchedCount != 1 {
-			return nil, mongo.ErrNoDocuments
+			return mongo.ErrNoDocuments
 		}
-		return nil, audit(ctx, account.ID, account.Subject, "app.updated", appID.Hex())
+		return audit(ctx, account.ID, account.Subject, "app.updated", appID.Hex())
 	})
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return notFound(c)
@@ -176,25 +155,21 @@ func updateApp(c *fiber.Ctx) error {
 	return c.JSON(appView(updated))
 }
 
-func disableApp(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func disableApp(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
 	}
-	_, err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext) (any, error) {
+	err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext, _ accountRecord) error {
 		now := time.Now().UTC()
 		result, err := database.GetCollection(appsCollection).UpdateOne(ctx, bson.M{"_id": appID, "account_id": account.ID, "status": "active"}, bson.M{"$set": bson.M{"status": "disabled", "disabled_at": now, "updated_at": now}})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if result.MatchedCount != 1 {
-			return nil, mongo.ErrNoDocuments
+			return mongo.ErrNoDocuments
 		}
-		return nil, audit(ctx, account.ID, account.Subject, "app.disabled", appID.Hex())
+		return audit(ctx, account.ID, account.Subject, "app.disabled", appID.Hex())
 	})
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return notFound(c)
@@ -252,9 +227,6 @@ func pageApps(apps []appRecord, limit int) ([]appResponse, string) {
 func accountError(c *fiber.Ctx, err error) error {
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return notFound(c)
-	}
-	if strings.Contains(err.Error(), "verified human identity") {
-		return problem(c, fiber.StatusUnauthorized, "human_identity_required", "A verified human identity is required")
 	}
 	return httpError(c, err, "Developer account lookup")
 }

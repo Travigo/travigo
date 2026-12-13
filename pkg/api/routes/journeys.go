@@ -12,6 +12,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/developerapi"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
@@ -20,8 +21,8 @@ import (
 )
 
 func JourneysRouter(router fiber.Router) {
-	router.Get("/:identifier/stops/:stop_identifier/door-side", getJourneyStopDoorSide)
-	router.Get("/:identifier", getJourney)
+	developerapi.Get(router, "/:identifier/stops/:stop_identifier/door-side", "journeys.door_side", getJourneyStopDoorSide)
+	developerapi.Get(router, "/:identifier", "journeys.get", getJourney)
 }
 
 func getJourney(c *fiber.Ctx) error {

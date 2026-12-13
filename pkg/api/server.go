@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
+	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,20 +17,17 @@ import (
 	"github.com/travigo/travigo/pkg/http_server"
 )
 
-func SetupServer(listen string) error {
+func newServer(login, portal fiber.Handler) *fiber.App {
 	webApp := fiber.New()
-	webApp.Use(coreCORS())
+	origins := allowedWebOrigins()
+	webApp.Use(origins.coreCORS())
 	webApp.Use(http_server.NewLogger())
 	webApp.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed}))
-	webApp.Use(developerapi.TransportMiddleware())
+	webApp.Use(developerapi.CheckCredentials)
 
 	group := webApp.Group("/core")
 
-	group.Get("version", routes.APIVersion)
 	group.Get("/openapi.json", developerapi.OpenAPI)
-	developerapi.RegisterBrowserSessions(group)
-	developerapi.Register(group.Group("/developers", requirePortalOrigin(), EnsureValidToken()))
-
 	routes.StopsRouter(group.Group("/stops"))
 	routes.StopGroupsRouter(group.Group("/stop_groups"))
 
@@ -44,24 +44,40 @@ func SetupServer(listen string) error {
 
 	routes.ServiceAlertRouter(group.Group("/service_alerts"))
 
-	routes.AccountRouter(group.Group("/account", EnsureValidToken()))
+	group.Use(developerapi.RejectAppKeys)
+	group.Get("version", routes.APIVersion)
+	developerapi.RegisterBrowserSessions(group)
+	developerapi.Register(group.Group("/developers", origins.requirePortalOrigin(), portal))
+	routes.AccountRouter(group.Group("/account", login))
 
-	routes.NotificationSubscriptionsRouter(group.Group("/notification_subscriptions", EnsureValidToken()))
-	routes.CommutesRouter(group.Group("/commutes", EnsureValidToken()))
+	routes.NotificationSubscriptionsRouter(group.Group("/notification_subscriptions", login))
+	routes.CommutesRouter(group.Group("/commutes", login))
 
-	routes.SavedRouter(group.Group("/saved", EnsureValidToken()))
+	routes.SavedRouter(group.Group("/saved", login))
 
 	routes.DatasourcesRouter(group.Group("/datasources"))
 
-	routes.RedisRouter(group.Group("/redis", EnsureValidToken()))
-	if err := developerapi.ValidateContract(); err != nil {
-		return err
-	}
-	if err := developerapi.ValidateFiberRoutes(webApp.Stack()); err != nil {
-		return err
-	}
+	routes.RedisRouter(group.Group("/redis", login))
+	return webApp
+}
 
-	developerapi.StartUsageRecorder()
+func SetupServer(listen string) error {
+	localUser := os.Getenv("TRAVIGO_SINGLE_USER_MODE")
+	if localUser != "" {
+		host, _, err := net.SplitHostPort(listen)
+		if err != nil || !net.ParseIP(host).IsLoopback() {
+			return errors.New("TRAVIGO_SINGLE_USER_MODE requires a loopback listener")
+		}
+	}
+	clientID := strings.TrimSpace(os.Getenv("AUTH0_ALLOWED_CLIENT_ID"))
+	validate := newJWTValidator().ValidateToken
+	webApp := newServer(loginMiddleware(validate, localUser, nil), loginMiddleware(validate, "", &clientID))
+	stopRecorder := developerapi.StartUsageRecorder()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		stopRecorder(ctx)
+	}()
 	listenResult := make(chan error, 1)
 	go func() { listenResult <- webApp.Listen(listen) }()
 	signals := make(chan os.Signal, 1)
@@ -69,9 +85,6 @@ func SetupServer(listen string) error {
 	defer signal.Stop(signals)
 	select {
 	case err := <-listenResult:
-		usageCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		developerapi.StopUsageRecorder(usageCtx)
 		return err
 	case <-signals:
 		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 15*time.Second)
@@ -81,9 +94,6 @@ func SetupServer(listen string) error {
 		case <-listenResult:
 		case <-time.After(time.Second):
 		}
-		usageCtx, cancelUsage := context.WithTimeout(context.Background(), 10*time.Second)
-		developerapi.StopUsageRecorder(usageCtx)
-		cancelUsage()
 		return shutdownErr
 	}
 }

@@ -11,11 +11,12 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
+	"github.com/travigo/travigo/pkg/developerapi"
 )
 
 func ServiceAlertRouter(router fiber.Router) {
-	router.Get("/matching/:identifier", getMatchingIdentifierServiceAlerts)
-	router.Get("/stop/:identifier", getStopServiceAlerts)
+	developerapi.Get(router, "/matching/:identifier", "service_alerts.matching", getMatchingIdentifierServiceAlerts)
+	developerapi.Get(router, "/stop/:identifier", "service_alerts.stop", getStopServiceAlerts)
 }
 
 func filterIdenticalServiceAlerts(serviceAlerts []*ctdf.ServiceAlert) []*ctdf.ServiceAlert {

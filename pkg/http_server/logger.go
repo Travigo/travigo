@@ -18,6 +18,7 @@ func NewLogger() fiber.Handler {
 		msg := "HTTP Request"
 		if err != nil {
 			msg = err.Error()
+			err = c.App().ErrorHandler(c, err)
 		}
 
 		code := c.Response().StatusCode()
@@ -45,7 +46,7 @@ func NewLogger() fiber.Handler {
 			requestLogger.Info().Msg(msg)
 		}
 
-		return nil
+		return err
 	}
 }
 

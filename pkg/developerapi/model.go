@@ -3,16 +3,17 @@ package developerapi
 import (
 	"time"
 
+	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 const (
-	accountsCollection = "developer_accounts"
-	appsCollection     = "developer_apps"
-	keysCollection     = "developer_api_keys"
-	usageCollection    = "developer_usage"
-	auditCollection    = "developer_audit_events"
+	accountsCollection = database.DeveloperAccountsCollectionName
+	appsCollection     = database.DeveloperAppsCollectionName
+	keysCollection     = database.DeveloperAPIKeysCollectionName
+	usageCollection    = database.DeveloperUsageCollectionName
+	auditCollection    = database.DeveloperAuditCollectionName
 )
 
 type accountRecord struct {

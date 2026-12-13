@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,11 +27,7 @@ type keyRequest struct {
 	ExpiresInDays int      `json:"expires_in_days,omitempty"`
 }
 
-func listKeys(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func listKeys(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
@@ -58,11 +55,7 @@ func listKeys(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"items": items, "next_cursor": next})
 }
 
-func issueKey(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func issueKey(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
@@ -75,8 +68,8 @@ func issueKey(c *fiber.Ctx) error {
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_label", err.Error())
 	}
-	pepper, pepperErr := apiCredentialPepper()
-	if pepperErr != nil || len(pepper) < 32 {
+	signer, pepperErr := signerFor(apiCredentialPepperVersion())
+	if pepperErr != nil {
 		return problem(c, fiber.StatusServiceUnavailable, "key_issuance_unavailable", "Developer key issuance is not configured")
 	}
 	now := time.Now().UTC()
@@ -84,35 +77,18 @@ func issueKey(c *fiber.Ctx) error {
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_expiry", err.Error())
 	}
-	_, key, secret, err := makeKey(account.ID, appID, label, request.Scopes, expiresAt)
+	key, secret, err := signer.createKeyRecord(account.ID, appID, label, request.Scopes, expiresAt)
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_scopes", err.Error())
 	}
-	_, err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext) (any, error) {
-		var currentAccount accountRecord
-		if err := database.GetCollection(accountsCollection).FindOne(ctx, bson.M{"_id": account.ID}).Decode(&currentAccount); err != nil {
-			return nil, err
-		}
-		policy := tiers[effectiveTier(currentAccount)]
-		var app appRecord
-		if err := database.GetCollection(appsCollection).FindOne(ctx, bson.M{"_id": appID, "account_id": account.ID, "status": "active"}).Decode(&app); err != nil {
-			return nil, err
-		}
-		key.Scopes, err = validateScopes(key.Scopes, app.Scopes)
-		if err != nil {
-			return nil, errInvalidScopes
-		}
-		count, err := database.GetCollection(keysCollection).CountDocuments(ctx, bson.M{"account_id": account.ID, "app_id": appID, "status": "active", "expires_at": bson.M{"$gt": now}})
-		if err != nil {
-			return nil, err
-		}
-		if count >= policy.KeysPerApp {
-			return nil, errCapReached
+	err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext, currentAccount accountRecord) error {
+		if err := checkKeyGrant(ctx, currentAccount, appID, key.Scopes, now, false); err != nil {
+			return err
 		}
 		if _, err := database.GetCollection(keysCollection).InsertOne(ctx, key); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, audit(ctx, account.ID, account.Subject, "key.issued", key.PublicID)
+		return audit(ctx, account.ID, account.Subject, "key.issued", key.PublicID)
 	})
 	if errors.Is(err, errCapReached) {
 		return problem(c, fiber.StatusConflict, "key_cap_reached", "The app has reached its active key limit")
@@ -130,20 +106,44 @@ func issueKey(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"key": keyView(key), "secret": secret})
 }
 
+// Check the live grants and cap while the owning account is locked for this transaction.
+func checkKeyGrant(ctx mongo.SessionContext, account accountRecord, appID primitive.ObjectID, scopes []string, now time.Time, rotating bool) error {
+	var app appRecord
+	if err := database.GetCollection(appsCollection).FindOne(ctx, bson.M{"_id": appID, "account_id": account.ID, "status": "active"}).Decode(&app); err != nil {
+		return err
+	}
+	if len(scopes) == 0 {
+		return errInvalidScopes
+	}
+	for _, scope := range scopes {
+		if !slices.Contains(account.Scopes, scope) || !slices.Contains(app.Scopes, scope) {
+			return errInvalidScopes
+		}
+	}
+	limit := tiers[effectiveTier(account)].KeysPerApp
+	if rotating {
+		limit++
+	}
+	count, err := database.GetCollection(keysCollection).CountDocuments(ctx, bson.M{"account_id": account.ID, "app_id": appID, "status": "active", "expires_at": bson.M{"$gt": now}})
+	if err != nil {
+		return err
+	}
+	if count >= limit {
+		return errCapReached
+	}
+	return nil
+}
+
 var errInvalidScopes = errors.New("key scopes must be a subset of app scopes")
 
-func rotateKey(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func rotateKey(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
 	}
 	publicID := c.Params("keyID")
-	pepper, pepperErr := apiCredentialPepper()
-	if pepperErr != nil || len(pepper) < 32 {
+	signer, pepperErr := signerFor(apiCredentialPepperVersion())
+	if pepperErr != nil {
 		return problem(c, fiber.StatusServiceUnavailable, "key_issuance_unavailable", "Developer key issuance is not configured")
 	}
 	var request struct {
@@ -156,7 +156,7 @@ func rotateKey(c *fiber.Ctx) error {
 		}
 	}
 	now := time.Now().UTC()
-	secret, newKey, oldExpiry, err := rotateMaterial(c.UserContext(), account.ID, appID, publicID, request.Label, request.Scopes, account.Subject, now)
+	secret, newKey, oldExpiry, err := signer.rotateMaterial(c.UserContext(), account.ID, appID, publicID, request.Label, request.Scopes, account.Subject, now)
 	if err != nil {
 		if errors.Is(err, errKeyConflict) {
 			return problem(c, fiber.StatusConflict, "rotation_conflict", "This key has already been rotated")
@@ -182,96 +182,83 @@ func rotateKey(c *fiber.Ctx) error {
 var errKeyConflict = errors.New("key cannot be rotated")
 var errInvalidLabel = errors.New("invalid key label")
 
-func rotateMaterial(ctx context.Context, accountID, appID primitive.ObjectID, publicID, requestedLabel string, requestedScopes []string, actor string, now time.Time) (string, keyRecord, time.Time, error) {
+func (signer keySigner) rotateMaterial(ctx context.Context, accountID, appID primitive.ObjectID, publicID, requestedLabel string, requestedScopes []string, actor string, now time.Time) (string, keyRecord, time.Time, error) {
 	var newSecret string
 	var newKey keyRecord
 	var oldExpiry time.Time
-	_, err := withAccountTransaction(ctx, accountID, func(ctx mongo.SessionContext) (any, error) {
-		var account accountRecord
-		if err := database.GetCollection(accountsCollection).FindOne(ctx, bson.M{"_id": accountID}).Decode(&account); err != nil {
-			return nil, err
-		}
-		keyLimit := tiers[effectiveTier(account)].KeysPerApp
+	err := withAccountTransaction(ctx, accountID, func(ctx mongo.SessionContext, account accountRecord) error {
 		var old keyRecord
 		if err := database.GetCollection(keysCollection).FindOne(ctx, bson.M{"public_id": publicID, "account_id": accountID, "app_id": appID}).Decode(&old); err != nil {
-			return nil, err
+			return err
 		}
 		if old.Status != "active" || !old.ExpiresAt.After(now) || old.ReplacedBy != "" {
-			return nil, errKeyConflict
-		}
-		var app appRecord
-		if err := database.GetCollection(appsCollection).FindOne(ctx, bson.M{"_id": appID, "account_id": accountID, "status": "active"}).Decode(&app); err != nil {
-			return nil, err
+			return errKeyConflict
 		}
 		scopes := old.Scopes
 		if requestedScopes != nil {
 			validatedScopes, scopeErr := validateScopes(requestedScopes, old.Scopes)
 			if scopeErr != nil {
-				return nil, errInvalidScopes
+				return errInvalidScopes
 			}
 			scopes = validatedScopes
 		}
-		if _, err := validateScopes(scopes, app.Scopes); err != nil {
-			return nil, errInvalidScopes
-		}
-		count, err := database.GetCollection(keysCollection).CountDocuments(ctx, bson.M{"account_id": accountID, "app_id": appID, "status": "active", "expires_at": bson.M{"$gt": now}})
-		if err != nil {
-			return nil, err
-		}
-		if count >= keyLimit+1 {
-			return nil, errCapReached
+		if err := checkKeyGrant(ctx, account, appID, scopes, now, true); err != nil {
+			return err
 		}
 		label := strings.TrimSpace(requestedLabel)
 		if label == "" {
 			label = rotatedKeyLabel(old.Label)
 		}
-		label, err = validateName(label, 80)
+		label, err := validateName(label, 80)
 		if err != nil {
-			return nil, errInvalidLabel
+			return errInvalidLabel
 		}
-		newKey, newSecret, err = createKeyRecord(accountID, appID, label, scopes, now.Add(90*24*time.Hour))
+		newKey, newSecret, err = signer.createKeyRecord(accountID, appID, label, scopes, now.Add(90*24*time.Hour))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		oldExpiry = old.ExpiresAt
 		deadline := now.Add(24 * time.Hour)
 		if deadline.Before(oldExpiry) {
 			oldExpiry = deadline
 		}
-		if _, err := database.GetCollection(keysCollection).UpdateOne(ctx, bson.M{"_id": old.ID, "replaced_by": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"replaced_by": newKey.PublicID, "overlap_ends_at": oldExpiry, "expires_at": oldExpiry}}); err != nil {
-			return nil, err
+		result, err := database.GetCollection(keysCollection).UpdateOne(ctx, bson.M{"_id": old.ID, "replaced_by": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"replaced_by": newKey.PublicID, "overlap_ends_at": oldExpiry, "expires_at": oldExpiry}})
+		if err != nil {
+			return err
+		}
+		if result.MatchedCount != 1 {
+			return errKeyConflict
 		}
 		if _, err := database.GetCollection(keysCollection).InsertOne(ctx, newKey); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, audit(ctx, accountID, actor, "key.rotated", old.PublicID)
+		return audit(ctx, accountID, actor, "key.rotated", old.PublicID)
 	})
-	return newSecret, newKey, oldExpiry, err
+	if err != nil {
+		return "", keyRecord{}, time.Time{}, err
+	}
+	return newSecret, newKey, oldExpiry, nil
 }
 
-func revokeKey(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if err != nil {
-		return accountError(c, err)
-	}
+func revokeKey(c *fiber.Ctx, account *accountRecord) error {
 	appID, err := parseAppID(c)
 	if err != nil {
 		return notFound(c)
 	}
 	publicID := c.Params("keyID")
-	_, err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext) (any, error) {
+	err = withAccountTransaction(c.UserContext(), account.ID, func(ctx mongo.SessionContext, _ accountRecord) error {
 		var key keyRecord
 		if err := database.GetCollection(keysCollection).FindOne(ctx, bson.M{"public_id": publicID, "account_id": account.ID, "app_id": appID}).Decode(&key); err != nil {
-			return nil, err
+			return err
 		}
 		if key.Status == "revoked" {
-			return nil, nil
+			return nil
 		}
 		now := time.Now().UTC()
 		if _, err := database.GetCollection(keysCollection).UpdateOne(ctx, bson.M{"_id": key.ID}, bson.M{"$set": bson.M{"status": "revoked", "revoked_at": now}}); err != nil {
-			return nil, err
+			return err
 		}
-		return nil, audit(ctx, account.ID, account.Subject, "key.revoked", publicID)
+		return audit(ctx, account.ID, account.Subject, "key.revoked", publicID)
 	})
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return notFound(c)
@@ -282,12 +269,13 @@ func revokeKey(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func makeKey(accountID, appID primitive.ObjectID, label string, requestedScopes []string, expiresAt time.Time) (string, keyRecord, string, error) {
-	key, secret, err := createKeyRecord(accountID, appID, label, requestedScopes, expiresAt)
-	return key.PublicID, key, secret, err
+func (signer keySigner) digest(secret string) []byte {
+	mac := hmac.New(sha256.New, signer.pepper)
+	mac.Write([]byte(secret))
+	return mac.Sum(nil)
 }
 
-func createKeyRecord(accountID, appID primitive.ObjectID, label string, scopes []string, expiresAt time.Time) (keyRecord, string, error) {
+func (signer keySigner) createKeyRecord(accountID, appID primitive.ObjectID, label string, scopes []string, expiresAt time.Time) (keyRecord, string, error) {
 	validScopes, err := validateScopes(scopes, freeScopes)
 	if err != nil {
 		return keyRecord{}, "", err
@@ -303,18 +291,8 @@ func createKeyRecord(accountID, appID primitive.ObjectID, label string, scopes [
 	publicID := base64.RawURLEncoding.EncodeToString(lookup)
 	secretPart := base64.RawURLEncoding.EncodeToString(secretBytes)
 	secret := "trv_live_" + publicID + "." + secretPart
-	version := apiCredentialPepperVersion()
-	pepper, err := apiCredentialPepperFor(version)
-	if err != nil {
-		return keyRecord{}, "", err
-	}
-	if version < 1 || len(pepper) < 32 {
-		return keyRecord{}, "", errors.New("developer key issuance is not configured")
-	}
-	mac := hmac.New(sha256.New, pepper)
-	_, _ = mac.Write([]byte(secret))
 	now := time.Now().UTC()
-	return keyRecord{PublicID: publicID, AccountID: accountID, AppID: appID, Label: label, Scopes: validScopes, Digest: mac.Sum(nil), DigestVer: version, Status: "active", CreatedAt: now, ExpiresAt: expiresAt}, secret, nil
+	return keyRecord{PublicID: publicID, AccountID: accountID, AppID: appID, Label: label, Scopes: validScopes, Digest: signer.digest(secret), DigestVer: signer.version, Status: "active", CreatedAt: now, ExpiresAt: expiresAt}, secret, nil
 }
 
 func rotatedKeyLabel(label string) string {

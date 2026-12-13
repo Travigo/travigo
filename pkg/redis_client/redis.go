@@ -30,6 +30,13 @@ const defaultConnectionAddress = "localhost:6379"
 const defaultConnectionPassword = ""
 const defaultDatabase = 0
 
+func ConnectAdmission() {
+	opts := *Client.Options()
+	opts.MaxRetries = -1
+	AdmissionClient = redis.NewClient(&opts)
+	AdmissionClient.AddHook(realtimeMetricsHook{})
+}
+
 func Connect() error {
 	address := defaultConnectionAddress
 	password := defaultConnectionPassword
@@ -55,20 +62,12 @@ func Connect() error {
 
 	clientOptions := &redis.Options{Addr: address, Password: password, DB: database}
 	Client = redis.NewClient(clientOptions)
-	quotaOptions := *clientOptions
-	quotaOptions.MaxRetries = -1
-	AdmissionClient = redis.NewClient(&quotaOptions)
 	Client.AddHook(realtimeMetricsHook{})
-	AdmissionClient.AddHook(realtimeMetricsHook{})
 	statusCmd := Client.Ping(context.Background())
 	err := statusCmd.Err()
 	if err != nil {
 		return err
 	}
-	if err := AdmissionClient.Ping(context.Background()).Err(); err != nil {
-		return err
-	}
-
 	queueConnection, err := rmq.OpenConnectionWithRedisClient("travigo", Client, nil)
 
 	if err != nil {

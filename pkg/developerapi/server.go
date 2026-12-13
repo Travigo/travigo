@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,37 +32,31 @@ func Register(router fiber.Router) {
 	})
 	router.Post("/account", enrollAccount)
 	router.Get("/account", getAccount)
-	router.Get("/apps", listApps)
-	router.Post("/apps", createApp)
-	router.Get("/apps/:appID", getApp)
-	router.Patch("/apps/:appID", updateApp)
-	router.Delete("/apps/:appID", disableApp)
-	router.Get("/apps/:appID/keys", listKeys)
-	router.Post("/apps/:appID/keys", issueKey)
-	router.Post("/apps/:appID/keys/:keyID/rotate", rotateKey)
-	router.Delete("/apps/:appID/keys/:keyID", revokeKey)
-	router.Get("/usage", getUsage)
+	router.Get("/apps", withOwner(listApps))
+	router.Post("/apps", withOwner(createApp))
+	router.Get("/apps/:appID", withOwner(getApp))
+	router.Patch("/apps/:appID", withOwner(updateApp))
+	router.Delete("/apps/:appID", withOwner(disableApp))
+	router.Get("/apps/:appID/keys", withOwner(listKeys))
+	router.Post("/apps/:appID/keys", withOwner(issueKey))
+	router.Post("/apps/:appID/keys/:keyID/rotate", withOwner(rotateKey))
+	router.Delete("/apps/:appID/keys/:keyID", withOwner(revokeKey))
+	router.Get("/usage", withOwner(getUsage))
 	router.Patch("/staff/accounts/:accountID/plan", updateAccountPlan)
 }
 
-func owner(c *fiber.Ctx) (string, string, error) {
-	issuer, _ := c.Locals("account_issuer").(string)
-	subject, _ := c.Locals("account_userid").(string)
-	grantType, _ := c.Locals("account_grant_type").(string)
-	clientID, _ := c.Locals("account_client_id").(string)
-	allowedClientID := strings.TrimSpace(os.Getenv("AUTH0_ALLOWED_CLIENT_ID"))
-	if issuer == "" || subject == "" || strings.HasSuffix(subject, "@clients") || grantType == "client-credentials" || allowedClientID == "" || clientID != allowedClientID {
-		return "", "", errors.New("verified human identity is required")
+func withOwner(handler func(*fiber.Ctx, *accountRecord) error) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		account, err := ownerAccount(c)
+		if err != nil {
+			return accountError(c, err)
+		}
+		return handler(c, account)
 	}
-	return issuer, subject, nil
 }
 
 func ownerAccount(c *fiber.Ctx) (*accountRecord, error) {
-	issuer, subject, err := owner(c)
-	if err != nil {
-		return nil, err
-	}
-	account, err := findOwnerAccount(c.UserContext(), issuer, subject)
+	account, err := findOwnerAccount(c.UserContext(), c.Locals("account_issuer").(string), c.Locals("account_userid").(string))
 	if err != nil {
 		return nil, err
 	}
@@ -98,18 +93,18 @@ func findOwnerAccount(ctx context.Context, issuer, subject string) (*accountReco
 		return nil, err
 	}
 	result, err := collection.UpdateOne(ctx, bson.M{"_id": account.ID, "owner_key": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"owner_key": key}})
-	if mongo.IsDuplicateKeyError(err) {
-		return nil, collection.FindOne(ctx, bson.M{"owner_key": key}).Decode(&account)
-	}
-	if err != nil {
+	if err != nil && !mongo.IsDuplicateKeyError(err) {
 		return nil, err
 	}
-	if result.MatchedCount == 0 {
-		return nil, collection.FindOne(ctx, bson.M{"owner_key": key}).Decode(&account)
+	// Another request may have completed the legacy backfill first.
+	if err != nil || result.MatchedCount == 0 {
+		var winner accountRecord
+		if err := collection.FindOne(ctx, bson.M{"owner_key": key}).Decode(&winner); err != nil {
+			return nil, err
+		}
+		return &winner, nil
 	}
-	if err := collection.FindOne(ctx, bson.M{"_id": account.ID}).Decode(&account); err != nil {
-		return nil, err
-	}
+	account.OwnerKey = key
 	return &account, nil
 }
 
@@ -127,7 +122,12 @@ func refreshExpiredPlanOverride(ctx context.Context, account *accountRecord) err
 	if err != nil {
 		return err
 	}
-	return collection.FindOne(ctx, bson.M{"_id": account.ID}).Decode(account)
+	var current accountRecord
+	if err := collection.FindOne(ctx, bson.M{"_id": account.ID}).Decode(&current); err != nil {
+		return err
+	}
+	*account = current
+	return nil
 }
 
 func effectiveTier(account accountRecord) string {
@@ -138,10 +138,8 @@ func effectiveTier(account accountRecord) string {
 }
 
 func enrollAccount(c *fiber.Ctx) error {
-	issuer, subject, err := owner(c)
-	if err != nil {
-		return problem(c, fiber.StatusUnauthorized, "human_identity_required", "A verified human identity is required")
-	}
+	issuer := c.Locals("account_issuer").(string)
+	subject := c.Locals("account_userid").(string)
 	collection := database.GetCollection(accountsCollection)
 	existing, err := findOwnerAccount(c.UserContext(), issuer, subject)
 	if err == nil {
@@ -152,11 +150,7 @@ func enrollAccount(c *fiber.Ctx) error {
 	}
 	now := time.Now().UTC()
 	account := accountRecord{ID: ownerObjectID(issuer, subject), Issuer: issuer, Subject: subject, OwnerKey: ownerKey(issuer, subject), Tier: "free", Status: "active", Scopes: append([]string(nil), freeScopes...), CreatedAt: now, UpdatedAt: now, Revision: 1, QuotaRevision: 1}
-	result, err := collection.UpdateOne(c.UserContext(), bson.M{"_id": account.ID}, bson.M{"$setOnInsert": bson.M{
-		"_id": account.ID, "issuer": account.Issuer, "subject": account.Subject, "owner_key": account.OwnerKey,
-		"tier": account.Tier, "status": account.Status, "scopes": account.Scopes, "created_at": account.CreatedAt,
-		"updated_at": account.UpdatedAt, "revision": account.Revision, "quota_revision": account.QuotaRevision,
-	}}, options.Update().SetUpsert(true))
+	result, err := collection.UpdateOne(c.UserContext(), bson.M{"_id": account.ID}, bson.M{"$setOnInsert": account}, options.Update().SetUpsert(true))
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
 			result = &mongo.UpdateResult{}
@@ -180,13 +174,12 @@ func enrollAccount(c *fiber.Ctx) error {
 func accountView(account accountRecord) fiber.Map {
 	tier := effectiveTier(account)
 	policy := tiers[tier]
-	groups := make(map[string]groupPolicy, len(policy.Groups))
-	for name, group := range policy.Groups {
-		groups[name] = group
-	}
 	assignments := make(map[string]string, len(operations))
 	costs := make(map[string]int64, len(operations))
 	for _, operation := range operations {
+		if operation.Scope == "" {
+			continue
+		}
 		assignments[operation.ID] = operation.Group
 		costs[operation.ID] = operation.Cost
 	}
@@ -194,7 +187,7 @@ func accountView(account accountRecord) fiber.Map {
 		"id": account.ID.Hex(), "tier": tier, "base_tier": account.Tier, "status": account.Status,
 		"policy": fiber.Map{
 			"total_units_per_minute": policy.TotalRate, "total_burst_units": policy.TotalBurst,
-			"groups": groups, "operation_groups": assignments, "operation_costs": costs,
+			"groups": policy.Groups, "operation_groups": assignments, "operation_costs": costs,
 			"app_cap": policy.AppCap, "keys_per_app_cap": policy.KeysPerApp, "key_default_expiry_days": 90, "key_max_expiry_days": 365,
 		},
 	}
@@ -205,20 +198,16 @@ func accountView(account accountRecord) fiber.Map {
 }
 
 func getAccount(c *fiber.Ctx) error {
-	account, err := ownerAccount(c)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return problem(c, fiber.StatusNotFound, "account_not_found", "Developer account has not been enrolled")
-	}
-	if err != nil {
-		return accountError(c, err)
-	}
-	for attempt := 0; attempt < 2; attempt++ {
+	for range 2 {
+		account, err := ownerAccount(c)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return problem(c, 404, "account_not_found", "Developer account has not been enrolled")
+		}
+		if err != nil {
+			return accountError(c, err)
+		}
 		snapshot, snapshotErr := readQuotaSnapshot(account.ID.Hex(), effectiveTier(*account), account.QuotaRevision)
 		if errors.Is(snapshotErr, errQuotaPolicyStale) {
-			account, err = ownerAccount(c)
-			if err != nil {
-				return accountError(c, err)
-			}
 			continue
 		}
 		if snapshotErr != nil {
@@ -241,33 +230,31 @@ func decodeBody(c *fiber.Ctx, destination any) error {
 	return json.Unmarshal(c.Body(), destination)
 }
 
-func parseAppID(c *fiber.Ctx) (primitiveObjectID, error) {
-	return parseObjectID(c.Params("appID"))
+func parseAppID(c *fiber.Ctx) (primitive.ObjectID, error) {
+	return primitive.ObjectIDFromHex(c.Params("appID"))
 }
 
-type primitiveObjectID = primitive.ObjectID
-
-func parseObjectID(value string) (primitive.ObjectID, error) {
-	return primitive.ObjectIDFromHex(value)
-}
-
-func withAccountTransaction(ctx context.Context, accountID primitive.ObjectID, callback func(mongo.SessionContext) (any, error)) (any, error) {
+func withAccountTransaction(ctx context.Context, accountID primitive.ObjectID, callback func(mongo.SessionContext, accountRecord) error) error {
 	session, err := database.Instance.Client.StartSession()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer session.EndSession(ctx)
 	transactionOptions := options.Transaction().SetReadConcern(readconcern.Snapshot()).SetWriteConcern(writeconcern.Majority())
-	return session.WithTransaction(ctx, func(sessionContext mongo.SessionContext) (any, error) {
-		result, err := database.GetCollection(accountsCollection).UpdateOne(sessionContext, bson.M{"_id": accountID, "status": "active"}, bson.M{"$inc": bson.M{"revision": 1}, "$set": bson.M{"updated_at": time.Now().UTC()}})
+	_, err = session.WithTransaction(ctx, func(sessionContext mongo.SessionContext) (any, error) {
+		// Serialize capped writes on the owner and use the plan from this transaction.
+		var account accountRecord
+		err := database.GetCollection(accountsCollection).FindOneAndUpdate(sessionContext,
+			bson.M{"_id": accountID, "status": "active"},
+			bson.M{"$inc": bson.M{"revision": 1}, "$set": bson.M{"updated_at": time.Now().UTC()}},
+			options.FindOneAndUpdate().SetReturnDocument(options.After),
+		).Decode(&account)
 		if err != nil {
 			return nil, err
 		}
-		if result.MatchedCount != 1 {
-			return nil, mongo.ErrNoDocuments
-		}
-		return callback(sessionContext)
+		return nil, callback(sessionContext, account)
 	}, transactionOptions)
+	return err
 }
 
 func appForOwner(c *fiber.Ctx, accountID, appID primitive.ObjectID) (*appRecord, error) {
@@ -291,18 +278,12 @@ func validateScopes(scopes, allowed []string) ([]string, error) {
 	if len(scopes) == 0 || len(scopes) > len(allowed) {
 		return nil, errors.New("at least one allowed scope is required")
 	}
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, scope := range allowed {
-		allowedSet[scope] = struct{}{}
-	}
-	seen := make(map[string]struct{}, len(scopes))
 	result := make([]string, 0, len(scopes))
 	for _, scope := range scopes {
-		if _, ok := allowedSet[scope]; !ok {
+		if !slices.Contains(allowed, scope) {
 			return nil, fmt.Errorf("scope %q is not available", scope)
 		}
-		if _, ok := seen[scope]; !ok {
-			seen[scope] = struct{}{}
+		if !slices.Contains(result, scope) {
 			result = append(result, scope)
 		}
 	}
@@ -314,8 +295,9 @@ func audit(ctx context.Context, accountID primitive.ObjectID, actor, action, tar
 	return err
 }
 
-func apiCredentialPepper() ([]byte, error) {
-	return apiCredentialPepperFor(apiCredentialPepperVersion())
+type keySigner struct {
+	version int
+	pepper  []byte
 }
 
 func apiCredentialPepperVersion() int {
@@ -330,15 +312,15 @@ func apiCredentialPepperVersion() int {
 	return version
 }
 
-func apiCredentialPepperFor(version int) ([]byte, error) {
-	if version < 1 {
-		return nil, nil
-	}
+func signerFor(version int) (keySigner, error) {
 	secret, err := util.GetOptionalSecret("developerAPI.keyPeppers." + strconv.Itoa(version))
 	if err != nil {
-		return nil, err
+		return keySigner{}, err
 	}
-	return []byte(secret), nil
+	if version < 1 || len(secret) < 32 {
+		return keySigner{}, errors.New("developer key issuance is not configured")
+	}
+	return keySigner{version, []byte(secret)}, nil
 }
 
 func primaryCollection(name string) *mongo.Collection {

@@ -18,6 +18,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/developerapi"
 	"github.com/travigo/travigo/pkg/elastic_client"
 	"github.com/travigo/travigo/pkg/stopservices"
 	"go.mongodb.org/mongo-driver/bson"
@@ -29,15 +30,15 @@ const stopServicesRouteTimeout = 20 * time.Second
 const stopMapResultLimit int64 = 2000
 
 func StopsRouter(router fiber.Router) {
-	router.Get("/", listStops)
+	developerapi.Get(router, "/", "stops.list", listStops)
 
-	router.Get("/search", searchStops)
+	developerapi.Get(router, "/search", "stops.search", searchStops)
 
-	router.Get("/:identifier/osm", getStopOSM)
-	router.Get("/:identifier/detailed", getStopDetailed)
-	router.Get("/:identifier", getStop)
-	router.Get("/:identifier/departures", getStopDepartures)
-	router.Get("/:identifier/arrivals", getStopArrivals)
+	developerapi.Get(router, "/:identifier/osm", "stops.osm", getStopOSM)
+	developerapi.Get(router, "/:identifier/detailed", "stops.detailed", getStopDetailed)
+	developerapi.Get(router, "/:identifier", "stops.get", getStop)
+	developerapi.Get(router, "/:identifier/departures", "stops.departures", getStopDepartures)
+	developerapi.Get(router, "/:identifier/arrivals", "stops.arrivals", getStopArrivals)
 }
 
 func listStops(c *fiber.Ctx) error {
