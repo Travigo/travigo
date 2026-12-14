@@ -7,7 +7,28 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/travigo/travigo/pkg/ctdf"
 )
+
+var stopModes = []string{
+	string(ctdf.TransportTypeBus), string(ctdf.TransportTypeCoach), string(ctdf.TransportTypeTram),
+	string(ctdf.TransportTypeTaxi), string(ctdf.TransportTypeTaxiBus), string(ctdf.TransportTypeRail),
+	string(ctdf.TransportTypeMetro), string(ctdf.TransportTypeFerry), string(ctdf.TransportTypeAirport),
+	string(ctdf.TransportTypeCableCar), string(ctdf.TransportTypeFunicular), string(ctdf.TransportTypeUnknown),
+}
+
+func canonicalStopMode(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if strings.EqualFold(value, "train") || strings.EqualFold(value, "railway") {
+		return string(ctdf.TransportTypeRail), nil
+	}
+	for _, mode := range stopModes {
+		if strings.EqualFold(value, mode) {
+			return mode, nil
+		}
+	}
+	return "", fmt.Errorf("unsupported transport_type %q. Use one of %s", value, strings.Join(stopModes, ", "))
+}
 
 type toolInput struct {
 	Country                   string   `json:"country,omitempty"`
@@ -51,7 +72,13 @@ func (in toolInput) values() (map[string]string, url.Values, error) {
 		if len(v) > 64 {
 			return nil, nil, fmt.Errorf("transport_type values must be at most 64 characters")
 		}
-		query.Add("transport_type", v)
+		for part := range strings.SplitSeq(v, ",") {
+			mode, err := canonicalStopMode(part)
+			if err != nil {
+				return nil, nil, err
+			}
+			query.Add("transport_type", mode)
+		}
 	}
 	for k, v := range map[string]string{"view": in.View, "datetime": in.Datetime, "path_format": in.PathFormat, "date": in.Date, "fare_cards": in.FareCards, "fare_rider": in.FareRider, "fare_media": in.FareMedia} {
 		if v != "" {
@@ -169,7 +196,7 @@ func inputSchema(d toolDefinition) map[string]any {
 		case "name":
 			props[f] = map[string]any{"type": "string", "minLength": 1, "maxLength": 200}
 		case "transport_type":
-			props[f] = map[string]any{"type": "array", "description": "Case-sensitive modes such as Rail, Bus, Coach, Metro, Tram, Ferry", "maxItems": 32, "items": map[string]any{"type": "string", "maxLength": 64}}
+			props[f] = map[string]any{"type": "array", "description": "Case-insensitive modes: " + strings.Join(stopModes, ", ") + ". For example, use [\"Rail\"] for trains. Train and railway also mean Rail.", "maxItems": 32, "items": map[string]any{"type": "string", "maxLength": 64}}
 		case "view":
 			var values []string
 			switch d.op {

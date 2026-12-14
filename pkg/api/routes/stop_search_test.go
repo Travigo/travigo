@@ -37,3 +37,12 @@ func TestMCPStationSearch(t *testing.T) {
 		require.Contains(t, raw, part)
 	}
 }
+
+func TestBarePlaceSearchIncludesExactStationNames(t *testing.T) {
+	query, err := json.Marshal(stopSearchQuery("Cambridge", nil, ""))
+	require.NoError(t, err)
+	for _, name := range []string{"cambridge rail station", "cambridge station"} {
+		require.Contains(t, string(query), `"PrimaryName.keyword":{"boost":35,"case_insensitive":true,"value":"`+name+`"}`)
+	}
+	require.NotContains(t, string(query), "TransportTypes.keyword")
+}

@@ -21,12 +21,20 @@ func stopSearchQuery(name string, modes []string, country string) fiber.Map {
 		fiber.Map{"term": fiber.Map{"PrimaryIdentifier.keyword": fiber.Map{"value": name, "boost": 100, "case_insensitive": true}}},
 		fiber.Map{"term": fiber.Map{"OtherIdentifiers.keyword": fiber.Map{"value": name, "boost": 60, "case_insensitive": true}}},
 	}
+	exactName := func(value string, boost int) fiber.Map {
+		return fiber.Map{"term": fiber.Map{"PrimaryName.keyword": fiber.Map{"value": value, "boost": boost, "case_insensitive": true}}}
+	}
 	for i, n := range names {
 		boost := []int{50, 35, 12}[i]
 		matches = append(matches,
-			fiber.Map{"term": fiber.Map{"PrimaryName.keyword": fiber.Map{"value": n, "boost": boost, "case_insensitive": true}}},
+			exactName(n, boost),
 			fiber.Map{"match_phrase_prefix": fiber.Map{"PrimaryName.search_as_you_type": fiber.Map{"query": n, "boost": len(names) - i}}},
 		)
+	}
+	// A bare place name should also find its station without boosting every
+	// street or stop that contains the same place name.
+	if len(names) == 1 {
+		matches = append(matches, exactName(normalized+" rail station", 35), exactName(normalized+" station", 35))
 	}
 	filters := []any{}
 	if len(modes) > 0 {

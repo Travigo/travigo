@@ -3,6 +3,8 @@ package mcpserver
 import (
 	"context"
 	"net/url"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -49,6 +51,24 @@ func TestRegisterToolsInMemory(t *testing.T) {
 	}
 	if gotOp != "stops.search" || gotQuery.Get("name") != "King's Cross" || len(gotPath) != 0 {
 		t.Fatalf("unexpected dispatch op=%q path=%v query=%v", gotOp, gotPath, gotQuery)
+	}
+	for _, mode := range []string{"Rail", "rail", "RAIL", "  rAiL\t", "Train", "RAILWAY"} {
+		gotQuery = nil
+		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "stops_search", Arguments: map[string]any{
+			"name": "Cambridge", "transport_type": []string{mode, " bus "},
+		}})
+		if err != nil || result.IsError || !slices.Equal(gotQuery["transport_type"], []string{"Rail", "Bus"}) {
+			t.Fatalf("mode %q dispatched %v, result %v, err %v", mode, gotQuery, result, err)
+		}
+	}
+	for _, mode := range []string{"hovercraft", "  "} {
+		gotOp = ""
+		result, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "stops_search", Arguments: map[string]any{
+			"name": "Cambridge", "transport_type": []string{"Rail", mode},
+		}})
+		if err != nil || !result.IsError || gotOp != "" || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, "Rail") {
+			t.Fatalf("mode %q should return supported values without dispatch, got %v, %v, %q", mode, result, err, gotOp)
+		}
 	}
 	for name, op := range map[string]string{
 		"stop_get": "stops.get", "stop_departures": "stops.departures", "stop_arrivals": "stops.arrivals",
@@ -101,5 +121,14 @@ func TestToolInputBoundsAndParameterMapping(t *testing.T) {
 	}
 	if path["origin"] != "origin" || path["destination"] != "destination" || q.Get("count") != "5" || q.Get("max_changes") != "2" || q.Get("include_fares") != "true" {
 		t.Fatalf("unexpected mapping path=%v query=%v", path, q)
+	}
+}
+
+func TestStopModeCanonicalValues(t *testing.T) {
+	for _, mode := range stopModes {
+		_, q, err := (toolInput{TransportType: []string{strings.ToLower(mode) + ", Metro"}}).values()
+		if err != nil || !slices.Equal(q["transport_type"], []string{mode, "Metro"}) {
+			t.Errorf("mode %q produced %v, %v", mode, q, err)
+		}
 	}
 }

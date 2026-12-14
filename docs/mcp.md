@@ -43,6 +43,13 @@ through the web API. A missing scope returns HTTP 403.
 | `stop_service_alerts`, `matching_service_alerts` | Check disruptions at a stop or across identifiers |
 | `journey_plan` | Plan between stop IDs or longitude,latitude pairs with optional fares |
 
+For example, `stops_search` accepts `{"name":"Cambridge","transport_type":["rail"]}`.
+Modes are case-insensitive and surrounding whitespace is ignored. Supported
+values are Bus, Coach, Tram, Taxi, TaxiBus, Rail, Metro, Ferry, Airport,
+CableCar, Funicular and UNKNOWN. Both train and railway map to Rail.
+Omit the filter to search all modes. A blank or unsupported entry returns
+a tool error listing the supported modes.
+
 The server limits requests to 64 KiB and transport results to 512 KiB.
 Oversized results return a tool error. Use a narrower query or compact board.
 Board counts are capped at 100 and plans at 20. Planner inputs allow up to
