@@ -70,6 +70,11 @@ func TestStreamableHTTP(t *testing.T) {
 		require.Equal(t, 200, w.Code, w.Body.String())
 		require.Contains(t, w.Body.String(), pair[1])
 	}
+	privateCall := `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"saved_list","arguments":{}}}`
+	denied := request("/", privateCall, "test", "")
+	require.Contains(t, denied.Body.String(), "mcp/www_authenticate")
+	require.Contains(t, denied.Body.String(), "personal:read")
+	require.NotContains(t, denied.Body.String(), "auth0|test")
 	require.Len(t, store.Keys(), 2)
 	redis_client.AdmissionClient = nil
 	require.Contains(t, request("/", call, "test", "").Body.String(), "temporarily unavailable")

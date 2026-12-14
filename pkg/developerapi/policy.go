@@ -181,24 +181,35 @@ func AdmitMCP(userHash, operationID string) (release func(), retryAfterSeconds i
 	if userHash == "" {
 		return nil, 0, errors.New("missing MCP identity")
 	}
+	// Account tools share the MCP lookup bucket. Keep them out of the
+	// developer key operation list and public OpenAPI contract.
+	switch operationID {
+	case "saved_list", "commutes_list", "notifications_list", "saved_create", "commutes_create", "notifications_create",
+		"saved_update", "commutes_update", "notifications_update", "saved_delete", "commutes_delete", "notifications_delete":
+		return admitMCPOperation(userHash, operationPolicy{ID: operationID, Group: "lookups", Cost: 1})
+	}
 	for _, op := range operations {
 		if op.ID != operationID || op.Scope == "" {
 			continue
 		}
-		result, err := admitTier("travigo:mcp:quota:", userHash, "free", 1, &op)
-		if err != nil {
-			return nil, 0, err
-		}
-		if !result.Admitted {
-			return nil, max(1, result.RetryAfterSeconds), nil
-		}
-		release, ok := acquireTransportCapacity(op.Group)
-		if !ok {
-			return nil, 0, errors.New("MCP transport at capacity")
-		}
-		return release, 0, nil
+		return admitMCPOperation(userHash, op)
 	}
 	return nil, 0, errors.New("invalid MCP operation")
+}
+
+func admitMCPOperation(userHash string, op operationPolicy) (func(), int64, error) {
+	result, err := admitTier("travigo:mcp:quota:", userHash, "free", 1, &op)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !result.Admitted {
+		return nil, max(1, result.RetryAfterSeconds), nil
+	}
+	release, ok := acquireTransportCapacity(op.Group)
+	if !ok {
+		return nil, 0, errors.New("MCP transport at capacity")
+	}
+	return release, 0, nil
 }
 
 func admitTier(namespace, accountID, tier string, revision int64, operation *operationPolicy) (admissionResult, error) {

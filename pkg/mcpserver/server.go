@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/api/routes"
 	"github.com/travigo/travigo/pkg/developerapi"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
@@ -19,42 +20,48 @@ type transportFunc func(context.Context, string, map[string]string, url.Values) 
 
 func transportQuery(transport transportFunc) queryFunc {
 	return func(ctx context.Context, operation string, params map[string]string, query url.Values) (*mcp.CallToolResult, error) {
-		user := userKey(ctx)
-		outcome := "unavailable"
-		if user != "" && redis_client.Client != nil {
-			defer func() {
-				if err := recordUsage(redis_client.Client, time.Now(), user, operation, outcome); err != nil {
-					log.Warn().Msg("Could not record MCP usage")
-				}
-			}()
-		}
-		release, retry, err := developerapi.AdmitMCP(user, operation)
-		if err != nil {
-			return toolFailure("Transport queries are temporarily unavailable."), nil
-		}
-		if retry > 0 {
-			outcome = "throttled"
-			return toolFailure(fmt.Sprintf("Rate limit reached. Retry in %d seconds.", retry)), nil
-		}
-		defer release()
-		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-		defer cancel()
-		status, body := transport(ctx, operation, params, query)
-		result := transportResult(status, body)
-		switch {
-		case !result.IsError:
-			outcome = "success"
-		case status == 404:
-			outcome = "not_found"
-		case status == 400 || status == 422:
-			outcome = "invalid"
-		case status == 200 && len(body) > 512<<10:
-			outcome = "too_large"
-		default:
-			outcome = "error"
-		}
-		return result, nil
+		return runAdmitted(ctx, operation, func(ctx context.Context) (int, *mcp.CallToolResult) {
+			status, body := transport(ctx, operation, params, query)
+			return status, transportResult(status, body)
+		}), nil
 	}
+}
+
+func runAdmitted(ctx context.Context, operation string, run func(context.Context) (int, *mcp.CallToolResult)) *mcp.CallToolResult {
+	user := userKey(ctx)
+	outcome := "unavailable"
+	if user != "" && redis_client.Client != nil {
+		defer func() {
+			if err := recordUsage(redis_client.Client, time.Now(), user, operation, outcome); err != nil {
+				log.Warn().Msg("Could not record MCP usage")
+			}
+		}()
+	}
+	release, retry, err := developerapi.AdmitMCP(user, operation)
+	if err != nil {
+		return toolFailure("Transport queries are temporarily unavailable.")
+	}
+	if retry > 0 {
+		outcome = "throttled"
+		return toolFailure(fmt.Sprintf("Rate limit reached. Retry in %d seconds.", retry))
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	status, result := run(ctx)
+	switch {
+	case !result.IsError:
+		outcome = "success"
+	case status == 404:
+		outcome = "not_found"
+	case status == 400 || status == 422:
+		outcome = "invalid"
+	case status == 200:
+		outcome = "too_large"
+	default:
+		outcome = "error"
+	}
+	return result
 }
 
 func toolFailure(message string) *mcp.CallToolResult {
@@ -81,6 +88,7 @@ func transportResult(status int, body []byte) *mcp.CallToolResult {
 func newHandler(a *auth, query queryFunc) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "travigo", Version: "1.0.0"}, nil)
 	registerTools(server, query)
+	registerAccountTools(server, a, routes.NewMCPAccountTransport())
 	endpoint := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10, PropagateRequestCancellation: true,
 	})

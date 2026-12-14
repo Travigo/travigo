@@ -48,9 +48,9 @@ func listCommutes(c *fiber.Ctx) error {
 }
 
 func createCommute(c *fiber.Ctx) error {
-	request, response := parseAndValidateCommuteRequest(c)
-	if response != nil {
-		return response
+	request, problem := parseAndValidateCommuteRequest(c)
+	if problem != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": problem})
 	}
 	userID := c.Locals("account_userid").(string)
 	now := time.Now()
@@ -74,9 +74,9 @@ func createCommute(c *fiber.Ctx) error {
 }
 
 func updateCommute(c *fiber.Ctx) error {
-	request, response := parseAndValidateCommuteRequest(c)
-	if response != nil {
-		return response
+	request, problem := parseAndValidateCommuteRequest(c)
+	if problem != "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": problem})
 	}
 	commute := ctdf.UserCommute{}
 	err := database.GetCollection("user_commutes").FindOneAndUpdate(
@@ -112,20 +112,20 @@ func deleteCommute(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"success": true})
 }
 
-func parseAndValidateCommuteRequest(c *fiber.Ctx) (commuteRequest, error) {
+func parseAndValidateCommuteRequest(c *fiber.Ctx) (commuteRequest, string) {
 	request := commuteRequest{}
 	if err := c.BodyParser(&request); err != nil {
-		return commuteRequest{}, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid commute"})
+		return commuteRequest{}, "Invalid commute"
 	}
 	if message := validateCommuteRequest(request); message != "" {
-		return commuteRequest{}, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": message})
+		return commuteRequest{}, message
 	}
 	for _, stopRef := range []string{request.OriginRef, request.DestinationRef} {
-		if _, err := dataaggregator.Lookup[*ctdf.Stop](query.Stop{Identifier: stopRef}); err != nil {
-			return commuteRequest{}, c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("Unknown commute stop %q", stopRef)})
+		if stop, err := dataaggregator.Lookup[*ctdf.Stop](query.Stop{Identifier: stopRef}); err != nil || stop == nil {
+			return commuteRequest{}, fmt.Sprintf("Unknown commute stop %q", stopRef)
 		}
 	}
-	return request, nil
+	return request, ""
 }
 
 func validateCommuteRequest(request commuteRequest) string {

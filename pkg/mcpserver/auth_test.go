@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestProtectedResourceMetadata(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Resource != a.resource || len(got.AuthorizationServers) != 1 || got.AuthorizationServers[0] != a.issuer || len(got.BearerMethodsSupported) != 1 || got.BearerMethodsSupported[0] != "header" || len(got.ScopesSupported) != 1 || got.ScopesSupported[0] != "transport:read" {
+	if got.Resource != a.resource || len(got.AuthorizationServers) != 1 || got.AuthorizationServers[0] != a.issuer || len(got.BearerMethodsSupported) != 1 || got.BearerMethodsSupported[0] != "header" || !slices.Equal(got.ScopesSupported, []string{"transport:read", "personal:read", "personal:create", "personal:update", "personal:delete"}) {
 		t.Fatalf("unexpected metadata: %+v", got)
 	}
 }
@@ -133,12 +134,12 @@ func TestProtectMissingBearerChallengesResourceMetadata(t *testing.T) {
 }
 
 func TestUserKeyIsStableAndIssuerScoped(t *testing.T) {
-	ctx := context.WithValue(context.Background(), identityContextKey{}, identity{"https://issuer/", "user"})
+	ctx := context.WithValue(context.Background(), identityContextKey{}, identity{"https://issuer/", "user", "transport:read"})
 	key := userKey(ctx)
 	if key == "" || key != userKey(ctx) {
 		t.Fatal("key should be stable and nonempty")
 	}
-	other := context.WithValue(context.Background(), identityContextKey{}, identity{"https://other/", "user"})
+	other := context.WithValue(context.Background(), identityContextKey{}, identity{"https://other/", "user", "transport:read"})
 	if userKey(other) == key {
 		t.Fatal("different issuers must produce different keys")
 	}

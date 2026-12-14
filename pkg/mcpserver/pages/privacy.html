@@ -5,6 +5,10 @@
 <h2>What happens when you ask a question</h2>
 <p>ChatGPT sends the tool arguments needed for a lookup. These may include stop names, identifiers, dates, times, coordinates, age and fare preferences. Use public stops instead of private addresses where possible. Travigo processes the request and returns transport results to ChatGPT. The MCP server does not store a chat history.</p>
 <p>OpenAI processes your conversation and results under its own policies. Cloudflare, Auth0, hosting providers and transport data providers may process connection details or relevant parts of a request to deliver and protect the service.</p>
+<h2>Optional account access</h2>
+<p>If you allow personal reads, Travigo can share your saved stops and journeys, commute names, travel days and times, and notification rules with ChatGPT. These details may reveal regular travel patterns.</p>
+<p>You can grant separate permissions to add, edit or delete saved stops and journeys, commutes and notification rules in your account. Your client controls whether it asks before each change.</p>
+<p>New entries are stored in your Travigo account. Commutes and notification rules may trigger notifications through your configured channels. Manage or delete entries in Travigo. Disconnecting ChatGPT does not remove these entries or stop existing notifications.</p>
 <h2>Analytics and logs</h2>
 <p>Travigo keeps daily totals by tool and outcome and approximate user counts for up to 30 days to understand demand and reliability. These analytics exclude query text, exact routes and individual account records.</p>
 <p>Separate operational logs can include network addresses, request times, stop identifiers, status codes and diagnostic details. They support service delivery, security and troubleshooting. Their retention depends on the relevant system and provider and is separate from the 30-day analytics period. Disconnecting the plugin stops future access through that connection. It does not delete your Travigo account, provider logs or ChatGPT history.</p>

@@ -30,7 +30,7 @@ type auth struct {
 	validate func(context.Context, string) (*validator.ValidatedClaims, error)
 }
 
-type identity struct{ issuer, subject string }
+type identity struct{ issuer, subject, scope string }
 type identityContextKey struct{}
 
 // newAuth configures an Auth0 RS256 validator for the MCP resource.
@@ -98,7 +98,7 @@ func (a *auth) protect(next http.Handler) http.Handler {
 			http.Error(w, "The transport:read scope is required", http.StatusForbidden)
 			return
 		}
-		id := identity{issuer: claims.RegisteredClaims.Issuer, subject: claims.RegisteredClaims.Subject}
+		id := identity{issuer: claims.RegisteredClaims.Issuer, subject: claims.RegisteredClaims.Subject, scope: custom.Scope}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityContextKey{}, id)))
 	})
 }
@@ -128,7 +128,7 @@ func (a *auth) metadata(w http.ResponseWriter, _ *http.Request) {
 		AuthorizationServers   []string `json:"authorization_servers"`
 		BearerMethodsSupported []string `json:"bearer_methods_supported"`
 		ScopesSupported        []string `json:"scopes_supported"`
-	}{a.resource, []string{a.issuer}, []string{"header"}, []string{"transport:read"}})
+	}{a.resource, []string{a.issuer}, []string{"header"}, []string{"transport:read", personalRead, personalCreate, personalUpdate, personalDelete}})
 }
 
 func userKey(ctx context.Context) string {

@@ -11,7 +11,7 @@
       "interface": {
         "displayName": "Travigo",
         "shortDescription": "Live departures and trip plans",
-        "longDescription": "Find stops, check arrivals and departures, follow live journeys and see service alerts. Plan routes with optional fare estimates using your Travigo account.",
+        "longDescription": "Find stops, check live boards and plan journeys with fare estimates. With your permission, view, add, edit or remove saved stops and journeys, commutes and notification rules.",
         "developerName": "Aaron Claydon",
         "category": "Travel",
         "logo": "./assets/travigo.png",
@@ -90,7 +90,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Initial public release with 11 read-only transport tools, Travigo sign-in, station search, live boards, service alerts and journey planning with optional fare estimates."
+        "release_notes": "Initial release with 11 public transport lookups, 12 account tools and separate permissions to read, create, edit and delete entries."
       }
     }
   }

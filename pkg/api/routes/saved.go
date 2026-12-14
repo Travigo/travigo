@@ -27,12 +27,16 @@ func SavedRouter(router fiber.Router) {
 }
 
 func listSavedObjects(c *fiber.Ctx) error {
+	return listSavedObjectsWithOptions(c, false)
+}
+
+func listSavedObjectsWithOptions(c *fiber.Ctx, compact bool) error {
 	userID := c.Locals("account_userid").(string)
 
 	var savedObjects []*ctdf.SavedObject
 
 	collection := database.GetCollection("saved_objects")
-	cursor, err := collection.Find(context.Background(), bson.M{"userid": userID}, options.Find().SetSort(bson.D{
+	cursor, err := collection.Find(c.UserContext(), bson.M{"userid": userID}, options.Find().SetSort(bson.D{
 		{Key: "type", Value: 1},
 		{Key: "objectidentifier", Value: 1},
 	}))
@@ -43,7 +47,8 @@ func listSavedObjects(c *fiber.Ctx) error {
 		})
 	}
 
-	for cursor.Next(context.Background()) {
+	defer cursor.Close(c.UserContext())
+	for cursor.Next(c.UserContext()) {
 		var savedObject *ctdf.SavedObject
 		err := cursor.Decode(&savedObject)
 		if err != nil {
@@ -56,6 +61,12 @@ func listSavedObjects(c *fiber.Ctx) error {
 		savedObjects = append(savedObjects, savedObject)
 	}
 
+	if err := cursor.Err(); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to load saved objects"})
+	}
+	if compact {
+		return c.JSON(compactSavedObjects(savedObjects))
+	}
 	if c.Query("view") == "web" {
 		for _, savedObject := range savedObjects {
 			if err := populateSavedObject(savedObject); err != nil {
@@ -242,6 +253,42 @@ func createSavedObject(c *fiber.Ctx) error {
 	}
 
 	return writeSavedObject(c, &savedObject)
+}
+
+// The saved ID is derived from its target. Replace both in one update so a
+// failed edit never removes the old save or consumes another quota slot.
+func replaceSavedObject(c *fiber.Ctx) error {
+	var item ctdf.SavedObject
+	if err := c.BodyParser(&item); err != nil || (item.Type != "Stop" && item.Type != "Journey") || item.ObjectIdentifier == "" {
+		return c.SendStatus(400)
+	}
+	user := c.Locals("account_userid").(string)
+	oldID := c.Params("identifier")
+	newID := buildSavedObjectPrimaryIdentifier(user, item.Type, item.ObjectIdentifier)
+	collection := database.GetCollection("saved_objects")
+	ctx := c.UserContext()
+	if newID != oldID {
+		err := collection.FindOne(ctx, bson.M{"userid": user, "primaryidentifier": newID}).Err()
+		if err == nil {
+			return c.SendStatus(409)
+		}
+		if err != mongo.ErrNoDocuments {
+			return c.SendStatus(500)
+		}
+	}
+	result, err := collection.UpdateOne(ctx, bson.M{"userid": user, "primaryidentifier": oldID}, bson.M{"$set": bson.M{
+		"primaryidentifier": newID, "type": item.Type, "objectidentifier": item.ObjectIdentifier,
+	}})
+	if mongo.IsDuplicateKeyError(err) {
+		return c.SendStatus(409)
+	}
+	if err != nil {
+		return c.SendStatus(500)
+	}
+	if result.MatchedCount == 0 {
+		return c.SendStatus(404)
+	}
+	return c.JSON(fiber.Map{"success": true})
 }
 
 func writeSavedObject(c *fiber.Ctx, savedObject *ctdf.SavedObject) error {

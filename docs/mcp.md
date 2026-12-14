@@ -4,7 +4,7 @@ Run `travigo mcp run` as an independent Helm release using the existing image.
 Terminate TLS at the ingress for `mcp.travigo.app`. The canonical Streamable
 HTTP endpoint and OAuth resource are both `https://mcp.travigo.app`.
 Use the official Go SDK in stateless JSON mode so replicas need no affinity.
-Only health checks and OAuth protected resource metadata are public.
+Public routes include health, discovery, information pages and domain proof.
 Require authentication before initialization, discovery and every tool call.
 
 Use the existing Travigo Auth0 tenant for interactive login and consent.
@@ -16,7 +16,7 @@ Advertise the issuer via RFC 9728 and point bearer challenges at discovery.
 Expose the 11 documented developer transport GET operations as read-only
 tools. Use typed inputs and a fixed mapping to the same Go handlers in a
 private Fiber app without a listener. No caller-supplied URLs, headers,
-account data, staff actions or arbitrary route dispatch. Bound results and
+account IDs, staff actions or arbitrary route dispatch. Bound results and
 return safe errors. Apply the existing free-tier Redis bucket policy per
 hashed user in a separate MCP namespace, failing closed on admission errors.
 Use the same data dependencies as web-api. Deploy and roll back independently.
@@ -32,7 +32,8 @@ The client reads `/.well-known/oauth-protected-resource`, discovers Auth0
 and starts authorization code login with PKCE S256. The user signs in with
 their existing Travigo identity. The client sends the resulting access token
 in the Authorization header on each POST to `/`. There is no token exchange
-through the web API. A missing scope returns HTTP 403.
+through the web API. A missing transport scope returns HTTP 403. Optional personal permissions
+are checked on each tool call.
 
 | Tools | Use |
 | --- | --- |
@@ -42,6 +43,10 @@ through the web API. A missing scope returns HTTP 403.
 | `journey_get`, `realtime_journey_get` | Inspect scheduled and live journey details |
 | `stop_service_alerts`, `matching_service_alerts` | Check disruptions at a stop or across identifiers |
 | `journey_plan` | Plan between stop IDs or longitude,latitude pairs with optional fares |
+| `saved_list`, `commutes_list`, `notifications_list` | Read your saved objects, commute schedules or notification rules |
+| `saved_create`, `commutes_create`, `notifications_create` | Save a stop or journey, create a commute or add a notification rule |
+| `saved_update`, `commutes_update`, `notifications_update` | Replace one saved target, commute or notification rule |
+| `saved_delete`, `commutes_delete`, `notifications_delete` | Remove one entry from the signed-in account |
 
 For example, `stops_search` accepts `{"name":"Cambridge","transport_type":["rail"]}`.
 Modes are case-insensitive and surrounding whitespace is ignored. Supported
@@ -86,7 +91,7 @@ app quotas. The service keeps no conversation history.
    configure the same dependencies and run `travigo mcp run --listen 127.0.0.1:8080`.
 5. Verify DNS and TLS, then run the checks below. Expect HTTP 200 for
    metadata and HTTP 401 with a resource metadata challenge for the POST.
-   Connect from a fresh OAuth client, verify consent, list 11 tools, search
+   Connect from a fresh OAuth client, verify consent, list 23 tools, search
    for Waterloo and request departures using a returned stop ID. Check
    journey planning against a known route. Health only checks the HTTP process.
    Roll back the MCP Helm release independently if these checks fail.
@@ -95,6 +100,44 @@ app quotas. The service keeps no conversation history.
 curl -i https://mcp.travigo.app/.well-known/oauth-protected-resource
 curl -i -X POST https://mcp.travigo.app/
 ```
+
+## Personal account tools
+
+1. Add four permissions on the Auth0 API for `https://mcp.travigo.app`.
+   Use `personal:read` for saved stops and journeys, commutes and notification
+   subscriptions. Use `personal:create` to add entries, `personal:update` to
+   replace them and `personal:delete` to remove them. Keep
+   `transport:read` as the only required API permission for transport tools.
+   Enable delegated user consent for the additional scopes on the MCP client.
+   The four optional permissions are independent. A tool-level OAuth challenge
+   requests the missing permission. Clients without incremental consent must
+   reconnect with the requested scopes. Never grant a machine account access.
+2. Refresh the client's tools. Test transport-only access and then each
+   optional scope independently with a test account. Check that changes
+   appear in the same account in Travigo. Verify delivery separately with
+   a test device. Creating a rule does not register a device.
+
+Use primary IDs returned by Travigo. For example, `saved_create` takes
+`{"kind":"Stop","id":"<stop ID>"}`. Commutes use `origin`, `destination`,
+`name`, `days`, `arrive_by` and `return_at` in local HH:MM. Commutes can
+trigger travel alerts automatically. Notifications take a Stop, Service or
+Journey with an event and full weekday names. Select at least one alert type
+for service alerts. Live events require a journey and platform events require
+stops on that journey.
+
+For edits and deletions, match one entry from the relevant list and pass
+its top-level `id` as `record_id`. Ask the user if the match is ambiguous.
+Deletes take only `record_id`. Updates also require the complete create
+payload, including the settings to preserve. Editing a save changes its
+target and therefore its record ID. Refresh the list before the next change.
+An already-saved target returns a conflict without replacing the original.
+
+Writes apply immediately. Updates and deletes are marked as destructive.
+The client controls approval prompts and may allow calls without a prompt.
+The server takes the account ID from the authenticated token and returns
+only a success flag after a write. Check the account before retrying an
+uncertain result to avoid duplicate commutes or notifications. No account
+routes are exposed to developer keys. Device configuration remains in Travigo.
 
 ## Public distribution and usage
 
