@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/railclasses"
+	"github.com/travigo/travigo/pkg/realtime/railformation"
 	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
 )
@@ -510,16 +511,32 @@ func ApplyRailDetailed(ctx context.Context, realtimeJourney *ctdf.RealtimeJourne
 		return
 	}
 
-	detailedRailInformation, err := GetRailDetailed(ctx, realtimeJourney.PrimaryIdentifier)
+	allocation, allocationErr, loading, loadingErr := getRailDetailedParts(ctx, realtimeJourney.PrimaryIdentifier)
+	detailedRailInformation, err := mergeRailDetailedParts(allocation, allocationErr, loading, loadingErr)
 	if err == nil {
+		if allocationErr == nil {
+			detailedRailInformation.Formations = railformation.BuildRailTrainFormations(
+				detailedRailInformation.Trains,
+				realtimeJourney.Journey,
+				realtimeJourney.JourneyRunDate,
+			)
+		}
 		realtimeJourney.DetailedRailInformation = detailedRailInformation
 	}
 }
 
 func GetRailDetailed(ctx context.Context, identifier string) (ctdf.JourneyDetailedRail, error) {
+	allocation, allocationErr, loading, loadingErr := getRailDetailedParts(ctx, identifier)
+	return mergeRailDetailedParts(allocation, allocationErr, loading, loadingErr)
+}
+
+func getRailDetailedParts(ctx context.Context, identifier string) (ctdf.JourneyDetailedRail, error, ctdf.JourneyDetailedRail, error) {
 	allocation, allocationErr := getRailDetailedPart(ctx, "allocation", identifier)
 	loading, loadingErr := getRailDetailedPart(ctx, "loading", identifier)
+	return allocation, allocationErr, loading, loadingErr
+}
 
+func mergeRailDetailedParts(allocation ctdf.JourneyDetailedRail, allocationErr error, loading ctdf.JourneyDetailedRail, loadingErr error) (ctdf.JourneyDetailedRail, error) {
 	if allocationErr != nil && loadingErr != nil {
 		return ctdf.JourneyDetailedRail{}, allocationErr
 	}
@@ -559,9 +576,15 @@ func decodeRailDetailedPart(raw string, allocation bool) (ctdf.JourneyDetailedRa
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return ctdf.JourneyDetailedRail{}, err
 	}
-	if allocation && !stored.Enriched {
+	if allocation {
+		stored.Formations = nil
+		if stored.Enriched {
+			stored.Trains = mergeIdenticalRailAllocations(stored.Trains)
+			return stored.JourneyDetailedRail, nil
+		}
 		// Older allocation keys remain readable until rewritten or expired.
-		return enrichRailDetailedAllocation(stored.JourneyDetailedRail), nil
+		stored.Trains = NormalizeRailTrainAllocations(stored.Trains)
+		return stored.JourneyDetailedRail, nil
 	}
 	return stored.JourneyDetailedRail, nil
 }
@@ -659,16 +682,130 @@ func mergeRailDetailed(allocation ctdf.JourneyDetailedRail, loading ctdf.Journey
 	merged := allocation
 
 	for _, loadingTrain := range loading.Trains {
+		matched := false
+		for trainIndex := range merged.Trains {
+			train := &merged.Trains[trainIndex]
+			matchingCarriages := railTrainMatchingLoadingCarriages(*train, loadingTrain)
+			if len(matchingCarriages) == 0 {
+				continue
+			}
+			matchedLoadingTrain := loadingTrain
+			matchedLoadingTrain.Carriages = matchingCarriages
+			mergeRailTrainLoading(train, matchedLoadingTrain)
+			matched = true
+		}
+		if matched {
+			continue
+		}
+
+		if loadingTrain.ID != "" {
+			matchingTrainIndex := -1
+			matchingTrainCount := 0
+			for trainIndex := range merged.Trains {
+				if merged.Trains[trainIndex].ID != loadingTrain.ID {
+					continue
+				}
+				matchingTrainIndex = trainIndex
+				matchingTrainCount++
+			}
+			if matchingTrainCount > 0 {
+				if railTrainHasStableCarriageIdentifiers(loadingTrain) {
+					// The unit is known, but its coach identities do not match an
+					// allocation row. Keep it unmapped instead of joining by position.
+					continue
+				}
+				// Positional coach readings are safe only when there is one
+				// matching allocation row with the same complete layout.
+				if matchingTrainCount == 1 && positionOnlyRailOccupancyTrain(loadingTrain) &&
+					len(merged.Trains[matchingTrainIndex].Carriages) == len(loadingTrain.Carriages) {
+					mergeRailTrainLoading(&merged.Trains[matchingTrainIndex], loadingTrain)
+				}
+				continue
+			}
+		}
+		if railTrainHasStableCarriageIdentifiers(loadingTrain) {
+			// Preserve an identified loading row when no allocated unit matches;
+			// never infer its coach identity from position or add it to this layout.
+			continue
+		}
+
 		trainIndex := matchingRailTrainIndex(merged.Trains, loadingTrain)
 		if trainIndex >= 0 {
 			mergeRailTrainLoading(&merged.Trains[trainIndex], loadingTrain)
 			continue
 		}
 
-		merged.Trains = append(merged.Trains, loadingTrain)
+		// Unmatched loading rows remain in the separate Redis overlay; they
+		// must not become allocated units for this journey.
+		continue
 	}
 
 	return merged
+}
+
+func railTrainMatchingLoadingCarriages(train, loading ctdf.RailTrain) []ctdf.RailCarriage {
+	if train.ID != loading.ID || len(loading.Carriages) == 0 {
+		return nil
+	}
+	matches := make([]ctdf.RailCarriage, 0, len(loading.Carriages))
+	for _, carriage := range loading.Carriages {
+		if carriage.ID == "" && carriage.VehicleID == "" {
+			continue
+		}
+
+		found := false
+		for _, candidate := range train.Carriages {
+			if carriage.ID != "" && candidate.ID != "" && candidate.ID != carriage.ID {
+				continue
+			}
+			if carriage.VehicleID != "" && candidate.VehicleID != "" && candidate.VehicleID != carriage.VehicleID {
+				continue
+			}
+			if (carriage.ID != "" && candidate.ID == carriage.ID) ||
+				(carriage.VehicleID != "" && candidate.VehicleID == carriage.VehicleID) {
+				found = true
+				break
+			}
+		}
+		if found {
+			matches = append(matches, carriage)
+		}
+	}
+	return matches
+}
+
+// mergeRailDetailedLoading accumulates occupancy readings by unit identity.
+// Unlike allocation merging, a new coach ID is valid data and must be kept.
+func mergeRailDetailedLoading(current, loading ctdf.JourneyDetailedRail) ctdf.JourneyDetailedRail {
+	merged := current
+	for _, loadingTrain := range loading.Trains {
+		trainIndex := -1
+		if loadingTrain.ID != "" {
+			for index := range merged.Trains {
+				if merged.Trains[index].ID == loadingTrain.ID {
+					trainIndex = index
+					break
+				}
+			}
+		} else {
+			trainIndex = matchingRailTrainIndex(merged.Trains, loadingTrain)
+		}
+		if trainIndex >= 0 {
+			mergeRailTrainLoading(&merged.Trains[trainIndex], loadingTrain)
+			continue
+		}
+		merged.Trains = append(merged.Trains, loadingTrain)
+	}
+	return merged
+}
+
+func railTrainHasStableCarriageIdentifiers(train ctdf.RailTrain) bool {
+	for _, carriage := range train.Carriages {
+		if carriage.ID != "" || carriage.VehicleID != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func matchingRailTrainIndex(trains []ctdf.RailTrain, loadingTrain ctdf.RailTrain) int {
@@ -704,10 +841,17 @@ func matchingRailTrainIndex(trains []ctdf.RailTrain, loadingTrain ctdf.RailTrain
 	}
 
 	if loadingTrain.Position > 0 {
+		matchingPosition := -1
 		for trainIndex := range trains {
 			if trains[trainIndex].Position == loadingTrain.Position {
-				return trainIndex
+				if matchingPosition >= 0 {
+					return -1
+				}
+				matchingPosition = trainIndex
 			}
+		}
+		if matchingPosition >= 0 {
+			return matchingPosition
 		}
 	}
 
@@ -759,7 +903,7 @@ func mergeRailTrainLoading(train *ctdf.RailTrain, loading ctdf.RailTrain) {
 		if !found && loadingCarriage.VehicleID != "" {
 			carriageIndex, found = vehicleIndexes[loadingCarriage.VehicleID]
 		}
-		if !found && loadingCarriage.VehiclePosition > 0 {
+		if !found && loadingCarriage.ID == "" && loadingCarriage.VehicleID == "" && loadingCarriage.VehiclePosition > 0 {
 			carriageIndex, found = positionIndexes[loadingCarriage.VehiclePosition]
 		}
 		if found {

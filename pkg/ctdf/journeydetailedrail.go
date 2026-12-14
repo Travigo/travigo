@@ -4,6 +4,8 @@ import "time"
 
 type JourneyDetailedRail struct {
 	Trains []RailTrain `groups:"detailed,web-journey,web-journey-realtime"`
+	// Formations are derived for API responses from the persisted train windows.
+	Formations []RailTrainFormation `groups:"detailed,web-journey,web-journey-realtime" bson:",omitempty"`
 
 	Seating []JourneyDetailedRailSeating `groups:"detailed,web-journey,web-journey-realtime"`
 
@@ -26,11 +28,16 @@ type RailTrain struct {
 
 	AllocationSequence int `groups:"detailed,web-journey,web-journey-realtime"`
 	// Keep each provider allocation window available to journey views. One
-	// physical train can have several consecutive allocations when a journey
-	// crosses a stop where the consist could change.
-	ValidFrom  string `groups:"detailed,web-journey,web-journey-realtime"`
-	ValidUntil string `groups:"detailed,web-journey,web-journey-realtime"`
-	Reversed   bool   `groups:"detailed,web-journey,web-journey-realtime"`
+	// physical train can have several allocations when a journey crosses a stop
+	// where the consist could change. The time fields preserve the source
+	// boundary; stop refs identify the corresponding journey calls. The
+	// top-level validity fields mirror the first window for older consumers.
+	ValidFrom         string                      `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntil        string                      `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidFromStopRef  string                      `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntilStopRef string                      `groups:"detailed,web-journey,web-journey-realtime"`
+	AllocationWindows []RailTrainAllocationWindow `groups:"detailed,web-journey,web-journey-realtime" bson:",omitempty"`
+	Reversed          bool                        `groups:"detailed,web-journey,web-journey-realtime"`
 
 	VehicleType     string `groups:"detailed,web-journey,web-journey-realtime"`
 	VehicleTypeName string `groups:"detailed,web-journey,web-journey-realtime"`
@@ -52,6 +59,34 @@ type RailTrain struct {
 	DisabledAccess bool                  `groups:"detailed,web-journey,web-journey-realtime"`
 	BicycleSpaces  bool                  `groups:"detailed,web-journey,web-journey-realtime"`
 	Accessibility  *AccessibilityProfile `groups:"detailed,web-journey,web-journey-realtime" bson:",omitempty"`
+}
+
+// RailTrainAllocationWindow records when and where this formation is allocated
+// to the journey. LINX supplies the time boundaries; stop refs are resolved
+// against scheduled calls when an endpoint falls within a minute of a call.
+type RailTrainAllocationWindow struct {
+	AllocationSequence int    `groups:"detailed,web-journey,web-journey-realtime"`
+	Position           int    `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidFrom          string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntil         string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidFromStopRef   string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntilStopRef  string `groups:"detailed,web-journey,web-journey-realtime"`
+	Reversed           bool   `groups:"detailed,web-journey,web-journey-realtime"`
+}
+
+// RailTrainFormation groups the units that operate together on one or more
+// journey sections. Identical full formations share one entry and retain all
+// of their separate validity windows.
+type RailTrainFormation struct {
+	Trains            []RailTrain                `groups:"detailed,web-journey,web-journey-realtime"`
+	AllocationWindows []RailTrainFormationWindow `groups:"detailed,web-journey,web-journey-realtime"`
+}
+
+type RailTrainFormationWindow struct {
+	ValidFrom         string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntil        string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidFromStopRef  string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntilStopRef string `groups:"detailed,web-journey,web-journey-realtime"`
 }
 
 type JourneyDetailedRailSeating string

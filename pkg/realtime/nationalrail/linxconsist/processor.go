@@ -116,7 +116,14 @@ func ProcessPassengerTrainConsist(ctx context.Context, message PassengerTrainCon
 	} else if err := realtimestore.SaveRealtimeJourneyMappings(ctx, realtimeJourney); err != nil {
 		return err
 	}
-	realtimeJourney.DetailedRailInformation.Trains = BuildRailTrains(message)
+	trains := BuildRailTrains(message)
+	runDate := realtimeJourney.JourneyRunDate
+	if runDate.IsZero() {
+		runDate, _ = time.Parse("2006-01-02", identifier.StartDate)
+	}
+	addRailAllocationStopRefs(trains, realtimeJourney.Journey, runDate)
+	trains = realtimestore.NormalizeRailTrainAllocations(trains)
+	realtimeJourney.DetailedRailInformation.Trains = trains
 
 	if err := realtimestore.UpdateRailDetailedAllocation(ctx, realtimeJourney.PrimaryIdentifier, realtimeJourney.DetailedRailInformation); err != nil {
 		return err

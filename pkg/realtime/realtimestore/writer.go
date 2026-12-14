@@ -619,6 +619,7 @@ func UpdateRailDetailedAllocationAt(ctx context.Context, identifier string, deta
 	}
 
 	detailedRailInformation.Trains = slices.Clone(detailedRailInformation.Trains)
+	detailedRailInformation.Formations = nil
 	for i := range detailedRailInformation.Trains {
 		train := &detailedRailInformation.Trains[i]
 		train.Carriages = slices.Clone(train.Carriages)
@@ -626,13 +627,14 @@ func UpdateRailDetailedAllocationAt(ctx context.Context, identifier string, deta
 			train.Carriages[j].Occupancy = -1
 		}
 	}
+	detailedRailInformation.Trains = NormalizeRailTrainAllocations(detailedRailInformation.Trains)
 
 	receivedAt = receivedAt.UTC()
 	if receivedAtOrder == "" {
 		receivedAtOrder = fmt.Sprintf("%020d", receivedAt.UnixNano())
 	}
 	allocation := storedRailAllocation{
-		JourneyDetailedRail:  enrichRailDetailedAllocation(detailedRailInformation),
+		JourneyDetailedRail:  detailedRailInformation,
 		Enriched:             true,
 		ReceivedAtUnixMillis: receivedAt.UnixMilli(),
 		ReceivedAtOrder:      receivedAtOrder,
@@ -716,7 +718,7 @@ func UpdateRailDetailedLoading(ctx context.Context, identifier string, detailedR
 				if err := json.Unmarshal(raw, &current); err != nil {
 					return err
 				}
-				merged = mergeRailDetailed(current, loadingInformation)
+				merged = mergeRailDetailedLoading(current, loadingInformation)
 			} else if !errors.Is(err, redis.Nil) {
 				return err
 			}
