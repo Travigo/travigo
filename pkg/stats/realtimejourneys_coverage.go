@@ -19,9 +19,10 @@ import (
 var ErrRealtimeJourneyCoverageNotFound = errors.New("service or operator not found")
 
 // RealtimeJourneyCoverage describes realtime coverage of the current timetable
-// for one service date. A nil tracked count means observations are unavailable.
+// for one service date or a range ending on Date. A nil tracked count means observations are unavailable.
 type RealtimeJourneyCoverage struct {
 	Date              string   `json:"date"`
+	StartDate         string   `json:"startDate,omitempty"`
 	TrackedJourneys   *int64   `json:"trackedJourneys"`
 	ScheduledJourneys int64    `json:"scheduledJourneys"`
 	Percentage        *float64 `json:"percentage"`
@@ -45,13 +46,23 @@ type coverageJourney struct {
 // still-retained observed runs. The separate daily aggregates keep all realtime
 // runs, including ones that cannot be matched to the timetable.
 func GetRealtimeJourneyCoverage(ctx context.Context, date, serviceID, operatorID string) (RealtimeJourneyCoverage, error) {
-	coverage := RealtimeJourneyCoverage{Date: date}
-	if (serviceID == "") == (operatorID == "") {
-		return coverage, errors.New("specify exactly one service or operator")
-	}
 	serviceDate, err := time.Parse(ctdf.YearMonthDayFormat, date)
 	if err != nil {
-		return coverage, err
+		return RealtimeJourneyCoverage{}, err
+	}
+	return journeyCoverage(ctx, serviceDate, 1, serviceID, operatorID)
+}
+
+// PreviousJourneyCoverage excludes the incomplete current UTC service date.
+func PreviousJourneyCoverage(ctx context.Context, now time.Time, serviceID, operatorID string) (RealtimeJourneyCoverage, error) {
+	yesterday := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	return journeyCoverage(ctx, yesterday, 3, serviceID, operatorID)
+}
+
+func journeyCoverage(ctx context.Context, end time.Time, days int, serviceID, operatorID string) (RealtimeJourneyCoverage, error) {
+	var coverage RealtimeJourneyCoverage
+	if (serviceID == "") == (operatorID == "") {
+		return coverage, errors.New("specify exactly one service or operator")
 	}
 	services, err := realtimeJourneyCoverageServices(ctx, serviceID, operatorID)
 	if err != nil {
@@ -85,12 +96,45 @@ func GetRealtimeJourneyCoverage(ctx context.Context, date, serviceID, operatorID
 		}
 	}
 
-	scheduled, err := scheduledCoverageRuns(ctx, serviceDate, serviceByRef, references)
-	if err != nil {
-		return coverage, err
-	}
-	coverage.ScheduledJourneys = int64(len(scheduled))
+	return aggregateCoverage(end, days, func(date time.Time) (int64, int64, bool, error) {
+		scheduled, err := scheduledCoverageRuns(ctx, date, serviceByRef, references)
+		if err != nil {
+			return 0, 0, false, err
+		}
+		tracked, available, err := countTrackedRuns(ctx, date.Format(ctdf.YearMonthDayFormat), scheduled)
+		return int64(len(scheduled)), tracked, available, err
+	})
+}
 
+func aggregateCoverage(end time.Time, days int, daily func(time.Time) (scheduled, tracked int64, available bool, err error)) (RealtimeJourneyCoverage, error) {
+	coverage := RealtimeJourneyCoverage{Date: end.Format(ctdf.YearMonthDayFormat)}
+	start := end.AddDate(0, 0, 1-days)
+	if days > 1 {
+		coverage.StartDate = start.Format(ctdf.YearMonthDayFormat)
+	}
+	var total int64
+	complete := true
+	for date := start; !date.After(end); date = date.AddDate(0, 0, 1) {
+		scheduled, tracked, available, err := daily(date)
+		if err != nil {
+			return RealtimeJourneyCoverage{}, err
+		}
+		coverage.ScheduledJourneys += scheduled
+		total += tracked
+		// Missing observations on a scheduled day must not appear as zero tracking.
+		if scheduled > 0 && !available {
+			complete = false
+		}
+	}
+	if complete && coverage.ScheduledJourneys > 0 {
+		coverage.TrackedJourneys = &total
+		percentage := float64(total) / float64(coverage.ScheduledJourneys) * 100
+		coverage.Percentage = &percentage
+	}
+	return coverage, nil
+}
+
+func countTrackedRuns(ctx context.Context, date string, scheduled map[realtimestore.DailyJourneyRunReference][]realtimestore.DailyJourneyRunReference) (int64, bool, error) {
 	var refs []realtimestore.DailyJourneyRunReference
 	var groupEnds []int
 	for _, aliases := range scheduled {
@@ -99,10 +143,10 @@ func GetRealtimeJourneyCoverage(ctx context.Context, date, serviceID, operatorID
 	}
 	matches, available, err := realtimestore.MatchDailyJourneyRuns(ctx, date, refs)
 	if err != nil {
-		return coverage, fmt.Errorf("read observed journeys for coverage: %w", err)
+		return 0, false, fmt.Errorf("read observed journeys for coverage: %w", err)
 	}
 	if !available {
-		return coverage, nil
+		return 0, false, nil
 	}
 	var tracked int64
 	start := 0
@@ -115,12 +159,7 @@ func GetRealtimeJourneyCoverage(ctx context.Context, date, serviceID, operatorID
 		}
 		start = end
 	}
-	coverage.TrackedJourneys = &tracked
-	if coverage.ScheduledJourneys > 0 {
-		percentage := float64(tracked) / float64(coverage.ScheduledJourneys) * 100
-		coverage.Percentage = &percentage
-	}
-	return coverage, nil
+	return tracked, true, nil
 }
 
 func activeCoverageTimetableFilter(serviceDate, now time.Time) bson.M {

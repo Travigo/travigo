@@ -12,7 +12,7 @@ import (
 )
 
 // RealtimeJourneyCoverageRoute reports the share of scheduled journeys with
-// realtime information for a recent service date and one service or operator.
+// realtime information for a service date or the previous three completed UTC dates and one service or operator.
 func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 	serviceID := c.Query("serviceid")
 	operatorID := c.Query("operatorid")
@@ -20,17 +20,25 @@ func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "specify exactly one of serviceid or operatorid"})
 	}
 
-	date := c.Query("date")
-	if date == "" {
-		date = time.Now().UTC().Format(ctdf.YearMonthDayFormat)
-	}
-	if _, err := time.Parse(ctdf.YearMonthDayFormat, date); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "date must use YYYY-MM-DD"})
-	}
-
+	date, period := c.Query("date"), c.Query("period")
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
-	coverage, err := stats.GetRealtimeJourneyCoverage(ctx, date, serviceID, operatorID)
+	var coverage stats.RealtimeJourneyCoverage
+	var err error
+	switch {
+	case period == "previous3days" && date == "":
+		coverage, err = stats.PreviousJourneyCoverage(ctx, time.Now(), serviceID, operatorID)
+	case period == "":
+		if date == "" {
+			date = time.Now().UTC().Format(ctdf.YearMonthDayFormat)
+		}
+		if _, err := time.Parse(ctdf.YearMonthDayFormat, date); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "date must use YYYY-MM-DD"})
+		}
+		coverage, err = stats.GetRealtimeJourneyCoverage(ctx, date, serviceID, operatorID)
+	default:
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "use either date or period=previous3days"})
+	}
 	if errors.Is(err, stats.ErrRealtimeJourneyCoverageNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})
 	}
