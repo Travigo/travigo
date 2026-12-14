@@ -16,7 +16,7 @@ const (
 	maxRealtimeJourneyPerformanceDays      = 7
 )
 
-// RealtimeJourneyPerformanceRoute returns recent actual terminal punctuality
+// RealtimeJourneyPerformanceRoute returns terminal punctuality by evidence class
 // and the observed stop events for a service.
 func RealtimeJourneyPerformanceRoute(c *fiber.Ctx) error {
 	serviceID := c.Query("serviceid")

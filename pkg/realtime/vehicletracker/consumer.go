@@ -218,6 +218,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			if identifiedJourneyID != "" {
 				recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventMatched)
 				updateStarted := time.Now()
+				consumer.recordVehicleArrival(identifiedJourneyID, liveEvent)
 				if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip {
 					if !hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoUsableUpdate)

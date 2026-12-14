@@ -127,6 +127,9 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 	}
 
 	var nextStopOccupancy *ctdf.RealtimeJourneyStopOccupancy
+	if !recordedAtTime.IsZero() {
+		locationEvent.VehicleLocationUpdate.PositionRecordedAt = &recordedAtTime
+	}
 	// Calculate occupancy
 	vehicleJourney := vehicle.Extensions.VehicleJourney
 	hasSeatedOccupancy := vehicleJourney.SeatedOccupancy != nil && vehicleJourney.SeatedCapacity != nil && *vehicleJourney.SeatedCapacity > 0 && *vehicleJourney.SeatedOccupancy >= 0
@@ -199,18 +202,21 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 
 	if monitoredCall := vehicle.MonitoredVehicleJourney.MonitoredCall; monitoredCall != nil {
 		stopID := formatGBStopRef(monitoredCall.StopPointRef)
+		vehicleAtStop := strings.EqualFold(strings.TrimSpace(monitoredCall.VehicleAtStop), "true") || strings.TrimSpace(monitoredCall.VehicleAtStop) == "1"
+		if vehicleAtStop && stopID != "" {
+			locationEvent.VehicleLocationUpdate.AtStop = &vehicletracker.VehicleLocationEventStopUpdate{StopID: stopID, JourneyStopIndex: monitoredCall.Order - 1, HasJourneyStopIndex: monitoredCall.Order > 0}
+		}
 		boardingActivity := firstNonEmpty(monitoredCall.DepartureBoardingActivity, monitoredCall.NestedDepartureBoardingActivity)
 		boardingStatus := siriVMBoardingStatus(boardingActivity)
 		clearBoardingRestriction := strings.EqualFold(strings.TrimSpace(boardingActivity), "boarding")
 		clearStopOccupancy := explicitlyUnknownOccupancy && !hasSeatedOccupancy
-		if stopID != "" && (nextStopOccupancy != nil || clearStopOccupancy || boardingStatus != "" || clearBoardingRestriction) {
+		if stopID != "" && (monitoredCall.ExpectedArrivalTime != "" || nextStopOccupancy != nil || clearStopOccupancy || boardingStatus != "" || clearBoardingRestriction) {
 			var occupancy ctdf.RealtimeJourneyStopOccupancy
 			if nextStopOccupancy != nil {
 				occupancy = *nextStopOccupancy
 			}
 			arrivalTime, _ := parseSiriDateTime(monitoredCall.ExpectedArrivalTime)
 			departureTime, _ := parseSiriDateTime(monitoredCall.ExpectedDepartureTime)
-			vehicleAtStop := strings.EqualFold(strings.TrimSpace(monitoredCall.VehicleAtStop), "true") || strings.TrimSpace(monitoredCall.VehicleAtStop) == "1"
 			if vehicleAtStop {
 				occupancy.Timing = "AtStop"
 				occupancy.PercentageType = "Measured"

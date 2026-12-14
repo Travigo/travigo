@@ -37,9 +37,14 @@ const (
 	EventDeparture = "departure"
 )
 
-const EvidenceProviderActual = "provider_actual"
+const (
+	EvidenceForecast       = "forecast"
+	EvidenceProviderActual = "provider_actual"
+	EvidenceAtStop         = "observed_at_stop"
+	EvidenceGPS            = "gps_estimate"
+)
 
-// Observation is a source-qualified actual stop event. ScheduledAt is frozen
+// Observation is a source-qualified stop event or estimate. ScheduledAt is frozen
 // into the record so timetable imports cannot rewrite the historic delay.
 type Observation struct {
 	RunID               string    `json:"runId"`
@@ -67,7 +72,7 @@ type Observation struct {
 	SourceRevision      string    `json:"sourceRevision,omitempty"`
 }
 
-// StopTime records one actual arrival or departure against its scheduled time.
+// StopTime records the selected time against its schedule. EvidenceClass distinguishes estimates from actuals.
 type StopTime struct {
 	ScheduledAt         time.Time `bson:"scheduledat" json:"scheduledAt"`
 	ActualAt            time.Time `bson:"actualat" json:"actualAt"`
@@ -82,7 +87,7 @@ type StopTime struct {
 	SourceRevision      string    `bson:"sourcerevision,omitempty" json:"sourceRevision,omitempty"`
 }
 
-// ObservedStop keeps actual event times keyed by the stop occurrence index.
+// ObservedStop keeps selected event times keyed by the stop occurrence index.
 // Stop references alone are ambiguous on loop routes.
 type ObservedStop struct {
 	StopRef             string    `bson:"stopref" json:"stopRef"`
@@ -128,9 +133,7 @@ type RunPerformance struct {
 	ExpiresAt                   time.Time               `bson:"expiresat" json:"-"`
 }
 
-// NewActualObservation normalizes a provider's actual stop time against the
-// matched scheduled journey. Feed adapters supply only verified actual times;
-// predicted ETAs remain on their existing realtime path.
+// NewActualObservation normalizes confirmed provider times against the timetable.
 func NewActualObservation(
 	realtimeJourney *ctdf.RealtimeJourney,
 	callIndex int,
@@ -220,6 +223,20 @@ func NewActualObservation(
 	}, true
 }
 
+// NewArrivalEstimate uses the same schedule and run identity as confirmed
+// events. Only a terminal forecast is needed for forecast punctuality.
+func NewArrivalEstimate(run *ctdf.RealtimeJourney, index int, at, recorded time.Time, source, dataset, evidence string) (Observation, bool) {
+	if recorded.IsZero() || (evidence != EvidenceForecast && evidence != EvidenceGPS && evidence != EvidenceAtStop) {
+		return Observation{}, false
+	}
+	obs, ok := NewActualObservation(run, index, EventArrival, at, source, dataset, evidence, "", time.Time{}, recorded)
+	if !ok || (evidence == EvidenceForecast && (at.Before(recorded) || index != obs.TerminalCallIndex)) {
+		return Observation{}, false
+	}
+	obs.EvidenceClass = evidence
+	return obs, true
+}
+
 func scheduleFingerprint(journey *ctdf.Journey) string {
 	hash := sha256.New()
 	_, _ = fmt.Fprintf(hash, "%s\n%s\n", journey.PrimaryIdentifier, journey.DepartureTimezone)
@@ -233,6 +250,7 @@ func scheduleFingerprint(journey *ctdf.Journey) string {
 // TerminalArrivalSummary contains the distribution of observed terminal
 // arrivals for one service and service-date range.
 type TerminalArrivalSummary struct {
+	EvidenceClass        string  `bson:"_id" json:"evidenceClass"`
 	SampleCount          int64   `bson:"samplecount" json:"sampleCount"`
 	Within2MinutesCount  int64   `bson:"within2minutescount" json:"within2MinutesCount"`
 	Within5MinutesCount  int64   `bson:"within5minutescount" json:"within5MinutesCount"`
@@ -286,6 +304,12 @@ func Enqueue(ctx context.Context, observation Observation) error {
 }
 
 func validateObservation(observation Observation) error {
+	if observation.EvidenceClass != EvidenceProviderActual && observation.EvidenceClass != EvidenceAtStop && observation.EvidenceClass != EvidenceGPS && observation.EvidenceClass != EvidenceForecast {
+		return errors.New("unknown performance evidence")
+	}
+	if observation.EvidenceClass == EvidenceForecast && (observation.RecordedAt.IsZero() || observation.ActualAt.Before(observation.RecordedAt) || observation.EventType != EventArrival || observation.CallIndex != observation.TerminalCallIndex) {
+		return errors.New("invalid terminal forecast")
+	}
 	if observation.RunID == "" || observation.JourneyID == "" ||
 		observation.StopRef == "" || observation.CallIndex < 0 || observation.TerminalCallIndex < observation.CallIndex ||
 		observation.ServiceDate == "" || observation.TerminalStopRef == "" || observation.ScheduledAt.IsZero() || observation.ActualAt.IsZero() ||
@@ -302,7 +326,7 @@ func validateObservation(observation Observation) error {
 	return nil
 }
 
-// Run consumes queued actuals until ctx is cancelled. Start it from any
+// Run consumes queued observations until ctx is cancelled. Start it from any
 // realtime process that accepts performance observations.
 func Run(ctx context.Context) {
 	client := redis_client.Client
@@ -452,7 +476,7 @@ func storeObservation(ctx context.Context, observation Observation) error {
 	serviceMidnight := time.Date(serviceDate.Year(), serviceDate.Month(), serviceDate.Day(), 0, 0, 0, 0, serviceLocation)
 	expiresAt := serviceMidnight.AddDate(0, 0, performanceRetentionDays).UTC()
 	filter := bson.M{"_id": observation.RunID}
-	filter["$or"] = observationFreshnessConditions(eventPath, event)
+	filter["$or"] = evidenceConditions(eventPath, event)
 	update := bson.M{
 		"$setOnInsert": bson.M{
 			"journeyid":         observation.JourneyID,
@@ -551,13 +575,45 @@ func storeObservation(ctx context.Context, observation Observation) error {
 	terminalFilter["terminalcallindex"] = observation.TerminalCallIndex
 	terminalFilter["terminalstopref"] = observation.TerminalStopRef
 	terminalFilter["baselineschedulefingerprint"] = observation.ScheduleFingerprint
-	terminalUpdate := bson.M{"$set": bson.M{"terminalarrival": TerminalArrivalPointer{
+	terminal := TerminalArrivalPointer{
 		DelaySeconds:  event.DelaySeconds,
 		EvidenceClass: event.EvidenceClass,
 		StopKey:       stopKey,
-	}}}
-	_, err = collection.UpdateOne(ctx, terminalFilter, terminalUpdate)
+	}
+	// Keep forecasts out of completed statistics until their ETA has passed.
+	if event.EvidenceClass == EvidenceForecast {
+		terminal.ActualAt = event.ActualAt
+	}
+	_, err = collection.UpdateOne(ctx, terminalFilter, bson.M{"$set": bson.M{"terminalarrival": terminal}})
 	return err
+}
+
+// A dwell can generate many samples. Keep the earliest sighting at the
+// strongest evidence level, regardless of the order consumers process them.
+func evidenceConditions(path string, event StopTime) bson.A {
+	class := path + ".evidenceclass"
+	if event.EvidenceClass == EvidenceProviderActual {
+		// Prefer second-resolution TRUST over minute-resolution Darwin actuals.
+		fresh := observationFreshnessConditions(path, event)
+		if event.Source == "Darwin" {
+			fresh = bson.A{bson.M{path + ".source": bson.M{"$ne": "TRUST"}, "$or": fresh}}
+		} else if event.Source == "TRUST" {
+			fresh = append(fresh, bson.M{path + ".source": "Darwin"})
+		}
+		return append(fresh, bson.M{class: bson.M{"$in": bson.A{EvidenceGPS, EvidenceAtStop, EvidenceForecast}}})
+	}
+	if event.EvidenceClass == EvidenceForecast {
+		return bson.A{bson.M{path: bson.M{"$exists": false}}, bson.M{class: EvidenceForecast, path + ".recordedat": bson.M{"$lt": event.RecordedAt}}}
+	}
+	conditions := bson.A{
+		bson.M{class: EvidenceForecast},
+		bson.M{path: bson.M{"$exists": false}},
+		bson.M{class: event.EvidenceClass, path + ".actualat": bson.M{"$gt": event.ActualAt}},
+	}
+	if event.EvidenceClass == EvidenceAtStop {
+		conditions = append(conditions, bson.M{class: EvidenceGPS})
+	}
+	return conditions
 }
 
 // observationFreshnessConditions compares provider clocks without assuming
@@ -602,13 +658,16 @@ func observationFreshnessConditions(path string, event StopTime) bson.A {
 	return conditions
 }
 
-// GetTerminalArrivalSummary returns threshold counts for observed terminal
+// GetTerminalArrivalSummaries returns threshold counts for observed terminal
 // arrivals. Early arrivals qualify because the threshold measures maximum lateness.
-func GetTerminalArrivalSummary(ctx context.Context, serviceID, journeyID, from, to string) (TerminalArrivalSummary, error) {
+func GetTerminalArrivalSummaries(ctx context.Context, serviceID, journeyID, from, to string) (map[string]TerminalArrivalSummary, error) {
 	filter := bson.M{
-		"servicedate":                   bson.M{"$gte": from, "$lte": to},
-		"terminalarrival":               bson.M{"$exists": true},
-		"terminalarrival.evidenceclass": EvidenceProviderActual,
+		"servicedate":     bson.M{"$gte": from, "$lte": to},
+		"terminalarrival": bson.M{"$exists": true},
+		"$or": bson.A{
+			bson.M{"terminalarrival.evidenceclass": bson.M{"$in": bson.A{EvidenceProviderActual, EvidenceAtStop, EvidenceGPS}}},
+			bson.M{"terminalarrival.evidenceclass": EvidenceForecast, "terminalarrival.actualat": bson.M{"$lte": time.Now()}},
+		},
 	}
 	if serviceID != "" {
 		filter["serviceid"] = serviceID
@@ -618,7 +677,7 @@ func GetTerminalArrivalSummary(ctx context.Context, serviceID, journeyID, from, 
 	pipeline := mongo.Pipeline{
 		bson.D{{Key: "$match", Value: filter}},
 		bson.D{{Key: "$group", Value: bson.M{
-			"_id":                  nil,
+			"_id":                  "$terminalarrival.evidenceclass",
 			"samplecount":          bson.M{"$sum": 1},
 			"within2minutescount":  bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$terminalarrival.delayseconds", 120}}, 1, 0}}},
 			"within5minutescount":  bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$lte": bson.A{"$terminalarrival.delayseconds", 300}}, 1, 0}}},
@@ -628,17 +687,18 @@ func GetTerminalArrivalSummary(ctx context.Context, serviceID, journeyID, from, 
 	}
 	cursor, err := database.GetCollection(CollectionName).Aggregate(ctx, pipeline)
 	if err != nil {
-		return TerminalArrivalSummary{}, err
+		return nil, err
 	}
 	defer cursor.Close(ctx)
 	var summaries []TerminalArrivalSummary
 	if err := cursor.All(ctx, &summaries); err != nil {
-		return TerminalArrivalSummary{}, err
+		return nil, err
 	}
-	if len(summaries) == 0 {
-		return TerminalArrivalSummary{}, nil
+	byEvidence := make(map[string]TerminalArrivalSummary, len(summaries))
+	for _, summary := range summaries {
+		byEvidence[summary.EvidenceClass] = summary
 	}
-	return summaries[0], nil
+	return byEvidence, nil
 }
 
 // GetRecentRuns returns a bounded set of recorded service runs, including

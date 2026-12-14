@@ -250,6 +250,23 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 		Occupancy:              journeyOccupancy,
 		ClearVehicleOccupancy:  clearVehicleOccupancy,
 	}
+	if at := firstTime(journey, "RecordedAtTime", "RecordedAt"); !at.IsZero() {
+		update.PositionRecordedAt = &at
+		for _, call := range calls {
+			if !truthy(get(call, "VehicleAtStop")) {
+				continue
+			}
+			id := referenceText(get(call, "StopPointRef"))
+			if id == "" {
+				id = referenceText(get(call, "StopRef"))
+			}
+			if id != "" {
+				order, _ := strconv.Atoi(text(get(call, "Order")))
+				update.AtStop = &vehicletracker.VehicleLocationEventStopUpdate{StopID: dataset.LinkedDataset + "-stop-" + id, JourneyStopIndex: order - 1, HasJourneyStopIndex: order > 0}
+				break
+			}
+		}
+	}
 	event := &vehicletracker.VehicleUpdateEvent{
 		LocalID:               localID,
 		MessageType:           vehicletracker.VehicleUpdateEventTypeTrip,
@@ -465,6 +482,7 @@ func stopUpdates(calls []map[string]any, linkedDataset string) []vehicletracker.
 				StopID:               fmt.Sprintf("%s-stop-%s", linkedDataset, stopID),
 				JourneyStopIndex:     order - 1,
 				HasJourneyStopIndex:  order > 0,
+				ExcludeForecast:      firstTime(call, "ExpectedArrivalTime").IsZero(),
 				ArrivalTime:          arrival,
 				DepartureTime:        departure,
 				Occupancy:            occupancy,

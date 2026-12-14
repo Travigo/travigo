@@ -36,9 +36,13 @@ type VehicleLocationUpdate struct {
 
 	IdentifyingInformation map[string]string
 
-	StopUpdates []VehicleLocationEventStopUpdate
+	// Only timestamped vehicle observations can produce arrival estimates.
+	TripDelaySeconds   *int32                          `json:",omitempty"`
+	PositionRecordedAt *time.Time                      `json:",omitempty"`
+	AtStop             *VehicleLocationEventStopUpdate `json:",omitempty"`
+	StopUpdates        []VehicleLocationEventStopUpdate
 	// ActualStopUpdates contains provider-reported actuals only. Predicted ETA
-	// updates remain separate so they cannot become performance outcomes.
+	// updates remain separate so they cannot become confirmed times.
 	ActualStopUpdates []VehicleLocationEventActualStopUpdate
 
 	Occupancy                  ctdf.RealtimeJourneyOccupancy
@@ -65,6 +69,7 @@ type VehicleLocationEventStopUpdate struct {
 	ArrivalTime   time.Time
 	DepartureTime time.Time
 
+	ExcludeForecast    bool `json:",omitempty"`
 	ArrivalOffset      int
 	DepartureOffset    int
 	HasArrivalOffset   bool

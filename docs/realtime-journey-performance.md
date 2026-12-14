@@ -3,21 +3,28 @@
 ## Collection model
 
 Journey performance is collected through a source-neutral observation stream.
-Each adapter supplies a matched scheduled journey, an ordered stop occurrence,
-an explicit actual arrival or departure, and source metadata. The shared
-normalizer resolves the scheduled event on the service date and records the
-signed delay, timetable fingerprint, source, dataset, confidence, and provider
-revision. A run can accumulate observations incrementally, including partial
-stop sequences.
+A matched timetable supplies the service date, stop occurrence and scheduled
+time. The recorder freezes these alongside the signed delay and source.
+Prediction-derived journeys without an independent timetable (including the
+current TfL Arrivals paths) cannot supply a baseline.
 
-The initial adapters are National Rail TRUST movement events and SIRI Lite
-actual arrival/departure fields. SIRI `Expected*` and `Aimed*` values remain
-realtime predictions and are never used as performance evidence. Other feeds
-can use the same observation path when they provide explicit actual times and
-can be matched to a scheduled journey. The recorder skips ambiguous repeated
-stops unless the source's call order identifies the occurrence.
-Provider revision timestamps order corrections; opaque revision identifiers
-are kept as provenance but are never treated as sortable versions.
+The strongest available evidence wins for each arrival, in this order.
+
+1. `provider_actual` — TRUST, explicit SIRI Lite actuals or Darwin AT.
+   TRUST takes priority over minute-resolution Darwin times.
+2. `observed_at_stop` — a timestamped GTFS-RT STOPPED_AT or SIRI VehicleAtStop.
+3. `gps_estimate` — a timestamped position within 30 metres of a single
+   matched stop. A nearby vehicle may pass without stopping.
+4. `forecast` — the latest terminal arrival prediction issued by its ETA.
+   Includes explicit GTFS-RT arrival times and delays, trip-only delays,
+   SIRI expected arrivals and Darwin ET. No aimed time or missing offset
+   is treated as a prediction.
+
+Repeated sightings during a dwell retain the earliest timestamp. Repeated
+stop references require an unambiguous occurrence. Forecasts are retained
+only for the terminal to avoid storing every predicted call. The timestamp
+field `actualAt` holds the selected event time or ETA, so consumers must
+check `evidenceClass` before treating it as an actual.
 
 Observations are queued in Redis and persisted to the MongoDB
 `realtime_journey_performance` collection. The consumer group retries failed
@@ -29,14 +36,13 @@ multikey index are omitted. Records expire 7 days after the service date.
 
 ## Punctuality API
 
-Only a provider-reported actual arrival at the matched journey's terminal call
-contributes to punctuality. Runs with an applied route amendment are kept as
-stop observations for later modelling but excluded from the initial terminal
-punctuality totals, so a short turn cannot redefine the original journey's
-endpoint. “Within 2/5/10 minutes” means no more than that many minutes late;
-early arrivals count as on time. The denominator includes only unamended runs
-with an observed terminal arrival. Unobserved runs and cancellations are not
-classified.
+The original `terminalArrival` summary and `terminalObserved` flag remain
+confirmed-only. `observedAtStop`, `gpsEstimate` and `forecast` provide separate
+summaries using the same inclusive 2/5/10 minute thresholds. Early arrivals
+qualify. Each eligible terminal contributes to at most one summary. Forecasts
+enter the summary after the ETA, even if no later observation confirms
+arrival. They measure predicted punctuality, not whether a vehicle arrived.
+Amended routes cannot establish a replacement terminal for these totals.
 
 ```text
 GET /stats/realtimejourneys/performance?serviceid=<service-id>

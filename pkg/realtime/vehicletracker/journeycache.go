@@ -194,6 +194,7 @@ func loadTrackedJourney(journeyID string) (*ctdf.Journey, int, error) {
 	// Geometry and stops are hydrated lazily from their shared collections.
 	projection := options.FindOne().SetProjection(bson.M{
 		"_id": 0, "primaryidentifier": 1, "modificationdatetime": 1,
+		"availability": 1, "scheduleamendmentref": 1,
 		"serviceref": 1, "operatorref": 1, "departuretime": 1, "departuretimezone": 1,
 		"destinationdisplay": 1, "replacesjourneyrefs": 1, "calls": 1,
 		"trackref": 1,

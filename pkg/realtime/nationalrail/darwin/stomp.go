@@ -3,10 +3,12 @@ package darwin
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"time"
 
 	"github.com/go-stomp/stomp/v3"
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 )
 
@@ -22,6 +24,7 @@ type StompClient struct {
 var stopCache railutils.StopCache
 
 func (s *StompClient) Run() {
+	go journeyperformance.Run(context.Background())
 	railutils.LoadLateAndCancelledReasons()
 
 	stopCache = railutils.StopCache{}

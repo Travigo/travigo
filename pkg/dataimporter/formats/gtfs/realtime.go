@@ -344,6 +344,22 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				// 	})
 				// }
 
+				if vehiclePosition.GetTimestamp() > 0 && trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED && (vehiclePosition.GetTrip().GetTripId() == "" || vehiclePosition.GetTrip().GetTripId() == trip.GetTripId()) {
+					at := time.Unix(int64(vehiclePosition.GetTimestamp()), 0).UTC()
+					update := locationEvent.VehicleLocationUpdate
+					update.PositionRecordedAt = &at
+					if vehiclePosition.GetCurrentStatus() == gtfs.VehiclePosition_STOPPED_AT {
+						stop := &vehicletracker.VehicleLocationEventStopUpdate{}
+						if id := vehiclePosition.GetStopId(); id != "" {
+							stop.StopID = gtfsRealtimeStopRef(dataset.LinkedDataset, id)
+						}
+						if vehiclePosition.CurrentStopSequence != nil {
+							stop.StopSequence = vehiclePosition.GetCurrentStopSequence()
+							stop.HasStopSequence = true
+						}
+						update.AtStop = stop
+					}
+				}
 				if vehiclePosition.Position != nil && vehiclePosition.Position.Longitude != nil && vehiclePosition.Position.Latitude != nil {
 					locationEvent.VehicleLocationUpdate.Location = ctdf.Location{
 						Type: "Point",
@@ -360,6 +376,9 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 			deduplicate := trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED
 			if tripUpdate != nil {
+				if trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED && len(tripUpdate.GetStopTimeUpdate()) == 0 {
+					locationEvent.VehicleLocationUpdate.TripDelaySeconds = tripUpdate.Delay
+				}
 				for _, stopTimeUpdate := range tripUpdate.GetStopTimeUpdate() {
 					deduplicate = deduplicate && stopTimeUpdate.GetScheduleRelationship() == gtfs.TripUpdate_StopTimeUpdate_SCHEDULED
 					stopID := ""
@@ -373,6 +392,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 						StopID:          stopID,
 						ArrivalTime:     time.Unix(stopTimeUpdate.GetArrival().GetTime(), 0),
 						DepartureTime:   time.Unix(stopTimeUpdate.GetDeparture().GetTime(), 0),
+						ExcludeForecast: trip.GetScheduleRelationship() != gtfs.TripDescriptor_SCHEDULED || stopTimeUpdate.GetScheduleRelationship() != gtfs.TripUpdate_StopTimeUpdate_SCHEDULED,
 						ArrivalOffset:   int(stopTimeUpdate.GetArrival().GetDelay()),
 						DepartureOffset: int(stopTimeUpdate.GetDeparture().GetDelay()),
 					}

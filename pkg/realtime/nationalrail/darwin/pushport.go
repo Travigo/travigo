@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
@@ -115,7 +116,7 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 		trainStatus := trainStatus
 		dispatcher.Submit(darwinDispatchRunKey(dispatcher, trainStatus.SSD, trainStatus.UID, trainStatus.RID), func() {
 			source := *datasource
-			updateDarwinTrainStatus(now, &source, trainStatus)
+			updateDarwinTrainStatus(now, observedAt, &source, trainStatus)
 		})
 	}
 
@@ -342,7 +343,7 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 		Msg("Train schedule updated")
 }
 
-func updateDarwinTrainStatus(now time.Time, datasource *ctdf.DataSourceReference, trainStatus TrainStatus) {
+func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSourceReference, trainStatus TrainStatus) {
 	realtimeJourneyID := fmt.Sprintf("gb-nationalrailrealtime-%s:%s", trainStatus.SSD, trainStatus.UID)
 	snapshot, _ := realtimestore.FindForMergeUpdate(context.Background(), realtimeJourneyID)
 	var realtimeJourney *ctdf.RealtimeJourney
@@ -390,6 +391,17 @@ func updateDarwinTrainStatus(now time.Time, datasource *ctdf.DataSourceReference
 			continue
 		}
 		stopOccurrences[stop.PrimaryIdentifier]++
+		// Partial updates cannot identify a repeated stop by its position in this frame.
+		if location.Arrival != nil && darwinJourneyStopOccurrenceIndex(realtimeJourney.Journey, stop, 1) < 0 {
+			if observedAt.IsZero() {
+				observedAt = now
+			}
+			if obs, ok := darwinArrival(realtimeJourney, journeyStopIndex, location.Arrival, observedAt, datasource.DatasetID); ok {
+				if err := journeyperformance.Enqueue(context.Background(), obs); err != nil {
+					log.Warn().Err(err).Msg("Failed to queue Darwin arrival")
+				}
+			}
+		}
 		journeyStop := realtimeJourney.RealtimeStop(stop.PrimaryIdentifier, journeyStopIndex)
 		journeyStopUpdated := false
 

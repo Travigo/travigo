@@ -14,7 +14,7 @@ type OnTimeThresholdCount struct {
 	Percentage *float64 `json:"percentage"`
 }
 
-// RealtimeJourneyPunctuality summarizes actual terminal arrival observations.
+// RealtimeJourneyPunctuality summarizes one level of terminal arrival evidence.
 type RealtimeJourneyPunctuality struct {
 	SampleCount         int64                `json:"sampleCount"`
 	Within2Minutes      OnTimeThresholdCount `json:"within2Minutes"`
@@ -36,7 +36,7 @@ type RealtimeJourneyRunPerformance struct {
 }
 
 // RealtimeJourneyPerformance returns recent terminal punctuality and the
-// underlying stop-level actuals for a service.
+// underlying stop observations and estimates for a service.
 type RealtimeJourneyPerformance struct {
 	ServiceID       string                          `json:"serviceId"`
 	JourneyID       string                          `json:"journeyId,omitempty"`
@@ -44,14 +44,16 @@ type RealtimeJourneyPerformance struct {
 	To              string                          `json:"to"`
 	Scope           string                          `json:"scope"`
 	TerminalArrival RealtimeJourneyPunctuality      `json:"terminalArrival"`
+	ObservedAtStop  RealtimeJourneyPunctuality      `json:"observedAtStop"`
+	GPSEstimate     RealtimeJourneyPunctuality      `json:"gpsEstimate"`
+	Forecast        RealtimeJourneyPunctuality      `json:"forecast"`
 	RecentRuns      []RealtimeJourneyRunPerformance `json:"recentRuns"`
 }
 
 // GetRealtimeJourneyPerformance reads the recent persisted results for one
-// service. The summary denominator includes only runs with an observed
-// terminal arrival; partial runs remain available in RecentRuns.
+// service. Each run contributes to at most one terminal evidence class.
 func GetRealtimeJourneyPerformance(ctx context.Context, serviceID, journeyID, from, to string, limit int64) (RealtimeJourneyPerformance, error) {
-	summary, err := journeyperformance.GetTerminalArrivalSummary(ctx, serviceID, journeyID, from, to)
+	summaries, err := journeyperformance.GetTerminalArrivalSummaries(ctx, serviceID, journeyID, from, to)
 	if err != nil {
 		return RealtimeJourneyPerformance{}, err
 	}
@@ -60,20 +62,13 @@ func GetRealtimeJourneyPerformance(ctx context.Context, serviceID, journeyID, fr
 		return RealtimeJourneyPerformance{}, err
 	}
 
-	var averageDelay *float64
-	if summary.SampleCount > 0 {
-		averageDelay = &summary.AverageDelaySeconds
-	}
 	result := RealtimeJourneyPerformance{
-		ServiceID: serviceID, JourneyID: journeyID, From: from, To: to, Scope: "provider-actual-terminal-arrival",
-		TerminalArrival: RealtimeJourneyPunctuality{
-			SampleCount:         summary.SampleCount,
-			Within2Minutes:      thresholdCount(summary.Within2MinutesCount, summary.SampleCount),
-			Within5Minutes:      thresholdCount(summary.Within5MinutesCount, summary.SampleCount),
-			Within10Minutes:     thresholdCount(summary.Within10MinutesCount, summary.SampleCount),
-			AverageDelaySeconds: averageDelay,
-		},
-		RecentRuns: make([]RealtimeJourneyRunPerformance, 0, len(runs)),
+		ServiceID: serviceID, JourneyID: journeyID, From: from, To: to, Scope: "terminal-arrival-by-evidence",
+		TerminalArrival: punctuality(summaries[journeyperformance.EvidenceProviderActual]),
+		ObservedAtStop:  punctuality(summaries[journeyperformance.EvidenceAtStop]),
+		GPSEstimate:     punctuality(summaries[journeyperformance.EvidenceGPS]),
+		Forecast:        punctuality(summaries[journeyperformance.EvidenceForecast]),
+		RecentRuns:      make([]RealtimeJourneyRunPerformance, 0, len(runs)),
 	}
 	for _, run := range runs {
 		observedStops := make([]journeyperformance.ObservedStop, 0, len(run.ObservedStops))
@@ -86,7 +81,7 @@ func GetRealtimeJourneyPerformance(ctx context.Context, serviceID, journeyID, fr
 		}
 		result.RecentRuns = append(result.RecentRuns, RealtimeJourneyRunPerformance{
 			RunID: run.RunID, JourneyID: run.JourneyID, ServiceID: run.ServiceID, ServiceDate: run.ServiceDate,
-			TerminalObserved: run.TerminalArrival != nil,
+			TerminalObserved: run.TerminalArrival != nil && run.TerminalArrival.EvidenceClass == journeyperformance.EvidenceProviderActual,
 			TerminalArrival:  run.TerminalArrival, ObservedStops: observedStops,
 		})
 	}
@@ -105,4 +100,18 @@ func thresholdCount(count, sampleCount int64) OnTimeThresholdCount {
 	percentage := float64(count) * 100 / float64(sampleCount)
 	result.Percentage = &percentage
 	return result
+}
+
+func punctuality(summary journeyperformance.TerminalArrivalSummary) RealtimeJourneyPunctuality {
+	var averageDelay *float64
+	if summary.SampleCount > 0 {
+		averageDelay = &summary.AverageDelaySeconds
+	}
+	return RealtimeJourneyPunctuality{
+		SampleCount:         summary.SampleCount,
+		Within2Minutes:      thresholdCount(summary.Within2MinutesCount, summary.SampleCount),
+		Within5Minutes:      thresholdCount(summary.Within5MinutesCount, summary.SampleCount),
+		Within10Minutes:     thresholdCount(summary.Within10MinutesCount, summary.SampleCount),
+		AverageDelaySeconds: averageDelay,
+	}
 }
