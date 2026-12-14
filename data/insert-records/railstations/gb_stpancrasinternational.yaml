@@ -15,3 +15,14 @@ Data:
   otheridentifiers:
     - "travigo-internalmerge-STPANCRAS"
     - "gb-atco-9100STPX"
+# OVapi and Eurostar GTFS use separate stop IDs for this same terminal.
+---
+Collection: stops_raw
+Match:
+  primaryidentifier: "travigo-internalmerge-STPANCRAS-3"
+Data:
+  otheridentifiers:
+    - "travigo-internalmerge-STPANCRAS"
+    - "nl-ovapi-gtfs-schedule-stop-2993917"
+    - "fr-eurostar-gtfs-plan-de-transport-et-temps-reel-gtfs-schedule-82199-stop-st_pancras_international"
+    - "fr-eurostar-gtfs-plan-de-transport-et-temps-reel-gtfs-schedule-82199-stop-st_pancras_international_9"
