@@ -10,6 +10,7 @@ import (
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
 )
 
 // scheduleData contains the timetable objects collected while the document is
@@ -22,6 +23,7 @@ type scheduleData struct {
 	routes                map[string]*xmlNode
 	patterns              map[string]*xmlNode
 	journeys              map[string]*xmlNode
+	omittedBlocks         []string
 	dayTypes              map[string]*xmlNode
 	operatingDays         map[string]*xmlNode
 	operatingPeriods      map[string]*xmlNode
@@ -105,6 +107,14 @@ func (d *scheduleData) decodeScheduleElement(decoder *xml.Decoder, start xml.Sta
 			d.patterns[id] = node
 		}
 	case "ServiceJourney":
+		// A missing or duplicate ID loses at least one block member before
+		// line/operator references can be resolved.
+		if id == "" || d.journeys[id] != nil {
+			d.omittedBlocks = append(d.omittedBlocks, referenceValues(node, "BlockRef")...)
+			if old := d.journeys[id]; old != nil {
+				d.omittedBlocks = append(d.omittedBlocks, referenceValues(old, "BlockRef")...)
+			}
+		}
 		if id != "" {
 			d.journeys[id] = node
 		}
@@ -428,6 +438,10 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 		journeyRefs = append(journeyRefs, ref)
 	}
 	journeys := make([]*ctdf.Journey, 0, len(journeyRefs))
+	var blocks journeyblocks.Index
+	for _, ref := range d.omittedBlocks {
+		blocks.Reject("", ref)
+	}
 	availabilityByKey := make(map[string]*ctdf.Availability)
 	for _, journeyRef := range journeyRefs {
 		journeyNode := d.journeys[journeyRef]
@@ -453,6 +467,10 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 		}
 		service := servicesByID[lineRef]
 		if service == nil && d.lines[lineRef] != nil {
+			operator := operatorRefs[firstRefValue(d.lines[lineRef], "OperatorRef")]
+			for _, ref := range referenceValues(journeyNode, "BlockRef") {
+				blocks.Reject(operator, ref)
+			}
 			continue
 		}
 		if service == nil {
@@ -479,12 +497,25 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 			return nil, nil, nil, fmt.Errorf("ServiceJourney %q has fewer than two calls", journeyRef)
 		}
 		journey := &ctdf.Journey{PrimaryIdentifier: netexID(dataset.Identifier, "journey", journeyRef), OtherIdentifiers: map[string]string{"NeTEx": journeyRef}, CreationDateTime: now, ModificationDateTime: now, DataSource: source, ServiceRef: service.PrimaryIdentifier, OperatorRef: service.OperatorRef, Direction: firstNonEmpty(nodeText(pattern, "Name"), nodeText(journeyNode, "Direction")), ShortName: nodeText(journeyNode, "Name"), DepartureTimezone: locationName, DestinationDisplay: d.patternDestination(pattern), DepartureTime: calls[0].Departure, Availability: availability, Calls: calls, Accessibility: netexAccessibility(journeyNode)}
+		if refs := referenceValues(journeyNode, "BlockRef"); len(refs) == 1 {
+			journey.OtherIdentifiers["BlockNumber"] = refs[0]
+			blocks.Add(journey)
+		} else {
+			for _, ref := range refs {
+				blocks.Reject(journey.OperatorRef, ref)
+			}
+		}
 		journey.RefreshStopRefs()
 		if err := journey.ValidatePath(); err != nil {
 			return nil, nil, nil, fmt.Errorf("validate NeTEx journey %q: %w", journeyRef, err)
 		}
 		service.Routes = appendRouteUnique(service.Routes, ctdf.Route{Origin: callName(calls[0]), Destination: callName(calls[len(calls)-1]), Description: journey.Direction})
 		journeys = append(journeys, journey)
+	}
+	links := blocks.Links()
+	for _, j := range journeys {
+		pair := links[j.PrimaryIdentifier]
+		j.PreviousJourneyRef, j.NextJourneyRef = pair.Previous, pair.Next
 	}
 	operators := make([]*ctdf.Operator, 0, len(operatorsByID))
 	for _, operator := range operatorsByID {

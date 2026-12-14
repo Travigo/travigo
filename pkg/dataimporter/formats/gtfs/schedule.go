@@ -19,6 +19,7 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
+	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
 	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -581,21 +582,25 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 	//// Frequencies ////
 	g.frequencies = map[string][]frequencyWindow{}
+	invalidFrequencies := map[string]bool{}
 	if _, exists := g.fileMap["frequencies.txt"]; exists {
 		if err := importObject[Frequency](g, "frequencies.txt", "frequencies", false, func(f Frequency) (any, string) {
 			start, startErr := parseGTFSTime(f.StartTime)
 			end, endErr := parseGTFSTime(f.EndTime)
 			if startErr != nil || endErr != nil {
 				log.Warn().Str("trip", f.TripID).Msg("Skipping GTFS frequency with invalid time")
+				invalidFrequencies[f.TripID] = true
 				return nil, ""
 			}
 			if !start.Before(end) || f.HeadwaySeconds <= 0 {
 				log.Warn().Str("trip", f.TripID).Msg("Skipping GTFS frequency with invalid window or headway")
+				invalidFrequencies[f.TripID] = true
 				return nil, ""
 			}
 			exactTimes, exactTimesErr := parseExactTimes(f.ExactTimes)
 			if exactTimesErr != nil {
 				log.Warn().Str("trip", f.TripID).Err(exactTimesErr).Msg("Skipping GTFS frequency with invalid exact_times")
+				invalidFrequencies[f.TripID] = true
 				return nil, ""
 			}
 			g.frequencies[f.TripID] = append(g.frequencies[f.TripID], frequencyWindow{StartTime: start, EndTime: end, HeadwaySeconds: f.HeadwaySeconds, ExactTimes: exactTimes})
@@ -659,7 +664,8 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	//// Routes / Services ////
 	g.ctdfServices = map[string]*ctdf.Service{}
 	g.routeMap = map[string]Route{}
-	importObject[Route](g, "routes.txt", "services_raw", dataset.SupportedObjects.Services, func(r Route) (any, string) {
+	ignoredRouteOperators := map[string]string{}
+	if err := importObject[Route](g, "routes.txt", "services_raw", dataset.SupportedObjects.Services, func(r Route) (any, string) {
 		g.routeMap[r.ID] = r
 		serviceID := fmt.Sprintf("%s-service-%s", dataset.Identifier, r.ID)
 
@@ -673,12 +679,13 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			operatorRef = fmt.Sprintf("%s-operator-%s", dataset.Identifier, r.AgencyID)
 		}
 
-		if util.ContainsString(dataset.IgnoreObjects.Services.ByOperator, operatorRef) {
-			return nil, ""
-		}
-
+		ignored := util.ContainsString(dataset.IgnoreObjects.Services.ByOperator, operatorRef)
 		if alias := dataset.OperatorAliases[operatorRef]; alias != "" {
 			operatorRef = alias
+		}
+		if ignored {
+			ignoredRouteOperators[r.ID] = operatorRef
+			return nil, ""
 		}
 
 		ctdfService := &ctdf.Service{
@@ -703,9 +710,12 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		g.ctdfServices[r.ID] = ctdfService
 
 		return ctdfService, serviceID
-	})
+	}); err != nil {
+		return datasets.DataImportReport{}, err
+	}
 
 	//// Journeys / Trips ////
+	var blocks journeyblocks.Index
 	gtfsTrips := map[string]Trip{}
 	shapeTripUseCounts := map[string]int{}
 	tripStringPool := map[string]string{}
@@ -850,8 +860,13 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		return journey
 	}
 
-	importObject[Trip](g, "trips.txt", database.JourneysRawCollectionName, false, func(t Trip) (any, string) {
+	if err := importObject[Trip](g, "trips.txt", database.JourneysRawCollectionName, false, func(t Trip) (any, string) {
+		if prior, exists := gtfsTrips[t.ID]; exists {
+			blocks.Reject(g.ctdfServices[prior.RouteID].OperatorRef, prior.BlockID)
+			blocks.Reject("", t.BlockID)
+		}
 		if g.ctdfServices[t.RouteID] == nil {
+			blocks.Reject(ignoredRouteOperators[t.RouteID], t.BlockID)
 			log.Debug().Str("trip", t.ID).Str("route", t.RouteID).Msg("Cannot find service for this trip")
 			return nil, ""
 		}
@@ -859,6 +874,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		operatorRef := g.ctdfServices[t.RouteID].OperatorRef
 
 		if util.ContainsString(dataset.IgnoreObjects.Services.ByOperator, operatorRef) {
+			blocks.Reject(operatorRef, t.BlockID)
 			return nil, ""
 		}
 		t.RouteID = internTripString(t.RouteID)
@@ -867,13 +883,28 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		t.BlockID = internTripString(t.BlockID)
 		t.ShapeID = internTripString(t.ShapeID)
 
+		if invalidFrequencies[t.ID] {
+			blocks.Reject(operatorRef, t.BlockID)
+		}
+		windows := g.frequencies[t.ID]
+		if len(windows) > 1 {
+			sort.SliceStable(windows, func(i, j int) bool { return windows[i].StartTime.Before(windows[j].StartTime) })
+		}
+		for i, window := range windows {
+			if window.ExactTimes != 1 || (i > 0 && window.StartTime.Before(windows[i-1].EndTime)) {
+				blocks.Reject(operatorRef, t.BlockID)
+				break
+			}
+		}
 		gtfsTrips[t.ID] = t
 		if t.ShapeID != "" {
 			shapeTripUseCounts[t.ShapeID]++
 		}
 
 		return nil, ""
-	})
+	}); err != nil {
+		return datasets.DataImportReport{}, err
+	}
 	tripStringPool = nil
 
 	//// Stop Times ////
@@ -1030,6 +1061,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				if err := expandedJourney.ValidatePath(); err != nil {
 					return fmt.Errorf("validate GTFS journey %s: %w", expandedJourney.PrimaryIdentifier, err)
 				}
+				blocks.Add(expandedJourney)
 				bsonRep, err := bson.Marshal(expandedJourney)
 				if err != nil {
 					return fmt.Errorf("marshal GTFS journey %s: %w", expandedJourney.PrimaryIdentifier, err)
@@ -1067,6 +1099,13 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	}
 	if dataset.SupportedObjects.Journeys {
 		if err := flushJourneys(); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+		// Trips left in the map were missing stop times or failed interpolation.
+		for _, trip := range gtfsTrips {
+			blocks.Reject(g.ctdfServices[trip.RouteID].OperatorRef, trip.BlockID)
+		}
+		if err := blocks.Store(datasource); err != nil {
 			return datasets.DataImportReport{}, err
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
 	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -34,9 +35,10 @@ const DateTimeFormatWithTimezone = "2006-01-02T15:04:05-07:00"
 var dateTimeFormatWithTimezoneRegex = regexp.MustCompile(DateTimeFormatWithTimezoneRegex)
 
 type TransXChange struct {
-	FileName             string `xml:",attr"`
-	CreationDateTime     string `xml:",attr"`
-	ModificationDateTime string `xml:",attr"`
+	JourneyBlocks        *journeyblocks.Index `xml:"-"`
+	FileName             string               `xml:",attr"`
+	CreationDateTime     string               `xml:",attr"`
+	ModificationDateTime string               `xml:",attr"`
 
 	StopPoints   []*StopPoint
 	VehicleTypes []*VehicleType
@@ -68,6 +70,10 @@ func (doc *TransXChange) Validate() error {
 
 func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	datasource.OriginalFormat = "transxchange"
+	blocks := doc.JourneyBlocks
+	if blocks == nil {
+		blocks = &journeyblocks.Index{}
+	}
 
 	var transportType ctdf.TransportType
 	transportType = ctdf.TransportTypeCoach
@@ -183,6 +189,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	servicesReferences := map[string]*Service{}
 
 	ignoredServices := map[string]bool{}
+	registeredOperators := map[string]string{}
 
 	stopNameOverrides := make(map[string]string, len(doc.StopPoints))
 	for _, stopPoint := range doc.StopPoints {
@@ -212,6 +219,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				}
 			}
 
+			registeredOperators[fmt.Sprintf("%s:%s", txcService.ServiceCode, txcLine.ID)] = txcService.RegisteredOperatorRef
 			if util.ContainsString(dataset.IgnoreObjects.Services.ByOperator, operatorRef) {
 				continue
 			}
@@ -417,57 +425,39 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				serviceRef := fmt.Sprintf("%s:%s", txcJourney.ServiceRef, txcJourney.LineRef)
 				service := servicesReferences[serviceRef]
 
-				if service == nil {
-					log.Debug().Msgf("Failed to find referenced service %s in vehicle journey %s", serviceRef, txcJourney.VehicleJourneyCode)
-					continue
+				operatorID := txcJourney.OperatorRef
+				if operatorID == "" {
+					operatorID = registeredOperators[serviceRef]
 				}
-
-				// If this service is in the ignore list (eg. expired serviced) then just silently skip over it
-				if ignoredServices[serviceRef] {
-					continue
-				}
-
-				var txcJourneyOperatorRef string
-				if txcJourney.OperatorRef != "" {
-					txcJourneyOperatorRef = txcJourney.OperatorRef
-				} else if service.RegisteredOperatorRef != "" {
-					txcJourneyOperatorRef = service.RegisteredOperatorRef
-				} else {
-					log.Error().Msgf("Failed to find referenced operator in vehicle journey %s", txcJourney.VehicleJourneyCode)
-					continue
-				}
-
-				operatorRef := operatorLocalMapping[txcJourneyOperatorRef] // NOT ALWAYS THERE, could be in SERVICE DEFINITION
-				if operatorRef == "" {
-					operatorRef = "TRAVIGO:INTERNAL:NOREF"
-
-					// if we cant find the reference and theres only 1 in the operators map then just use that
-					// some documents dont use the correct reference in the services
-					if len(operatorLocalMapping) == 1 {
-						for _, ref := range operatorLocalMapping {
-							operatorRef = ref
-						}
+				operatorRef := transXChangeOperatorRef(operatorLocalMapping, operatorID)
+				if service == nil || ignoredServices[serviceRef] || operatorID == "" || util.ContainsString(dataset.IgnoreObjects.Journeys.ByOperator, operatorRef) {
+					if operatorRef == "TRAVIGO:INTERNAL:NOREF" {
+						operatorRef = ""
 					}
-				}
-
-				if util.ContainsString(dataset.IgnoreObjects.Journeys.ByOperator, operatorRef) {
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 					continue
+				}
+				if operatorRef == "TRAVIGO:INTERNAL:NOREF" {
+					blocks.Reject("", txcJourney.Operational.Block.BlockNumber)
 				}
 
 				journeyPattern := journeyPatternReferences[serviceRef][txcJourney.JourneyPatternRef]
 				if journeyPattern == nil {
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 					log.Error().Msgf("Failed to find referenced journeyPattern %s in vehicle journey %s", txcJourney.JourneyPatternRef, txcJourney.VehicleJourneyCode)
 					continue
 				}
 
 				journeyPatternSection := journeyPatternSectionReferences[journeyPattern.JourneyPatternSectionRefs]
 				if journeyPatternSection == nil {
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 					log.Error().Msgf("Failed to find referenced journeyPatternSection %s for journeyPattern %s in vehicle journey %s", journeyPattern.JourneyPatternSectionRefs, txcJourney.JourneyPatternRef, txcJourney.VehicleJourneyCode)
 					continue
 				}
 
 				route := routeReferences[journeyPattern.RouteRef]
 				if route == nil {
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 					log.Error().Msgf("Failed to find referenced route %s in vehicle journey %s", journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
 					continue
 				}
@@ -479,6 +469,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				for _, routeSectionRef := range route.RouteSectionRef {
 					routeSection := routeSectionReferences[routeSectionRef]
 					if routeSection == nil {
+						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 						log.Error().Msgf("Failed to find referenced routeSection %s for route %s in vehicle journey %s", route.RouteSectionRef, journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
 						continue
 					}
@@ -486,6 +477,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				}
 
 				if len(routeSections) == 0 {
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 					log.Error().Msgf("Failed to find any referenced routeSections for route %s in vehicle journey %s", journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
 					continue
 				}
@@ -514,6 +506,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				if service.OperatingProfile.XMLValue != "" {
 					serviceAvailability, err := service.OperatingProfile.ToCTDF(doc.ServicedOrganisations)
 					if err != nil {
+						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 						log.Error().Err(err).Msgf("Error parsing availability for vehicle journey %s", txcJourney.VehicleJourneyCode)
 					} else {
 						availability = serviceAvailability
@@ -523,6 +516,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				if journeyPattern.OperatingProfile.XMLValue != "" {
 					journeyPatternAvailability, err := journeyPattern.OperatingProfile.ToCTDF(doc.ServicedOrganisations)
 					if err != nil {
+						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 						log.Error().Err(err).Msgf("Error parsing availability for vehicle journey %s", txcJourney.VehicleJourneyCode)
 					} else {
 						availability = journeyPatternAvailability
@@ -532,6 +526,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				if txcJourney.OperatingProfile.XMLValue != "" {
 					journeyAvailability, err := txcJourney.OperatingProfile.ToCTDF(doc.ServicedOrganisations)
 					if err != nil {
+						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 						log.Error().Err(err).Msgf("Error parsing availability for vehicle journey %s", txcJourney.VehicleJourneyCode)
 					} else {
 						availability = journeyAvailability
@@ -636,6 +631,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					routeLink := routeLinkReferences[journeyPatternTimingLink.RouteLinkRef]
 
 					if routeLink == nil {
+						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
 						log.Error().Msgf("Failed to find referenced routeLink %s for JPTL %s in vehicle journey %s", journeyPatternTimingLink.RouteLinkRef, journeyPatternTimingLink.ID, txcJourney.VehicleJourneyCode)
 						continue
 					}
@@ -782,6 +778,12 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					continue
 				}
 
+				if txcJourney.Frequency != nil {
+					// A frequency template does not identify the individual vehicle rotations.
+					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
+				} else {
+					blocks.Add(&ctdfJourney)
+				}
 				bsonRep, err := bson.Marshal(&ctdfJourney)
 				if err != nil {
 					journeyEncodingErrMu.Lock()
@@ -839,6 +841,11 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	log.Info().Msgf(" - %d inserts", journeyOperationInsert)
 	log.Info().Msgf(" - %d updates", journeyOperationUpdate)
 
+	if doc.JourneyBlocks == nil {
+		if err := blocks.Store(datasource); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+	}
 	log.Info().Msgf("Successfully imported into MongoDB")
 
 	return datasets.DataImportReport{

@@ -31,6 +31,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/formats/siri_vm"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/transxchange"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/travelinenoc"
+	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
 	"github.com/travigo/travigo/pkg/dataimporter/osmrailtracks"
 	"github.com/travigo/travigo/pkg/dataimporter/tfltracks"
 	"github.com/travigo/travigo/pkg/datasetversion"
@@ -417,6 +418,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		return errors.New(fmt.Sprintf("Cannot handle bundle format %s", dataset.UnpackBundle))
 	}
 
+	var txcBlocks journeyblocks.Index
 	for i, sourceFileReader := range sourceFileReaders {
 		format, err := createDatasetFormat(dataset)
 		if err != nil {
@@ -432,12 +434,20 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			return err
 		}
 
+		if doc, ok := format.(*transxchange.TransXChange); ok {
+			doc.JourneyBlocks = &txcBlocks
+		}
 		log.Debug().Int("index", i).Msg("Opening zipped file")
 		importReport, err := format.Import(*dataset, datasource)
 		if err != nil {
 			return err
 		}
 		importReports = append(importReports, importReport)
+	}
+	if dataset.Format == datasets.DataSetFormatTransXChange {
+		if err := txcBlocks.Store(datasource); err != nil {
+			return err
+		}
 	}
 
 	if dataset.SupportedObjects.JourneyTracks {
