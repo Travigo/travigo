@@ -17,6 +17,8 @@ func registerPublicPages(mux *http.ServeMux) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 			w.Header().Set("Referrer-Policy", "no-referrer")
+			// Cloudflare email obfuscation requires JavaScript, which these pages disallow.
+			w.Header().Set("Cache-Control", "no-transform")
 			_ = page.ExecuteTemplate(w, "layout.html", title)
 		})
 	}

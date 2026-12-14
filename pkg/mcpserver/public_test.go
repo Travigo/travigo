@@ -1,10 +1,11 @@
 package mcpserver
 
 import (
-	"github.com/stretchr/testify/require"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestPublicMCPPages(t *testing.T) {
@@ -16,6 +17,7 @@ func TestPublicMCPPages(t *testing.T) {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 			require.Equal(t, 200, w.Code)
+			require.Equal(t, "no-transform", w.Header().Get("Cache-Control"))
 			require.Contains(t, w.Body.String(), "Aaron Claydon")
 			require.Contains(t, w.Body.String(), "Travigo")
 			require.NotContains(t, w.Body.String(), "challenge-123")
