@@ -26,7 +26,7 @@ jobs:
     - name: Validate developer API contract
       run: npx --yes @redocly/cli@1.34.5 lint --extends=spec pkg/developerapi/openapi.json
     - name: Test API routes, authentication and quotas
-      run: go test ./pkg/api/... ./pkg/developerapi ./pkg/http_server
+      run: go test ./pkg/api/... ./pkg/developerapi ./pkg/http_server ./pkg/mcpserver
     - name: Build
       run: CGO_ENABLED=0 go build -v ./cmd/travigo
     - name: Upload travigo
@@ -163,6 +163,36 @@ jobs:
     - name: Helm upgrade
       run: |-
         helm -n default upgrade -i travigo-web-api ./deploy/charts/travigo-web-api --set image.tag=sha-${{ github.sha }}
+
+  mcp-deploy-helm:
+    if: github.ref == 'refs/heads/main'
+
+    name: Deploy MCP server to Kubernetes
+    runs-on: arc
+    environment:
+      name: production
+      url: https://mcp.travigo.app
+
+    needs: [travigo-docker]
+
+    permissions:
+      contents: 'read'
+      id-token: 'write'
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Helm tool installer
+      uses: Azure/setup-helm@v3
+
+    - name: Kubectl tool installer
+      uses: Azure/setup-kubectl@v5
+
+    - name: Helm upgrade
+      run: >-
+        helm -n default upgrade -i travigo-mcp ./deploy/charts/travigo-mcp
+        --set image.tag=sha-${{ github.sha }}
 
   stats-deploy-helm:
     if: github.ref == 'refs/heads/main'

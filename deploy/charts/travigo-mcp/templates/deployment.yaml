@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "travigo-mcp.fullname" . }}
+  labels:
+    {{- include "travigo-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "travigo-mcp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "travigo-mcp.selectorLabels" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "travigo-mcp.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mcp
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: TRAVIGO_LOG_FORMAT
+              value: JSON
+            - name: SOPS_AGE_KEY_FILE
+              value: /var/run/secrets/sops/keys.txt
+            - name: TRAVIGO_MONGODB_CONNECTION
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.connectionStringSecret }}
+                  key: connectionString.standard
+                  optional: false
+            - name: TRAVIGO_MONGODB_DATABASE
+              value: {{ .Values.database.database | quote }}
+            - name: TRAVIGO_ELASTICSEARCH_ADDRESS
+              value: {{ .Values.elasticsearch.address | quote }}
+            - name: TRAVIGO_ELASTICSEARCH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.elasticsearch.accountSecret }}
+                  key: username
+                  optional: false
+            - name: TRAVIGO_ELASTICSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.elasticsearch.accountSecret }}
+                  key: password
+                  optional: false
+            - name: TRAVIGO_REDIS_ADDRESS
+              value: {{ .Values.redis.address | quote }}
+            - name: TRAVIGO_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.passwordSecret }}
+                  key: password
+                  optional: false
+            - name: TRAVIGO_DEPARTURE_GRAPH_ADDRESS
+              value: {{ .Values.departureGraphAddress | quote }}
+            - name: AUTH0_DOMAIN
+              value: {{ .Values.auth.domain | quote }}
+            - name: MCP_RESOURCE_URL
+              value: {{ .Values.auth.resourceURL | quote }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          args: ["mcp", "run", "--listen", ":8080"]
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: sops-age-key
+              mountPath: /var/run/secrets/sops
+              readOnly: true
+      volumes:
+        - name: sops-age-key
+          secret:
+            secretName: travigo-sops-age-key
+            items:
+              - key: keys.txt
+                path: keys.txt
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

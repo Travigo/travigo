@@ -1,0 +1,65 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/travigo/travigo
+  pullPolicy: Always
+  tag: main
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+database:
+  connectionStringSecret: travigo-mongodb-admin-travigo
+  database: travigo
+
+elasticsearch:
+  address: "https://primary-es-http.elastic:9200"
+  accountSecret: travigo-elasticsearch-user
+
+redis:
+  address: "redis-headless.redis:6379"
+  passwordSecret: redis-password
+
+departureGraphAddress: http://travigo-web-api-departure-graph:8080
+
+auth:
+  domain: travigo.uk.auth0.com
+  resourceURL: https://mcp.travigo.app
+
+terminationGracePeriodSeconds: 30
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+podAnnotations: {}
+podSecurityContext: {}
+securityContext: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: true
+  className: ""
+  annotations:
+    kubernetes.io/ingress.class: nginx
+  tls: []
+  host: mcp.travigo.app
+  paths:
+    - path: /
+      pathType: Exact
+    - path: /.well-known/oauth-protected-resource
+      pathType: Exact
+    - path: /healthz
+      pathType: Exact
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

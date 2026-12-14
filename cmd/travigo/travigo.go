@@ -13,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/departuregraph"
 	"github.com/travigo/travigo/pkg/events"
 	"github.com/travigo/travigo/pkg/indexer"
+	"github.com/travigo/travigo/pkg/mcpserver"
 	"github.com/travigo/travigo/pkg/notify"
 	"github.com/travigo/travigo/pkg/realtime"
 	stats "github.com/travigo/travigo/pkg/stats/cli"
@@ -49,6 +50,7 @@ func main() {
 		Commands: []*cli.Command{
 			dataimporter.RegisterCLI(),
 			api.RegisterCLI(),
+			mcpserver.RegisterCLI(),
 			realtime.RegisterCLI(),
 			stats.RegisterCLI(),
 			events.RegisterCLI(),

@@ -135,3 +135,23 @@ func TestBrowserRateLimitsAndPlannerCeilings(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPAdmission(t *testing.T) {
+	store := quotaRedis(t)
+	for _, op := range []string{"stops.list", "unknown"} {
+		_, _, err := AdmitMCP("alice", op)
+		require.Error(t, err)
+	}
+	_, _, err := AdmitMCP("", "planner.plan")
+	require.Error(t, err)
+	for _, user := range []string{"alice", "bob"} {
+		release, delay, err := AdmitMCP(user, "planner.plan")
+		require.NoError(t, err)
+		require.Zero(t, delay)
+		release()
+		_, delay, err = AdmitMCP(user, "planner.plan")
+		require.NoError(t, err)
+		require.Positive(t, delay)
+		require.True(t, store.Exists("travigo:mcp:quota:{"+user+"}:planner"))
+	}
+}

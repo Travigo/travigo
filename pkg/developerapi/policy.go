@@ -172,6 +172,36 @@ type quotaBucket struct {
 var errQuotaPolicyStale = errors.New("quota policy changed during admission")
 
 func admit(accountID, tier string, revision int64, operation *operationPolicy) (admissionResult, error) {
+	return admitTier("travigo:developer:quota:", accountID, tier, revision, operation)
+}
+
+// AdmitMCP shares the free tier's costs and limits, with independent user buckets.
+// Call release after the transport handler returns on successful admission.
+func AdmitMCP(userHash, operationID string) (release func(), retryAfterSeconds int64, err error) {
+	if userHash == "" {
+		return nil, 0, errors.New("missing MCP identity")
+	}
+	for _, op := range operations {
+		if op.ID != operationID || op.Scope == "" {
+			continue
+		}
+		result, err := admitTier("travigo:mcp:quota:", userHash, "free", 1, &op)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !result.Admitted {
+			return nil, max(1, result.RetryAfterSeconds), nil
+		}
+		release, ok := acquireTransportCapacity(op.Group)
+		if !ok {
+			return nil, 0, errors.New("MCP transport at capacity")
+		}
+		return release, 0, nil
+	}
+	return nil, 0, errors.New("invalid MCP operation")
+}
+
+func admitTier(namespace, accountID, tier string, revision int64, operation *operationPolicy) (admissionResult, error) {
 	policy, ok := tiers[tier]
 	if !ok {
 		return admissionResult{}, fmt.Errorf("unknown developer tier %q", tier)
@@ -182,8 +212,8 @@ func admit(accountID, tier string, revision int64, operation *operationPolicy) (
 	}
 	principal := "{" + accountID + "}"
 	return admitBuckets([]quotaBucket{
-		{Key: "travigo:developer:quota:" + principal + ":total", Rate: policy.TotalRate, Burst: policy.TotalBurst, Cost: operation.Cost, Revision: revision},
-		{Key: "travigo:developer:quota:" + principal + ":" + operation.Group, Rate: group.Rate, Burst: group.Burst, Cost: 1, Revision: revision},
+		{Key: namespace + principal + ":total", Rate: policy.TotalRate, Burst: policy.TotalBurst, Cost: operation.Cost, Revision: revision},
+		{Key: namespace + principal + ":" + operation.Group, Rate: group.Rate, Burst: group.Burst, Cost: 1, Revision: revision},
 	})
 }
 
