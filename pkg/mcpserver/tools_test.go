@@ -67,6 +67,9 @@ func TestRegisterToolsInMemory(t *testing.T) {
 		if err != nil || result.IsError || gotOp != op {
 			t.Fatalf("%s dispatch to %q: %v, %v", name, gotOp, result, err)
 		}
+		if name == "stop_departures" && (gotQuery.Get("count") != "5" || gotQuery.Get("view") != "compact") {
+			t.Fatalf("board defaults %v", gotQuery)
+		}
 		for k, v := range args {
 			if gotPath[k] != v {
 				t.Errorf("%s path %v", name, gotPath)
@@ -74,7 +77,7 @@ func TestRegisterToolsInMemory(t *testing.T) {
 		}
 	}
 	for _, tool := range listed.Tools {
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
+		if a := tool.Annotations; a == nil || !a.ReadOnlyHint || a.DestructiveHint == nil || *a.DestructiveHint || a.OpenWorldHint == nil || *a.OpenWorldHint {
 			t.Errorf("tool %s missing read-only annotation", tool.Name)
 		}
 	}

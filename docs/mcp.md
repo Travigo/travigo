@@ -88,3 +88,35 @@ app quotas. The service keeps no conversation history.
 curl -i https://mcp.travigo.app/.well-known/oauth-protected-resource
 curl -i -X POST https://mcp.travigo.app/
 ```
+
+## Public distribution and usage
+
+The public package lives in `plugins/travigo`. Run
+`python3 scripts/package-travigo-plugin.py dist/travigo.zip` from the repository
+root. The package workflow generates a downloadable ZIP on changes to this
+source. It does not submit a release. Add the reviewed, accessible video URL
+under `extensions.com.openai.review.demo_recording_url`, then build with
+`--require-demo`. Credentials must stay in the portal's private reviewer form.
+
+The deployment serves public HTML at `/about`, `/support`, `/privacy` and
+`/terms`. Put the exact public domain proof supplied by the portal in Helm
+value `openAIChallenge` for this release and retain it across upgrades.
+The challenge path returns 404 until configured. Register the portal's
+specific OAuth redirect alongside the development redirect, then rescan
+and test the imported tools. Never use a wildcard callback.
+
+Run `kubectl -n default exec deploy/travigo-mcp -- /travigo mcp usage --days 7`
+to get one JSON object per UTC day. Counts use the API operation names.
+Approximate distinct users include authenticated attempts, including rate
+limits. Do not sum them for a multi-day unique count. Calls are grouped by
+operation and outcome. Outcomes include success, invalid input returned by
+the handler, not found, too large, throttled, unavailable and other errors.
+Requests rejected before tool dispatch are excluded. Redis retains the
+current UTC day and the previous 29 days. Metrics are best effort and can
+have gaps during outages. No user-level query history is recorded in analytics.
+
+Search ranks exact names and IDs, includes rail station suffix variants and
+can prefer the ISO country prefix on a primary or alternative identifier.
+The preference is not a filter. Default MCP stop searches include coordinates
+and omit service lists. Use the web view for service information. Boards default
+to five compact entries. Explicit limits still take precedence.

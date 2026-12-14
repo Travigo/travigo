@@ -71,6 +71,8 @@ spec:
               value: {{ .Values.departureGraphAddress | quote }}
             - name: AUTH0_DOMAIN
               value: {{ .Values.auth.domain | quote }}
+            - name: OPENAI_APPS_CHALLENGE
+              value: {{ .Values.openAIChallenge | quote }}
             - name: MCP_RESOURCE_URL
               value: {{ .Values.auth.resourceURL | quote }}
           ports:

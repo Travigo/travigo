@@ -18,7 +18,7 @@ import (
 )
 
 func RegisterCLI() *cli.Command {
-	return &cli.Command{Name: "mcp", Usage: "Travigo transport tools for MCP clients", Subcommands: []*cli.Command{{
+	return &cli.Command{Name: "mcp", Usage: "Travigo transport tools for MCP clients", Subcommands: []*cli.Command{usageCommand(), {
 		Name: "run", Usage: "Serve authenticated MCP over Streamable HTTP",
 		Flags:  []cli.Flag{&cli.StringFlag{Name: "listen", Value: ":8080"}},
 		Action: run,

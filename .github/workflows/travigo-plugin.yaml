@@ -1,0 +1,28 @@
+name: Package Travigo plugin
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/travigo/**'
+      - 'scripts/package-travigo-plugin.py'
+      - '.github/workflows/travigo-plugin.yaml'
+  pull_request:
+    paths:
+      - 'plugins/travigo/**'
+      - 'scripts/package-travigo-plugin.py'
+      - '.github/workflows/travigo-plugin.yaml'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/package-travigo-plugin.py dist/travigo.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: travigo-plugin
+          path: dist/travigo.zip
+          archive: false
+          if-no-files-found: error

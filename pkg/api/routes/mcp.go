@@ -18,7 +18,7 @@ func NewMCPTransport() func(context.Context, string, map[string]string, url.Valu
 		c.SetUserContext(c.Context().UserValue("queryContext").(context.Context))
 		return c.Next()
 	})
-	app.Get("/stops.search", searchStops)
+	app.Get("/stops.search", func(c *fiber.Ctx) error { return searchStopsWithOptions(c, true) })
 	app.Get("/stops.get/:identifier", getStop)
 	app.Get("/stops.departures/:identifier", getStopDepartures)
 	app.Get("/stops.arrivals/:identifier", getStopArrivals)

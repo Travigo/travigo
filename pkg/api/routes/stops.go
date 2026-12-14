@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+
 	"sort"
 	"strconv"
 	"strings"
@@ -585,7 +585,11 @@ func departureBoardReferenceIdentifiers(refs map[string]struct{}) []string {
 }
 
 func searchStops(c *fiber.Ctx) error {
-	searchTerm := c.Query("name")
+	return searchStopsWithOptions(c, false)
+}
+
+func searchStopsWithOptions(c *fiber.Ctx, mcp bool) error {
+	searchTerm := strings.TrimSpace(c.Query("name"))
 	transportTypes := stopSearchTransportTypes(c)
 	isLLM := strings.ToLower(c.Query("isllm"))
 
@@ -603,86 +607,58 @@ func searchStops(c *fiber.Ctx) error {
 		})
 	}
 
-	queryFilters := []interface{}{
-		map[string]interface{}{
-			"bool": map[string]interface{}{
-				"should": []interface{}{
-					map[string]interface{}{
-						"match_phrase_prefix": map[string]interface{}{
-							"PrimaryName.search_as_you_type": searchTerm,
-						},
-					},
-					map[string]interface{}{
-						"match_phrase_prefix": map[string]interface{}{
-							"OtherIdentifiers.search_as_you_type": searchTerm,
-						},
-					},
-				},
-			},
-		},
+	country := ""
+	if mcp {
+		country = c.Query("country")
 	}
-
-	if len(transportTypes) > 0 {
-		queryFilters = append(queryFilters, map[string]interface{}{
-			"terms": map[string]interface{}{
-				"TransportTypes.keyword": transportTypes,
-			},
-		})
+	searchQuery := stopSearchQuery(searchTerm, transportTypes, country)
+	compact := mcp && c.Query("view") == ""
+	if compact {
+		searchQuery["_source"] = []string{"PrimaryIdentifier", "PrimaryName", "Descriptor", "TransportTypes", "Location"}
 	}
-
 	var queryBytes bytes.Buffer
-	searchQuery := map[string]interface{}{
-		"query": map[string]interface{}{
-			"bool": map[string]interface{}{
-				"filter": queryFilters,
-			},
-		},
-		"collapse": map[string]interface{}{
-			"field": "PrimaryIdentifier.keyword",
-		},
+	if err := json.NewEncoder(&queryBytes).Encode(searchQuery); err != nil {
+		return err
 	}
-
-	json.NewEncoder(&queryBytes).Encode(searchQuery)
-	res, err := elastic_client.Client.Search(
-		elastic_client.Client.Search.WithContext(context.Background()),
-		elastic_client.Client.Search.WithIndex("travigo-stops,travigo-stops-*"),
-		elastic_client.Client.Search.WithBody(&queryBytes),
-		elastic_client.Client.Search.WithPretty(),
-		elastic_client.Client.Search.WithSize(10),
-	)
-
+	ctx, cancel := context.WithTimeout(c.UserContext(), 8*time.Second)
+	defer cancel()
+	client := elastic_client.Client
+	res, err := client.Search(client.Search.WithContext(ctx), client.Search.WithIndex("travigo-stops,travigo-stops-*"), client.Search.WithBody(&queryBytes), client.Search.WithSize(10))
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to query index")
-		return nil
+		return fiber.ErrBadGateway
 	}
-
-	// Performance Review [Set D] [PR008] [P2] (indexing): Close the response body and check HTTP,
-	// read and decode errors before treating this as search results. hits.total.value
-	// is numeric, but the struct below declares string and ignores the decode error;
-	// ES failures and partial decodes can consequently look like successful empties.
-	// Use a request deadline and omit pretty formatting on this hot JSON path.
-	responseBytes, _ := io.ReadAll(res.Body)
-
-	var responseStruct struct {
-		Took     int  `json:"took"`
+	defer res.Body.Close()
+	if res.IsError() {
+		return fiber.ErrBadGateway
+	}
+	var response struct {
 		TimedOut bool `json:"timed_out"`
 		Hits     struct {
-			MaxScore float64 `json:"max_score"`
-			Total    struct {
-				Value    string `json:"value"`
-				Relation string `json:"relation"`
-			} `json:"total"`
 			Hits []struct {
-				Index  string    `json:"_index"`
 				Source ctdf.Stop `json:"_source"`
 			} `json:"hits"`
 		} `json:"hits"`
 	}
-	json.Unmarshal(responseBytes, &responseStruct)
-
+	if err := json.NewDecoder(res.Body).Decode(&response); err != nil || response.TimedOut || response.Hits.Hits == nil {
+		return fiber.ErrBadGateway
+	}
 	stops := []*ctdf.Stop{}
-	for _, hit := range responseStruct.Hits.Hits {
-		stops = append(stops, &hit.Source)
+	for i := range response.Hits.Hits {
+		stops = append(stops, &response.Hits.Hits[i].Source)
+	}
+	if compact {
+		results := make([]fiber.Map, 0, len(stops))
+		for _, stop := range stops {
+			v := fiber.Map{"PrimaryIdentifier": stop.PrimaryIdentifier, "PrimaryName": stop.PrimaryName, "TransportTypes": stop.TransportTypes}
+			if stop.Descriptor != "" {
+				v["Descriptor"] = stop.Descriptor
+			}
+			if stop.Location != nil {
+				v["coordinates"] = stop.Location.Coordinates
+			}
+			results = append(results, v)
+		}
+		return c.JSON(fiber.Map{"stops": results})
 	}
 	if err := attachSearchStopServices(c.UserContext(), stops); err != nil {
 		return stopServicesLookupError(c, err)

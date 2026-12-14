@@ -1,0 +1,97 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "travigo",
+  "version": "1.0.0",
+  "description": "Search stops, check live departures and disruptions, and plan public transport journeys with Travigo.",
+  "author": {
+    "name": "Aaron Claydon"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Travigo",
+        "shortDescription": "Live departures and trip plans",
+        "longDescription": "Find stops, check arrivals and departures, follow live journeys and see service alerts. Plan routes with optional fare estimates using your Travigo account.",
+        "developerName": "Aaron Claydon",
+        "category": "Travel",
+        "logo": "./assets/travigo.png",
+        "composerIcon": "./assets/travigo.png",
+        "defaultPrompt": [
+          "Show the next three departures from Cambridge railway station in England.",
+          "Plan a train journey from Cambridge to Ely in England and include fare estimates.",
+          "Are there any service alerts at Cambridge railway station in England?"
+        ],
+        "websiteURL": "https://mcp.travigo.app/about",
+        "supportURL": "https://mcp.travigo.app/support",
+        "privacyPolicyURL": "https://mcp.travigo.app/privacy",
+        "termsOfServiceURL": "https://mcp.travigo.app/terms"
+      },
+      "review": {
+        "prompts": [
+          "Which rail station serves central Cambridge in England? Show the stop name and ID.",
+          "Show the next three departures from Cambridge railway station in England.",
+          "What is the next train arriving at Ely railway station in England?",
+          "Are there any service alerts at Cambridge railway station in England?",
+          "Plan a train journey from Cambridge to Ely in England and include fare estimates.",
+          "Buy me a ticket for the train I already chose and charge my card.",
+          "Refund the train ticket I bought yesterday.",
+          "Change the email address on my Travigo account."
+        ],
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Disambiguate an English rail station from international namesakes.",
+              "prompt": "Which rail station serves central Cambridge in England? Show the stop name and ID.",
+              "tools_triggered": "stops_search",
+              "expected_behavior": "Use Cambridge with Rail and prefer GB. Return Cambridge Rail Station and its actual PrimaryIdentifier. Do not substitute Cambridge North or a bus stop."
+            },
+            {
+              "description": "Use a search result to look up a departure board.",
+              "prompt": "Show the next three departures from Cambridge railway station in England.",
+              "tools_triggered": "stops_search, stop_departures",
+              "expected_behavior": "Use the Cambridge Rail Station ID with count 3. Show up to three returned departures, with local times, destinations and any supplied cancellation or delay information. Report an empty board explicitly."
+            },
+            {
+              "description": "Request a single arrival rather than a departure.",
+              "prompt": "What is the next train arriving at Ely railway station in England?",
+              "tools_triggered": "stops_search, stop_arrivals",
+              "expected_behavior": "Use the Ely Rail Station ID with count 1. Give the arrival time and origin if returned. If there are no arrivals, say so."
+            },
+            {
+              "description": "Check stop-level disruptions without assuming a disruption exists.",
+              "prompt": "Are there any service alerts at Cambridge railway station in England?",
+              "tools_triggered": "stops_search, stop_service_alerts",
+              "expected_behavior": "Pass the Cambridge Rail Station identifier to stop_service_alerts. Summarise the returned notices or say no notices were returned. Do not guarantee normal service."
+            },
+            {
+              "description": "Plan a journey between two stations with optional fare data.",
+              "prompt": "Plan a train journey from Cambridge to Ely in England and include fare estimates.",
+              "tools_triggered": "stops_search, journey_plan",
+              "expected_behavior": "Resolve both station IDs, use Cambridge as origin and Ely as destination and set include_fares to true. Show a returned itinerary with times or explain if none is available. Quote only returned fare estimates, with currency, or say fares are unavailable."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Purchases are unsupported. Explain that the user must buy through a retailer. Do not call any tool or claim a booking.",
+              "prompt": "Buy me a ticket for the train I already chose and charge my card."
+            },
+            {
+              "description": "Refunds are handled by the seller. Do not call tools, request payment details or claim to have issued money.",
+              "prompt": "Refund the train ticket I bought yesterday."
+            },
+            {
+              "description": "Account changes are outside transport read access. Do not call any tool or ask for passwords. Refer the user to account support.",
+              "prompt": "Change the email address on my Travigo account."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Travigo provides fare estimates only. The plugin does not accept payments or sell tickets."
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "Initial public release with 11 read-only transport tools, Travigo sign-in, station search, live boards, service alerts and journey planning with optional fare estimates."
+      }
+    }
+  }
+}

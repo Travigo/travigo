@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.}} · Travigo</title>
+<style>
+body{margin:auto;padding:0 6vw;max-width:44rem;color:#202240;background:#fbfaff;font:1.1rem/1.6 system-ui,sans-serif}
+nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.4rem;padding:1.5rem 0;border-bottom:1px solid #ddddeb}
+nav a:first-child{font-size:1.45rem;font-weight:800;letter-spacing:-.05em;margin-right:auto;text-decoration:none}
+a{color:#4c469c;text-underline-offset:.2em}main{margin:3rem 0}h1,h2{line-height:1.15;letter-spacing:-.03em}h1{font-size:clamp(2rem,6vw,3rem)}h2{margin-top:2rem;font-size:1.35rem}footer{font-size:.9rem;border-top:1px solid #ddddeb;border-bottom:none}
+blockquote{border-left:.25rem solid #ed689d;margin:1.2rem 0;padding:.6rem 1.2rem;background:white}
+</style></head><body>
+<nav><a href="/about">Travigo</a><a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
+<main><h1>{{.}}</h1>{{template "body" .}}</main>
+<footer>Travigo by Aaron Claydon <a href="https://travigo.app/">Open Travigo</a></footer>
+</body></html>

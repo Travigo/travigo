@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "travigo": {
+      "type": "streamable-http",
+      "url": "https://mcp.travigo.app",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "provided",
+              "clientId": "tpc_5ogEuQ66MkALNk4z5MkQCN",
+              "tokenEndpointAuthMethod": "none"
+            },
+            "baseScopes": [
+              "transport:read",
+              "offline_access"
+            ],
+            "defaultScopes": [
+              "transport:read"
+            ],
+            "oidcEnabled": true,
+            "oidcScopesSupported": [
+              "openid",
+              "profile",
+              "email",
+              "offline_access"
+            ],
+            "authorizationUrl": "https://travigo.uk.auth0.com/authorize",
+            "tokenUrl": "https://travigo.uk.auth0.com/oauth/token"
+          }
+        }
+      }
+    }
+  }
+}

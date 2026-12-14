@@ -10,6 +10,7 @@ import (
 )
 
 type toolInput struct {
+	Country                   string   `json:"country,omitempty"`
 	ID                        string   `json:"id,omitempty"`
 	Identifiers               string   `json:"identifiers,omitempty"`
 	Origin                    string   `json:"origin,omitempty"`
@@ -39,6 +40,9 @@ func (in toolInput) values() (map[string]string, url.Values, error) {
 		if value != "" {
 			path[key] = value
 		}
+	}
+	if in.Country != "" {
+		query.Set("country", strings.ToLower(in.Country))
 	}
 	if in.Name != "" {
 		query.Set("name", in.Name)
@@ -105,7 +109,7 @@ type toolDefinition struct {
 
 func registerTools(server *mcp.Server, query queryFunc) {
 	definitions := []toolDefinition{
-		{"stops_search", "stops.search", "Search for transport stops by name, optionally filtering by transport type.", []string{"name", "transport_type", "view"}, []string{"name"}},
+		{"stops_search", "stops.search", "Find stops by name or ID. Provide country when known (GB for the UK). Use Rail for railway stations. Check names and longitude,latitude before choosing among similar results.", []string{"name", "country", "transport_type", "view"}, []string{"name"}},
 		{"stop_get", "stops.get", "Get a stop by identifier.", []string{"id", "view"}, []string{"id"}},
 		{"stop_departures", "stops.departures", "Get upcoming departures using a stop ID from stops_search. Use compact view for short results.", []string{"id", "count", "datetime", "view"}, []string{"id"}},
 		{"stop_arrivals", "stops.arrivals", "Get upcoming arrivals at a stop.", []string{"id", "count", "datetime", "view"}, []string{"id"}},
@@ -121,12 +125,25 @@ func registerTools(server *mcp.Server, query queryFunc) {
 		tool := &mcp.Tool{
 			Name: d.name, Description: d.desc, InputSchema: inputSchema(d),
 			Meta:        mcp.Meta{"securitySchemes": []any{map[string]any{"type": "oauth2", "scopes": []string{"transport:read"}}}},
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
+			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
 		}
 		mcp.AddTool[toolInput, any](server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, input toolInput) (*mcp.CallToolResult, any, error) {
 			path, params, err := input.values()
 			if err != nil {
 				return nil, nil, err
+			}
+			switch d.op {
+			case "stops.departures", "stops.arrivals":
+				params.Set("view", "compact")
+				if !params.Has("count") {
+					params.Set("count", "5")
+				}
+			case "stops.get":
+				if !params.Has("view") {
+					params.Set("view", "summary")
+				}
+			case "journeys.get", "realtime_journeys.get":
+				params.Set("path_format", "calls")
 			}
 			result, err := query(ctx, d.op, path, params)
 			if err != nil {
@@ -147,10 +164,12 @@ func inputSchema(d toolDefinition) map[string]any {
 			props[f] = map[string]any{"type": "string", "description": "JSON array of fare card selections", "maxLength": 4096}
 		case "fare_rider", "fare_media":
 			props[f] = map[string]any{"type": "string"}
+		case "country":
+			props[f] = map[string]any{"type": "string", "pattern": "^[a-zA-Z]{2}$", "description": "Prefer this ISO two-letter country code. Results can include other countries."}
 		case "name":
 			props[f] = map[string]any{"type": "string", "minLength": 1, "maxLength": 200}
 		case "transport_type":
-			props[f] = map[string]any{"type": "array", "maxItems": 32, "items": map[string]any{"type": "string", "maxLength": 64}}
+			props[f] = map[string]any{"type": "array", "description": "Case-sensitive modes such as Rail, Bus, Coach, Metro, Tram, Ferry", "maxItems": 32, "items": map[string]any{"type": "string", "maxLength": 64}}
 		case "view":
 			var values []string
 			switch d.op {

@@ -1,0 +1,13 @@
+{{define "body"}}
+<p>Aaron Claydon operates Travigo. This notice covers the Travigo plugin for ChatGPT. For privacy questions, access, corrections or deletion requests, email <a href="mailto:aaron@travigo.app">aaron@travigo.app</a>.</p>
+<h2>What happens when you connect</h2>
+<p>Auth0 handles your Travigo sign-in and consent. ChatGPT can request account identity information and continued access. Travigo checks your access token and uses a hash of your account identifier to enforce short-lived rate limits and count approximate daily users.</p>
+<h2>What happens when you ask a question</h2>
+<p>ChatGPT sends the tool arguments needed for a lookup. These may include stop names, identifiers, dates, times, coordinates, age and fare preferences. Use public stops instead of private addresses where possible. Travigo processes the request and returns transport results to ChatGPT. The MCP server does not store a chat history.</p>
+<p>OpenAI processes your conversation and results under its own policies. Cloudflare, Auth0, hosting providers and transport data providers may process connection details or relevant parts of a request to deliver and protect the service.</p>
+<h2>Analytics and logs</h2>
+<p>Travigo keeps daily totals by tool and outcome and approximate user counts for up to 30 days to understand demand and reliability. These analytics exclude query text, exact routes and individual account records.</p>
+<p>Separate operational logs can include network addresses, request times, stop identifiers, status codes and diagnostic details. They support service delivery, security and troubleshooting. Their retention depends on the relevant system and provider and is separate from the 30-day analytics period. Disconnecting the plugin stops future access through that connection. It does not delete your Travigo account, provider logs or ChatGPT history.</p>
+<h2>Your choices</h2>
+<p>You can disconnect in ChatGPT settings and manage your conversations in ChatGPT. Contact Aaron about your Travigo data or to object to processing. You can also raise a concern with your local data protection authority, including the <a href="https://ico.org.uk/make-a-complaint/">UK Information Commissioner’s Office</a>.</p>
+{{end}}

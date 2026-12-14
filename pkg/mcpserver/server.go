@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/developerapi"
+	"github.com/travigo/travigo/pkg/redis_client"
 )
 
 type queryFunc func(context.Context, string, map[string]string, url.Values) (*mcp.CallToolResult, error)
@@ -17,18 +19,41 @@ type transportFunc func(context.Context, string, map[string]string, url.Values) 
 
 func transportQuery(transport transportFunc) queryFunc {
 	return func(ctx context.Context, operation string, params map[string]string, query url.Values) (*mcp.CallToolResult, error) {
-		release, retry, err := developerapi.AdmitMCP(userKey(ctx), operation)
+		user := userKey(ctx)
+		outcome := "unavailable"
+		if user != "" && redis_client.Client != nil {
+			defer func() {
+				if err := recordUsage(redis_client.Client, time.Now(), user, operation, outcome); err != nil {
+					log.Warn().Msg("Could not record MCP usage")
+				}
+			}()
+		}
+		release, retry, err := developerapi.AdmitMCP(user, operation)
 		if err != nil {
 			return toolFailure("Transport queries are temporarily unavailable."), nil
 		}
 		if retry > 0 {
+			outcome = "throttled"
 			return toolFailure(fmt.Sprintf("Rate limit reached. Retry in %d seconds.", retry)), nil
 		}
 		defer release()
 		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
 		status, body := transport(ctx, operation, params, query)
-		return transportResult(status, body), nil
+		result := transportResult(status, body)
+		switch {
+		case !result.IsError:
+			outcome = "success"
+		case status == 404:
+			outcome = "not_found"
+		case status == 400 || status == 422:
+			outcome = "invalid"
+		case status == 200 && len(body) > 512<<10:
+			outcome = "too_large"
+		default:
+			outcome = "error"
+		}
+		return result, nil
 	}
 }
 
@@ -60,6 +85,7 @@ func newHandler(a *auth, query queryFunc) http.Handler {
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 64 << 10, PropagateRequestCancellation: true,
 	})
 	mux := http.NewServeMux()
+	registerPublicPages(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", a.metadata)
 

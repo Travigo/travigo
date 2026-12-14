@@ -23,6 +23,8 @@ redis:
 
 departureGraphAddress: http://travigo-web-api-departure-graph:8080
 
+openAIChallenge: ""
+
 auth:
   domain: travigo.uk.auth0.com
   resourceURL: https://mcp.travigo.app
@@ -51,6 +53,16 @@ ingress:
     - path: /
       pathType: Exact
     - path: /.well-known/oauth-protected-resource
+      pathType: Exact
+    - path: /about
+      pathType: Exact
+    - path: /support
+      pathType: Exact
+    - path: /privacy
+      pathType: Exact
+    - path: /terms
+      pathType: Exact
+    - path: /.well-known/openai-apps-challenge
       pathType: Exact
     - path: /healthz
       pathType: Exact
