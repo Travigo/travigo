@@ -1183,6 +1183,10 @@ func convertTransportType(intType int) ctdf.TransportType {
 		return ctdf.TransportTypeBus
 	} else if intType >= 900 && intType <= 906 {
 		return ctdf.TransportTypeTram
+	} else if intType >= 1000 && intType <= 1021 {
+		// Extended water transport submodes used by NeTEx exporters such as
+		// Entur (e.g. 1004 local car ferry, 1014 passenger high-speed ferry).
+		return ctdf.TransportTypeFerry
 	} else if intType >= 1300 && intType <= 1307 {
 		return ctdf.TransportTypeCableCar
 	} else if intType >= 1500 && intType <= 1507 {

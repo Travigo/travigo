@@ -64,6 +64,9 @@ func TestCoreAccess(t *testing.T) {
 		{"POST", "/core/browser/session", "", "", 200},
 		{"OPTIONS", "/core/stops/search", "", "GET", 204},
 		{"OPTIONS", "/core/stops/search", "", "DELETE", 403},
+		{"OPTIONS", "/core/stops/", "", "GET", 204},
+		{"OPTIONS", "/core/realtime_journeys/", "", "GET", 204},
+		{"OPTIONS", "/core/stops/search/", "", "GET", 204},
 		{"OPTIONS", "/core/developers/apps/id", "", "PATCH", 204},
 		{"OPTIONS", "/core/developers/account", "", "DELETE", 403},
 	} {

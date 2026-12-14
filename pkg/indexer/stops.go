@@ -334,11 +334,6 @@ func hasLegacyStopIndexes(ctx context.Context) (bool, error) {
 }
 
 func createStopIndex(ctx context.Context, indexName string) error {
-	// Performance Review [Set N] [PR096] [P2] (indexing): searchStops queries
-	// OtherIdentifiers.search_as_you_type, but this mapping creates only text and
-	// keyword fields there; identifier-prefix searches cannot use the requested
-	// field. Align mapping and query, rebuild existing indexes, and verify both name
-	// and identifier lookup against the actual mapping before publishing it.
 	mapping := `{
 		"settings": {
 			"number_of_shards": 1,

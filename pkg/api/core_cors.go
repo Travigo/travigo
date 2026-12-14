@@ -72,9 +72,19 @@ func (origins webOrigins) coreCORS() fiber.Handler {
 }
 
 func allowedCoreMethods(c *fiber.Ctx) []string {
+	config := c.App().Config()
+	path := c.Path()
+	// Fiber routes requests against a path with trailing slashes removed when
+	// strict routing is disabled, but RoutePatternMatch only normalises the
+	// pattern. Mirror the router so preflights for routes such as /core/stops/
+	// resolve to the same methods as the actual request.
+	if !config.StrictRouting && len(path) > 1 {
+		path = strings.TrimRight(path, "/")
+	}
+
 	var methods []string
 	for _, route := range c.App().GetRoutes(true) {
-		if route.Method != fiber.MethodHead && fiber.RoutePatternMatch(c.Path(), route.Path) && !slices.Contains(methods, route.Method) {
+		if route.Method != fiber.MethodHead && fiber.RoutePatternMatch(path, route.Path, config) && !slices.Contains(methods, route.Method) {
 			methods = append(methods, route.Method)
 		}
 	}
