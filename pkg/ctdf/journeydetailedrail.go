@@ -24,10 +24,13 @@ type RailTrain struct {
 	ID       string `groups:"basic,web-journey,web-journey-realtime"`
 	Position int    `groups:"detailed,web-journey,web-journey-realtime"`
 
-	AllocationSequence int    `groups:"detailed,web-journey,web-journey-realtime"`
-	ValidFrom          string `groups:"detailed"`
-	ValidUntil         string `groups:"detailed"`
-	Reversed           bool   `groups:"detailed,web-journey,web-journey-realtime"`
+	AllocationSequence int `groups:"detailed,web-journey,web-journey-realtime"`
+	// Keep each provider allocation window available to journey views. One
+	// physical train can have several consecutive allocations when a journey
+	// crosses a stop where the consist could change.
+	ValidFrom  string `groups:"detailed,web-journey,web-journey-realtime"`
+	ValidUntil string `groups:"detailed,web-journey,web-journey-realtime"`
+	Reversed   bool   `groups:"detailed,web-journey,web-journey-realtime"`
 
 	VehicleType     string `groups:"detailed,web-journey,web-journey-realtime"`
 	VehicleTypeName string `groups:"detailed,web-journey,web-journey-realtime"`
