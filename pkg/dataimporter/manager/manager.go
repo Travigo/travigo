@@ -889,33 +889,37 @@ func (lease *fareActivationLease) cleanupPendingFareVersions() error {
 		bson.M{"datasetid": lease.datasetID, "leaseowner": lease.owner, "activationfence": lease.fence, "leaseexpiresat": bson.M{"$gt": time.Now()}}).Decode(&head); err != nil {
 		return fmt.Errorf("read pending fare versions: %w", err)
 	}
-	tombstones := uniqueFareVersionIDs(head.StagingCleanupVersionIDs...)
-	for _, fareVersionID := range uniqueFareVersionIDs(append(head.PendingRetiredVersionIDs, tombstones...)...) {
-		if fareVersionID == head.ActiveVersionID {
-			now := time.Now()
-			_, err := database.GetCollection("fare_versions").UpdateOne(lease.ctx,
-				bson.M{"datasetid": lease.datasetID, "leaseowner": lease.owner, "activationfence": lease.fence, "leaseexpiresat": bson.M{"$gt": now}},
-				bson.M{"$pull": bson.M{"pendingretiredversionids": fareVersionID}, "$set": bson.M{"leaseexpiresat": now.Add(fareActivationLeaseDuration)}},
-			)
-			if err != nil {
-				return fmt.Errorf("remove active fare version from pending cleanup: %w", err)
-			}
-			continue
-		}
-		if err := deleteFareVersionRecords(lease.ctx, lease.datasetID, []string{fareVersionID}); err != nil {
+	// Old importers could time out while removing staging rows after a
+	// successful conversion. Published versions never need their staging rows.
+	if head.SourceSequence != "" {
+		if err := deleteRailStaging(lease.ctx, uniqueFareVersionIDs(head.ActiveVersionID, head.PreviousVersionID)); err != nil {
 			return err
 		}
-		now := time.Now()
-		result, err := database.GetCollection("fare_versions").UpdateOne(lease.ctx,
-			bson.M{"datasetid": lease.datasetID, "leaseowner": lease.owner, "activationfence": lease.fence, "leaseexpiresat": bson.M{"$gt": now}},
-			bson.M{"$pull": bson.M{"pendingretiredversionids": fareVersionID}, "$set": bson.M{"leaseexpiresat": now.Add(fareActivationLeaseDuration)}},
-		)
-		if err != nil {
-			return fmt.Errorf("remove cleaned fare version from pending list: %w", err)
+	}
+	// Sweep all abandoned versions in one pass per collection. Keep durable
+	// tombstones for late writes, but acknowledge completed retirements once.
+	var retired []string
+	for _, id := range uniqueFareVersionIDs(append(head.PendingRetiredVersionIDs, head.StagingCleanupVersionIDs...)...) {
+		if id != head.ActiveVersionID && id != head.PreviousVersionID && id != head.StagingFareVersionID {
+			retired = append(retired, id)
 		}
-		if result.MatchedCount != 1 {
-			return fmt.Errorf("dataset lease expired or was superseded while recording fare cleanup")
-		}
+	}
+	if err := deleteFareVersionRecords(lease.ctx, lease.datasetID, retired); err != nil {
+		return err
+	}
+	if len(head.PendingRetiredVersionIDs) == 0 {
+		return nil
+	}
+	now := time.Now()
+	result, err := database.GetCollection("fare_versions").UpdateOne(lease.ctx,
+		bson.M{"datasetid": lease.datasetID, "leaseowner": lease.owner, "activationfence": lease.fence, "leaseexpiresat": bson.M{"$gt": now}},
+		bson.M{"$pull": bson.M{"pendingretiredversionids": bson.M{"$in": head.PendingRetiredVersionIDs}}, "$set": bson.M{"leaseexpiresat": now.Add(fareActivationLeaseDuration)}},
+	)
+	if err != nil {
+		return fmt.Errorf("remove cleaned fare versions from pending list: %w", err)
+	}
+	if result.MatchedCount != 1 {
+		return fmt.Errorf("dataset lease expired or was superseded while recording fare cleanup")
 	}
 	return nil
 }
@@ -924,16 +928,27 @@ func deleteFareVersionRecords(ctx context.Context, datasetID string, fareVersion
 	if len(fareVersionIDs) == 0 {
 		return nil
 	}
-	for _, collectionName := range []string{"fare_locations", "fare_tariffs", "fare_products", "fare_rider_categories", "fare_rail_status_discounts", "fare_railcard_minimum_fares", "fare_media", "fare_networks", "fare_route_networks", "fare_timeframes", "fare_offers", "fare_leg_rules", "fare_transfer_rules", "fare_effective_leg_joins", "fare_caps", "rsps5045_source_records"} {
+	for _, collectionName := range []string{"fare_locations", "fare_tariffs", "fare_products", "fare_rider_categories", "fare_rail_status_discounts", "fare_railcard_minimum_fares", "fare_media", "fare_networks", "fare_route_networks", "fare_timeframes", "fare_offers", "fare_rail_conditions", "fare_leg_rules", "fare_transfer_rules", "fare_effective_leg_joins", "fare_caps", "rsps5045_source_records"} {
 		if _, err := database.GetCollection(collectionName).DeleteMany(ctx, bson.M{
 			"datasetid": datasetID, "fareversionid": bson.M{"$in": fareVersionIDs},
 		}); err != nil {
 			return fmt.Errorf("delete retired fare records from %s: %w", collectionName, err)
 		}
 	}
+	return deleteRailStaging(ctx, fareVersionIDs)
+}
+
+func deleteRailStaging(ctx context.Context, fareVersionIDs []string) error {
+	if len(fareVersionIDs) == 0 {
+		return nil
+	}
 	for _, collectionName := range []string{"rsps5045_flow_staging", "rsps5045_fare_staging"} {
-		if _, err := database.GetCollection(collectionName).DeleteMany(ctx, bson.M{"runid": bson.M{"$in": fareVersionIDs}}); err != nil {
+		result, err := database.GetCollection(collectionName).DeleteMany(ctx, bson.M{"runid": bson.M{"$in": fareVersionIDs}})
+		if err != nil {
 			return fmt.Errorf("delete retired fare staging records from %s: %w", collectionName, err)
+		}
+		if result.DeletedCount > 0 {
+			log.Info().Str("collection", collectionName).Int64("records", result.DeletedCount).Msg("Removed legacy rail staging rows")
 		}
 	}
 	return nil
@@ -981,6 +996,9 @@ func validateFareVersion(ctx context.Context, datasetID, fareVersionID string) e
 		{"fare_offers", func() error {
 			return walkFareVersionRecords[ctdf.FareOffer](ctx, "fare_offers", filter, datasetID, fareVersionID, func(value ctdf.FareOffer) error { return value.Validate() }, references)
 		}},
+		{"fare_rail_conditions", func() error {
+			return walkFareVersionRecords[ctdf.FareRailConditionSet](ctx, "fare_rail_conditions", filter, datasetID, fareVersionID, func(value ctdf.FareRailConditionSet) error { return value.Validate() }, references)
+		}},
 		{"fare_leg_rules", func() error {
 			return walkFareVersionRecords[ctdf.FareLegRule](ctx, "fare_leg_rules", filter, datasetID, fareVersionID, func(value ctdf.FareLegRule) error { return value.Validate() }, references)
 		}},
@@ -1017,11 +1035,25 @@ type fareVersionedRecord interface {
 
 func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collectionName string, filter bson.M, datasetID, fareVersionID string, validate func(T) error, references *fareReferenceChecker) error {
 	started := time.Now()
-	cursor, err := database.GetCollection(collectionName).Find(ctx, filter, options.Find().SetBatchSize(256))
+	opts := options.Find().SetBatchSize(fareReferenceBatchSize)
+	// Omit provenance and display strings only. Keep every field used by
+	// Validate and reference checks, including legacy inline rail conditions.
+	switch collectionName {
+	case "fare_leg_rules", "fare_offers":
+		opts.SetProjection(bson.M{"_id": 0, "datasource": 0, "creationdatetime": 0, "sourceidentifier": 0, "salesconditions": 0, "salesurl": 0, "salesofferpackage": 0, "unresolvedconstraints": 0})
+	}
+	cursor, err := database.GetCollection(collectionName).Find(ctx, filter, opts)
 	if err != nil {
 		return fmt.Errorf("read records: %w", err)
 	}
 	defer cursor.Close(ctx)
+	// Reuse IDs we already read from this immutable version. Bound memory
+	// for unusually large catalogues and fall back to batched lookups.
+	var known map[string]bool
+	switch collectionName {
+	case "fare_locations", "fare_products", "fare_rider_categories", "fare_rail_conditions":
+		known = make(map[string]bool)
+	}
 	var checked int64
 	lastProgress := started
 	for cursor.Next(ctx) {
@@ -1044,6 +1076,9 @@ func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collecti
 		if err := checkFareRecordReferences(references, record.PrimaryIdentifier, value); err != nil {
 			return fmt.Errorf("record %q: %w", record.PrimaryIdentifier, err)
 		}
+		if known != nil && len(known) < 50_000 {
+			known[record.PrimaryIdentifier] = true
+		}
 		checked++
 		if checked%250_000 == 0 || checked%10_000 == 0 && time.Since(lastProgress) >= 30*time.Second {
 			log.Info().
@@ -1057,6 +1092,9 @@ func walkFareVersionRecords[T fareVersionedRecord](ctx context.Context, collecti
 	}
 	if err := cursor.Err(); err != nil {
 		return fmt.Errorf("iterate records: %w", err)
+	}
+	if known != nil {
+		references.known[collectionName] = known
 	}
 	return nil
 }
@@ -1104,15 +1142,20 @@ type fareReferenceChecker struct {
 	ctx       context.Context
 	datasetID string
 	versionID string
+	known     map[string]map[string]bool
 	pending   map[fareReferenceTarget]map[string]fareReferenceSource
 }
 
 func newFareReferenceChecker(ctx context.Context, datasetID, versionID string) *fareReferenceChecker {
-	return &fareReferenceChecker{ctx: ctx, datasetID: datasetID, versionID: versionID, pending: make(map[fareReferenceTarget]map[string]fareReferenceSource)}
+	return &fareReferenceChecker{
+		ctx: ctx, datasetID: datasetID, versionID: versionID,
+		known:   make(map[string]map[string]bool),
+		pending: make(map[fareReferenceTarget]map[string]fareReferenceSource),
+	}
 }
 
 func (checker *fareReferenceChecker) Add(sourceID, field, targetCollection, targetKey, reference string) error {
-	if reference == "" {
+	if reference == "" || (targetKey == "primaryidentifier" && checker.known[targetCollection][reference]) {
 		return nil
 	}
 	target := fareReferenceTarget{collection: targetCollection, key: targetKey}
@@ -1204,6 +1247,16 @@ func checkFareRecordReferences(checker *fareReferenceChecker, sourceID string, v
 		}
 		return add(sourceID, "tariffref", "fare_tariffs", "primaryidentifier", record.TariffRef)
 	case ctdf.FareLegRule:
+		if record.RailConditions != nil {
+			for _, ref := range record.RailConditions.SharedRefs {
+				if ref == "" {
+					return fmt.Errorf("empty rail condition reference")
+				}
+				if err := add(sourceID, "railconditions.sharedrefs", "fare_rail_conditions", "primaryidentifier", ref); err != nil {
+					return err
+				}
+			}
+		}
 		for _, ref := range []struct{ field, collection, key, value string }{
 			{"productref", "fare_products", "primaryidentifier", record.ProductRef},
 			{"offerref", "fare_offers", "primaryidentifier", record.OfferRef},

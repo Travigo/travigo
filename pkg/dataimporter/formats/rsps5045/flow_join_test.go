@@ -1,7 +1,10 @@
 package rsps5045
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -14,98 +17,106 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
 
-func TestWriteFlowFaresRejectsMissingFlow(t *testing.T) {
-	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
-	mt.Run("missing flow", func(mt *mtest.T) {
-		old := database.Instance
-		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
-		mt.Cleanup(func() { database.Instance = old })
-		mt.AddMockResponses(
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(1)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+flowStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(0)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+flowStageCollection, mtest.FirstBatch),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch, bson.D{{Key: "runid", Value: "v1"}, {Key: "flowid", Value: "missing"}}),
-		)
-		source := &ctdf.DataSourceReference{DatasetID: "rail", FareVersionID: "v1", ImportContext: context.Background()}
-		var report datasets.DataImportReport
-		err := (&Fares{}).writeFlowFares(datasets.DataSet{Identifier: "rail"}, source, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, &report)
-		if err == nil || !strings.Contains(err.Error(), "only 0 join") {
-			mt.Fatalf("expected missing flow error, got %v", err)
-		}
-	})
+func flowFile(t testing.TB, rows ...string) *zip.File {
+	t.Helper()
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	member, err := w.Create("RJFAF123.FFL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = fmt.Fprintf(member, "/!! Start of file\n/!! Content type: FFL\n/!! Sequence: 123\n/!! Records: %d\n/!! Generated: 27/11/2026\n/!! Exporter: Travigo\n%s\n/!! End of file (27/11/2026)\n", len(rows), strings.Join(rows, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return archive.File[0]
 }
 
-func TestWriteFlowFaresConvertsCachedFaresAndDeduplicatesAreas(t *testing.T) {
+func testFlow(id string) string { return "RF0123456700000000 R" + strings.Repeat(" ", 22) + id }
+
+func TestFlowJoin(t *testing.T) {
+	file := flowFile(t, "RT0000001AAA00000100AA", testFlow("0000002"), "RT0000002AAA00000200AA", testFlow("0000001"), "RT0000001AAA00000300AB")
+	for _, limit := range []int{1, 10} {
+		seen := map[string]int64{}
+		err := walkFlowFares(t.Context(), file, limit, func(id string, f flowRecord, row fareRow) error {
+			if f.Origin != "0123" || f.Destination != "4567" || f.Direction != "R" {
+				t.Fatalf("flow %+v", f)
+			}
+			seen[id+row.RestrictionCode] += row.AmountPence
+			return nil
+		})
+		if err != nil || len(seen) != 3 || seen["0000001AA"] != 100 || seen["0000001AB"] != 300 || seen["0000002AA"] != 200 {
+			t.Fatalf("limit %d: %v, %v", limit, seen, err)
+		}
+	}
+}
+
+func TestFlowJoinRejectsBadRows(t *testing.T) {
+	for _, row := range []string{"RT0000002AAA00000100AA", "RT0000001AAA00000x00AA", "RT", "R", "DT0000001AAA00000100AA"} {
+		err := walkFlowFares(t.Context(), flowFile(t, testFlow("0000001"), row), 1, func(string, flowRecord, fareRow) error { t.Fatal("unexpected fare"); return nil })
+		if err == nil {
+			t.Fatalf("accepted %q", row)
+		}
+	}
+}
+
+func TestWriteFlowFaresSharesRestrictionsAndAreas(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
-	mt.Run("cached flow", func(mt *mtest.T) {
+	mt.Run("reversible", func(mt *mtest.T) {
 		old := database.Instance
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = old })
-		flow := bson.D{{Key: "flowid", Value: "flow"}, {Key: "origin", Value: "0123"}, {Key: "destination", Value: "4567"}, {Key: "statuscode", Value: "000"}, {Key: "direction", Value: "R"}}
-		firstFare := bson.D{{Key: "flowid", Value: "flow"}, {Key: "ticketcode", Value: "AAA"}, {Key: "amountpence", Value: int64(100)}}
-		secondFare := bson.D{{Key: "flowid", Value: "flow"}, {Key: "ticketcode", Value: "BBB"}, {Key: "amountpence", Value: int64(200)}}
-		mt.AddMockResponses(
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(2)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+flowStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(1)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+flowStageCollection, mtest.FirstBatch, flow),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch, firstFare, secondFare),
-			mtest.CreateSuccessResponse(),
-			mtest.CreateSuccessResponse(),
-			mtest.CreateSuccessResponse(),
-			mtest.CreateSuccessResponse(),
-		)
+		for range 4 {
+			mt.AddMockResponses(mtest.CreateSuccessResponse())
+		}
 		source := &ctdf.DataSourceReference{DatasetID: "rail", FareVersionID: "v1", ImportContext: context.Background()}
 		record := func(_ string, id string, from, to time.Time) ctdf.FareRecord {
-			return ctdf.FareRecord{DatasetID: source.DatasetID, FareVersionID: source.FareVersionID, SourceIdentifier: id, EffectiveFrom: from, EffectiveTo: to, DataSource: source}
+			return ctdf.FareRecord{DatasetID: "rail", FareVersionID: "v1", SourceIdentifier: id, EffectiveFrom: from, EffectiveTo: to, DataSource: source}
 		}
 		tickets := map[string][]ticketType{"AAA": {{ProductRef: "product-a"}}, "BBB": {{ProductRef: "product-b"}}}
 		var report datasets.DataImportReport
-		format := &Fares{writers: fareversion.NewWriter(source)}
-		if err := format.writeFlowFares(datasets.DataSet{Identifier: "rail"}, source, record, tickets, "adult", nil, nil, nil, nil, nil, nil, nil, &report); err != nil {
+		format := &Fares{writers: fareversion.NewInsertWriter(source)}
+		file := flowFile(mt, testFlow("0000001"), "RT0000001AAA00000100AA", "RT0000001BBB00000200AA")
+		restrictions := map[string][]ctdf.FareRailRestriction{"AA": {{Code: "AA"}}}
+		if err := format.writeFlowFares(file, datasets.DataSet{Identifier: "rail"}, source, record, tickets, "adult", nil, nil, nil, nil, restrictions, nil, nil, &report); err != nil {
 			mt.Fatal(err)
 		}
 		if err := format.writers.Flush(); err != nil {
 			mt.Fatal(err)
 		}
-		if report.ImportedFareOffers != 2 || report.ImportedFareRules != 4 || report.ImportedFareLocations != 2 {
-			mt.Fatalf("unexpected converted counts: %+v", report)
-		}
-		written := make(map[string]int)
+		written := map[string]int{}
 		for _, event := range mt.GetAllStartedEvents() {
-			if event.CommandName == "update" {
-				updates, err := event.Command.Lookup("updates").Array().Values()
-				if err != nil {
-					mt.Fatal(err)
+			if event.CommandName != "insert" {
+				mt.Fatalf("unexpected database operation %s", event.CommandName)
+			}
+			docs, err := event.Command.Lookup("documents").Array().Values()
+			if err != nil {
+				mt.Fatal(err)
+			}
+			name := event.Command.Lookup("insert").StringValue()
+			written[name] += len(docs)
+			if name == "fare_leg_rules" {
+				for _, doc := range docs {
+					var rule ctdf.FareLegRule
+					if err := bson.Unmarshal(doc.Document(), &rule); err != nil {
+						mt.Fatal(err)
+					}
+					c := rule.RailConditions
+					if c == nil || len(c.Restrictions) != 0 || len(c.SharedRefs) != 1 || c.SharedRefs[0] != "restriction:AA" {
+						mt.Fatalf("unexpected conditions %+v", c)
+					}
 				}
-				written[event.Command.Lookup("update").StringValue()] += len(updates)
 			}
 		}
-		if written["fare_locations"] != 2 || written["fare_offers"] != 2 || written["fare_leg_rules"] != 4 {
-			mt.Fatalf("unexpected writes: %v", written)
-		}
-	})
-}
-
-func TestWriteFlowFaresFallsBackBeforeLoadingOversizedCache(t *testing.T) {
-	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
-	mt.Run("oversized flow count", func(mt *mtest.T) {
-		old := database.Instance
-		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
-		mt.Cleanup(func() { database.Instance = old })
-		mt.AddMockResponses(
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(1)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+flowStageCollection, mtest.FirstBatch, bson.D{{Key: "n", Value: int32(1_000_001)}}),
-			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+fareStageCollection, mtest.FirstBatch),
-		)
-		source := &ctdf.DataSourceReference{DatasetID: "rail", FareVersionID: "v1", ImportContext: context.Background()}
-		var report datasets.DataImportReport
-		err := (&Fares{}).writeFlowFares(datasets.DataSet{Identifier: "rail"}, source, nil, nil, "", nil, nil, nil, nil, nil, nil, nil, &report)
-		if err == nil || !strings.Contains(err.Error(), "only 0 join") {
-			mt.Fatalf("expected joined count mismatch, got %v", err)
-		}
-		events := mt.GetAllStartedEvents()
-		if len(events) != 3 || events[2].CommandName != "aggregate" || events[2].Command.Lookup("aggregate").StringValue() != fareStageCollection {
-			mt.Fatalf("expected a database join immediately after the flow count, got %v", events)
+		if written["fare_locations"] != 2 || written["fare_offers"] != 2 || written["fare_leg_rules"] != 4 || written["fare_rail_conditions"] != 1 {
+			mt.Fatalf("unexpected writes %v", written)
 		}
 	})
 }

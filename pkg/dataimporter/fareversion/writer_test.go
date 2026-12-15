@@ -90,3 +90,18 @@ func TestDuplicateInsertRetriesOnlyDuplicateKeys(t *testing.T) {
 		t.Fatal("non-duplicate bulk write errors must not be retried as upserts")
 	}
 }
+
+func TestInsertWriterKeepsLastDefinition(t *testing.T) {
+	w := NewInsertWriter(testWriterSource())
+	for _, ref := range []string{"first", "last"} {
+		offer := testFareOffer("same")
+		offer.ProductRef = ref
+		if err := w.Add("fare_offers", "same", offer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	batch := w.batches["fare_offers"]
+	if len(batch) != 1 || batch[0].(*mongo.InsertOneModel).Document.(ctdf.FareOffer).ProductRef != "last" {
+		t.Fatalf("bad batch %v", batch)
+	}
+}

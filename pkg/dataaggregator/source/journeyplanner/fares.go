@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -32,6 +33,7 @@ type fareCatalogue struct {
 	riders                   map[string]ctdf.FareRiderCategory
 	media                    map[string]ctdf.FareMedia
 	offers                   map[string]ctdf.FareOffer
+	transferOffers           map[string][]string
 	timeframes               []ctdf.FareTimeframe
 	services                 map[string]ctdf.Service
 	serviceNetworks          map[string][]string
@@ -500,8 +502,14 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 	mediaRefs := map[string]bool{}
 	legGroupRefs := map[string]bool{}
 	timeframeRefs := map[string]bool{}
+	conditionRefs := map[string]bool{}
 	allRuleLocationRefs := map[string]bool{}
 	for _, rule := range catalogue.rules {
+		if rule.RailConditions != nil {
+			for _, ref := range rule.RailConditions.SharedRefs {
+				conditionRefs[ref] = true
+			}
+		}
 		for _, ref := range rule.ProductRefs {
 			addFareRef(productRefs, ref)
 		}
@@ -525,6 +533,13 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 		addFareRef(allRuleLocationRefs, rule.DestinationRef)
 		for _, ref := range rule.ViaRefs {
 			addFareRef(allRuleLocationRefs, ref)
+		}
+	}
+	if len(conditionRefs) > 0 {
+		var sets []ctdf.FareRailConditionSet
+		if err := readFareCollection(ctx, "fare_rail_conditions", fareIdentifierFilter(versionFilter, sortedFareRefs(conditionRefs)), &sets); err != nil || !resolveRailConditions(catalogue.rules, sets) {
+			catalogue.reason = "The active rail fare conditions could not be read."
+			return catalogue
 		}
 	}
 	for _, rule := range emptySemanticsRules {
@@ -597,12 +612,20 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 	if len(offerClauses) > 0 {
 		offerFilter = fareFilterAnd(versionFilter, bson.M{"$or": offerClauses})
 	}
-	catalogue.offers = readFareOffers(ctx, offerFilter)
-	catalogue.riders = readFareRiders(ctx, fareRiderFilter(versionFilter, sortedFareRefs(riderRefs), rider))
-	catalogue.media = readFareMedia(ctx, fareMediaFilter(versionFilter, sortedFareRefs(mediaRefs), media))
-	catalogue.caps = readFareCaps(ctx, versionFilter)
+	// Independent reads share one immutable version. Limit concurrency to
+	// three connections per catalogue even when all options are requested.
+	var reads sync.WaitGroup
+	reads.Go(func() {
+		catalogue.offers = readFareOffers(ctx, offerFilter)
+	})
+	reads.Go(func() {
+		catalogue.riders = readFareRiders(ctx, fareRiderFilter(versionFilter, sortedFareRefs(riderRefs), rider))
+		catalogue.media = readFareMedia(ctx, fareMediaFilter(versionFilter, sortedFareRefs(mediaRefs), media))
+		catalogue.caps = readFareCaps(ctx, versionFilter)
+	})
 	catalogue.railStatusDiscounts = readFareRailStatusDiscounts(ctx, versionFilter)
 	catalogue.railcardMinimumFares = readFareRailcardMinimumFares(ctx, versionFilter)
+	reads.Wait()
 	if catalogue.offers == nil || catalogue.riders == nil || catalogue.media == nil || catalogue.caps == nil || catalogue.railStatusDiscounts == nil || catalogue.railcardMinimumFares == nil {
 		catalogue.reason = "The active fare product options could not be read."
 		return catalogue
@@ -873,6 +896,7 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 	highestPriority := -1
 	seenOffers := map[string]bool{}
 	matchedProducts := make([]fareMatchedProduct, 0)
+	segmentOriginRef, segmentDestinationRef := fareItemLocationRef(item, true), fareItemLocationRef(item, false)
 	for _, rule := range catalogue.rules {
 		routeMatches := fareRuleRouteMatches(rule, journey.ServiceRef, service, serviceFound)
 		if !routeMatches {
@@ -885,8 +909,8 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 			continue
 		}
 		ruleOrigin, ruleDestination := origin, destination
-		originFareLocationRef := fareItemLocationRef(item, true)
-		destinationFareLocationRef := fareItemLocationRef(item, false)
+		originFareLocationRef := segmentOriginRef
+		destinationFareLocationRef := segmentDestinationRef
 		if rule.JourneyScope && len(itineraryScope) > 0 {
 			first, last, valid := fareItineraryEndpoints(itineraryScope)
 			if !valid {
@@ -1694,8 +1718,15 @@ func fareTransferProducts(catalogue *fareCatalogue, rule ctdf.FareTransferRule, 
 		if media != "" && product.MediaRef != "" && !mediaRefs[product.MediaRef] {
 			continue
 		}
-		for _, offer := range catalogue.offers {
-			if offer.ProductRef != productRef || !fareOfferValidForProduct(offer, travelTime, product, nil) {
+		if catalogue.transferOffers == nil {
+			catalogue.transferOffers = make(map[string][]string)
+			for id, offer := range catalogue.offers {
+				catalogue.transferOffers[offer.ProductRef] = append(catalogue.transferOffers[offer.ProductRef], id)
+			}
+		}
+		for _, id := range catalogue.transferOffers[productRef] {
+			offer := catalogue.offers[id]
+			if !fareOfferValidForProduct(offer, travelTime, product, nil) {
 				continue
 			}
 			conditions := append([]string(nil), offer.SalesConditions...)
@@ -3004,13 +3035,22 @@ func fareIdentifierFieldFilter(base bson.M, field string, refs []string) bson.M 
 func fareRuleEndpointRefs(items []ctdf.JourneyPlanRouteItem, locations map[string]ctdf.FareLocation) (map[string]bool, map[string]bool) {
 	origins := map[string]bool{}
 	destinations := map[string]bool{}
+	seenOrigins, seenDestinations := map[[2]string]bool{}, map[[2]string]bool{}
 	for _, item := range items {
 		origin, destination, _, _, ok := fareItemEndpointCalls(item)
 		if !ok {
 			continue
 		}
-		addFareEndpointRefs(origins, origin.StopRef, fareItemLocationRef(item, true), locations)
-		addFareEndpointRefs(destinations, destination.StopRef, fareItemLocationRef(item, false), locations)
+		from := [2]string{origin.StopRef, fareItemLocationRef(item, true)}
+		to := [2]string{destination.StopRef, fareItemLocationRef(item, false)}
+		if !seenOrigins[from] {
+			addFareEndpointRefs(origins, from[0], from[1], locations)
+			seenOrigins[from] = true
+		}
+		if !seenDestinations[to] {
+			addFareEndpointRefs(destinations, to[0], to[1], locations)
+			seenDestinations[to] = true
+		}
 	}
 	return origins, destinations
 }
@@ -3519,6 +3559,47 @@ func parseFareStopCodes(identifiers []string) fareStopCodes {
 		}
 	}
 	return codes
+}
+
+// Resolve only definitions used by the requested endpoints. Share the
+// immutable slices across matching rules, including reverse journeys.
+func resolveRailConditions(rules []ctdf.FareLegRule, sets []ctdf.FareRailConditionSet) bool {
+	byID := make(map[string]*ctdf.FareRailConditions, len(sets))
+	for i := range sets {
+		if sets[i].Validate() != nil {
+			return false
+		}
+		byID[sets[i].PrimaryIdentifier] = &sets[i].Conditions
+	}
+	for _, rule := range rules {
+		c := rule.RailConditions
+		if c == nil {
+			continue
+		}
+		for _, ref := range c.SharedRefs {
+			part := byID[ref]
+			if part == nil {
+				return false
+			}
+			if part.Route != nil {
+				c.Route = part.Route
+			}
+			if len(part.Restrictions) > 0 {
+				c.Restrictions = part.Restrictions
+			}
+			if len(part.TicketCalendars) > 0 {
+				c.TicketCalendars = part.TicketCalendars
+			}
+			if len(part.AdvancePurchase) > 0 {
+				c.AdvancePurchase = part.AdvancePurchase
+			}
+			if len(part.TOCSpecificTickets) > 0 {
+				c.TOCSpecificTickets = part.TOCSpecificTickets
+			}
+		}
+		c.SharedRefs = nil
+	}
+	return true
 }
 
 func readFareCollection(ctx context.Context, collection string, filter bson.M, output any) error {

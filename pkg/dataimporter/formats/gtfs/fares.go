@@ -320,7 +320,7 @@ func (g *Schedule) importFareData(dataset datasets.DataSet, datasource *ctdf.Dat
 		return summary, nil
 	}
 	summary.Present = true
-	writers := fareversion.NewWriter(datasource)
+	writers := fareversion.NewInsertWriter(datasource)
 	var err error
 	if hasV2 {
 		if hasV1Attributes || hasV1Rules {

@@ -17,6 +17,8 @@ type Writer struct {
 	source     *ctdf.DataSourceReference
 	batches    map[string][]mongo.WriteModel
 	insertOnly bool
+	positions  map[string]map[string]int
+	duplicates map[string]int
 }
 
 func NewWriter(source *ctdf.DataSourceReference) *Writer {
@@ -35,6 +37,8 @@ func newWriter(source *ctdf.DataSourceReference, insertOnly bool) *Writer {
 		source:     source,
 		batches:    make(map[string][]mongo.WriteModel),
 		insertOnly: insertOnly,
+		positions:  make(map[string]map[string]int),
+		duplicates: make(map[string]int),
 	}
 }
 
@@ -51,7 +55,21 @@ func (w *Writer) Add(collection, identifier string, value any) error {
 		return fmt.Errorf("invalid candidate identity for %s record %q", collection, identifier)
 	}
 	if w.insertOnly {
-		w.batches[collection] = append(w.batches[collection], mongo.NewInsertOneModel().SetDocument(value))
+		// Unordered inserts can report duplicates in any order. Keep only the
+		// final definition of each ID before submitting the batch.
+		positions := w.positions[collection]
+		if positions == nil {
+			positions = make(map[string]int)
+			w.positions[collection] = positions
+		}
+		model := mongo.NewInsertOneModel().SetDocument(value)
+		if i, ok := positions[identifier]; ok {
+			w.duplicates[collection]++
+			w.batches[collection][i] = model
+			return nil
+		}
+		positions[identifier] = len(w.batches[collection])
+		w.batches[collection] = append(w.batches[collection], model)
 	} else {
 		filter := bson.M{"primaryidentifier": identifier, "datasetid": r.DatasetID, "fareversionid": r.FareVersionID}
 		w.batches[collection] = append(w.batches[collection], mongo.NewReplaceOneModel().SetFilter(filter).SetReplacement(value).SetUpsert(true))
@@ -61,6 +79,10 @@ func (w *Writer) Add(collection, identifier string, value any) error {
 	}
 	return nil
 }
+
+// DuplicateCount reports repeated definitions in a fresh insert-only version
+// after Flush, including duplicates across batches.
+func (w *Writer) DuplicateCount(collection string) int { return w.duplicates[collection] }
 
 func (w *Writer) Flush() error {
 	for collection := range w.batches {
@@ -91,8 +113,7 @@ func (w *Writer) flush(collection string) error {
 			if !ok {
 				return fmt.Errorf("write %s fare batch: %w", collection, err)
 			}
-			// Keep retries ordered so repeated identifiers resolve to the last
-			// definition rather than racing concurrent upserts.
+			w.duplicates[collection] += len(retries)
 			if _, retryErr := fareCollection.BulkWrite(ctx, retries); retryErr != nil {
 				return fmt.Errorf("write %s fare batch: %w", collection, retryErr)
 			}
@@ -103,6 +124,7 @@ func (w *Writer) flush(collection string) error {
 			return fmt.Errorf("write %s fare batch: %w", collection, err)
 		}
 	}
+	clear(w.positions[collection])
 	clear(batch)
 	w.batches[collection] = batch[:0]
 	return nil
@@ -113,7 +135,7 @@ func (w *Writer) flush(collection string) error {
 // unchanged so the import fails rather than silently dropping data.
 func duplicateInsertRetries(batch []mongo.WriteModel, err error) ([]mongo.WriteModel, bool) {
 	var bulkErr mongo.BulkWriteException
-	if !errors.As(err, &bulkErr) || len(bulkErr.WriteErrors) == 0 {
+	if !errors.As(err, &bulkErr) || bulkErr.WriteConcernError != nil || len(bulkErr.WriteErrors) == 0 {
 		return nil, false
 	}
 	retries := make([]mongo.WriteModel, 0, len(bulkErr.WriteErrors))

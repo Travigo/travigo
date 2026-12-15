@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"path"
 	"sort"
@@ -19,21 +20,17 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/dataimporter/fareversion"
 	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 const (
-	flowStageCollection = "rsps5045_flow_staging"
-	fareStageCollection = "rsps5045_fare_staging"
 	maxArchiveEntrySize = 512 << 20
 	maxArchiveSize      = 2 << 30
 	maxRecordLength     = 4096
 	writeBatchSize      = 500
 )
 
-// Fares reads an RSPS5045 ZIP as a linked dataset. The flow and fare staging
-// collections keep the large FFL cross-reference bounded in application memory.
+// Fares reads an RSPS5045 ZIP as a linked dataset.
 type Fares struct {
 	archive *zip.Reader
 	files   map[string]*zip.File
@@ -49,28 +46,15 @@ type fileHeader struct {
 	generated   time.Time
 }
 
-type flowStage struct {
-	RunID        string    `bson:"runid"`
-	FlowID       string    `bson:"flowid"`
-	Origin       string    `bson:"origin"`
-	Destination  string    `bson:"destination"`
-	RouteCode    string    `bson:"routecode"`
-	StatusCode   string    `bson:"statuscode"`
-	UsageCode    string    `bson:"usagecode"`
-	Direction    string    `bson:"direction"`
-	StartDate    time.Time `bson:"startdate,omitempty"`
-	EndDate      time.Time `bson:"enddate,omitempty"`
-	FareTOC      string    `bson:"fare_toc,omitempty"`
-	ViaLondon    string    `bson:"vialondon,omitempty"`
-	DiscountFlag string    `bson:"discountflag,omitempty"`
+type flowRecord struct {
+	Origin, Destination, RouteCode, StatusCode, UsageCode, Direction string
+	StartDate, EndDate                                               time.Time
+	FareTOC, ViaLondon, DiscountFlag                                 string
 }
 
-type fareStage struct {
-	RunID           string `bson:"runid"`
-	FlowID          string `bson:"flowid"`
-	TicketCode      string `bson:"ticketcode"`
-	AmountPence     int64  `bson:"amountpence"`
-	RestrictionCode string `bson:"restrictioncode,omitempty"`
+type fareRow struct {
+	TicketCode, RestrictionCode string
+	AmountPence                 int64
 }
 
 type ticketType struct {
@@ -594,15 +578,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 	defer cleanupArchive()
 	log.Info().Str("dataset", dataset.Identifier).Dur("elapsed", time.Since(phaseStarted)).Msg("Prepared RSPS5045 source snapshot")
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_, _ = database.GetCollection(flowStageCollection).DeleteMany(cleanupCtx, bson.M{"runid": datasource.FareVersionID})
-		_, _ = database.GetCollection(fareStageCollection).DeleteMany(cleanupCtx, bson.M{"runid": datasource.FareVersionID})
-	}()
 	datasource.FareSourceSequence = format.seq
 	datasource.OriginalFormat = string(datasets.DataSetFormatNationalRailFares)
-	format.writers = fareversion.NewWriter(datasource)
+	format.writers = fareversion.NewInsertWriter(datasource)
 	defer func() { format.writers = nil }()
 	record := func(kind, sourceID string, from, to time.Time) ctdf.FareRecord {
 		return ctdf.FareRecord{
@@ -682,15 +660,14 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	if len(flowFiles) != 1 {
 		return report, fmt.Errorf("RSPS5045 full feed must contain exactly one FFL file, found %d", len(flowFiles))
 	}
-	if err := format.stageFlowsAndFares(ctx, flowFiles[0], datasource); err != nil {
-		return report, err
-	}
-	if err := format.writeFlowFares(dataset, datasource, record, tickets, adultRef, nlcRefs, clusterRefs, routes, fareTOCRefs, railRestrictionCatalog.restrictions, advancePurchase, tocSpecificTickets, &report); err != nil {
+	if err := format.writeFlowFares(flowFiles[0], dataset, datasource, record, tickets, adultRef, nlcRefs, clusterRefs, routes, fareTOCRefs, railRestrictionCatalog.restrictions, advancePurchase, tocSpecificTickets, &report); err != nil {
 		return report, err
 	}
 	if err := format.writers.Flush(); err != nil {
 		return report, err
 	}
+	report.ImportedFareOffers -= format.writers.DuplicateCount("fare_offers")
+	report.ImportedFareRules -= format.writers.DuplicateCount("fare_leg_rules")
 	log.Info().
 		Str("dataset", dataset.Identifier).
 		Int("products", report.ImportedFareProducts).
@@ -1678,7 +1655,7 @@ func routeLocationsKey(locations []ctdf.FareRailRouteLocation) string {
 	return strings.Join(parts, "|")
 }
 
-func splitRailValiditySegments(segment ticketFlowSegment, flow flowStage, nlcRefs map[string]string, clusterRefs map[string][]clusterLocation, routes map[string][]rspsRouteRecord) []ticketFlowSegment {
+func splitRailValiditySegments(segment ticketFlowSegment, flow flowRecord, nlcRefs map[string]string, clusterRefs map[string][]clusterLocation, routes map[string][]rspsRouteRecord) []ticketFlowSegment {
 	if segment.Start.IsZero() || segment.End.IsZero() {
 		segment.OriginRef = locationRefForNLC(flow.Origin, time.Time{}, nlcRefs, clusterRefs)
 		segment.DestinationRef = locationRefForNLC(flow.Destination, time.Time{}, nlcRefs, clusterRefs)
@@ -1741,237 +1718,132 @@ func normalizeNLC(code string) string {
 	return code
 }
 
-func (format *Fares) stageFlowsAndFares(ctx context.Context, file *zip.File, datasource *ctdf.DataSourceReference) error {
-	started := time.Now()
-	log.Info().
-		Str("dataset", datasource.DatasetID).
-		Str("sequence", format.seq).
-		Uint64("uncompressed_bytes", file.UncompressedSize64).
-		Msg("Staging RSPS5045 flows and fare rows")
-	runID := datasource.FareVersionID
-	flowCollection := database.GetCollection(flowStageCollection)
-	fareCollection := database.GetCollection(fareStageCollection)
-	if _, err := flowCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "runid", Value: 1}, {Key: "flowid", Value: 1}},
-		Options: options.Index().SetUnique(true),
-	}); err != nil {
-		return fmt.Errorf("index RSPS5045 flow staging: %w", err)
-	}
-	if _, err := fareCollection.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "runid", Value: 1}, {Key: "flowid", Value: 1}, {Key: "ticketcode", Value: 1}, {Key: "restrictioncode", Value: 1}},
-		Options: options.Index().SetUnique(true),
-	}); err != nil {
-		return fmt.Errorf("index RSPS5045 fare staging: %w", err)
-	}
-	if err := ensureFareImportLease(ctx, datasource); err != nil {
-		return err
-	}
-	if _, err := flowCollection.DeleteMany(ctx, bson.M{"runid": runID}); err != nil {
-		return fmt.Errorf("clear RSPS5045 flow staging: %w", err)
-	}
-	if err := ensureFareImportLease(ctx, datasource); err != nil {
-		return err
-	}
-	if _, err := fareCollection.DeleteMany(ctx, bson.M{"runid": runID}); err != nil {
-		return fmt.Errorf("clear RSPS5045 fare staging: %w", err)
-	}
-	flowWrites := make([]mongo.WriteModel, 0, writeBatchSize)
-	fareWrites := make([]mongo.WriteModel, 0, writeBatchSize)
-	var flowCount, fareCount, rowCount int64
-	flush := func(collection *mongo.Collection, writes *[]mongo.WriteModel) error {
-		if len(*writes) == 0 {
-			return nil
-		}
-		if err := ensureFareImportLease(ctx, datasource); err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		_, err := collection.BulkWrite(ctx, *writes, options.BulkWrite().SetOrdered(false))
-		clear(*writes)
-		*writes = (*writes)[:0]
-		return err
-	}
-	_, _, err := scanFile(file, file.Name, "FFL", map[byte]int{'F': 49, 'T': 22}, func(line []byte, _ int64) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if line[0] != 'R' {
-			return fmt.Errorf("FFL update marker %q is not valid in a full refresh", line[0])
-		}
-		switch line[1] {
-		case 'F':
-			flowCount++
-			flowID := strings.TrimSpace(string(line[42:49]))
-			if flowID == "" {
-				return errors.New("flow record has no FLOW_ID")
-			}
-			from, err := dateField(line[28:36])
-			if err != nil {
+// FFL rows can be out of order. Index flows first, then stream ticket rows.
+// Oversized feeds are split by flow ID and rescanned from the local ZIP.
+// Split before emitting anything so no fare is processed twice.
+func walkFlowFares(ctx context.Context, file *zip.File, limit int, visit func(string, flowRecord, fareRow) error) error {
+	seed := maphash.MakeSeed()
+	lengths := map[byte]int{'F': 49, 'T': 22}
+	var partition func(uint64, uint64) error
+	partition = func(mask, prefix uint64) error {
+		flows := make(map[string]flowRecord)
+		overflow := errors.New("flow cache full")
+		_, _, err := scanFile(file, file.Name, "FFL", lengths, func(line []byte, _ int64) error {
+			if err := ctx.Err(); err != nil {
 				return err
 			}
-			to, err := dateField(line[20:28])
-			if err != nil {
-				return err
+			if line[0] != 'R' {
+				return fmt.Errorf("FFL update marker %q is not valid in a full refresh", line[0])
 			}
-			if !from.IsZero() && !to.IsZero() && to.Before(from) {
-				return fmt.Errorf("flow %s ends before it starts", flowID)
-			}
-			flow := flowStage{RunID: runID, FlowID: flowID, Origin: normalizeNLC(string(line[2:6])), Destination: normalizeNLC(string(line[6:10])), RouteCode: strings.TrimSpace(string(line[10:15])), StatusCode: strings.TrimSpace(string(line[15:18])), UsageCode: strings.TrimSpace(string(line[18:19])), Direction: strings.TrimSpace(string(line[19:20])), StartDate: from, EndDate: to, FareTOC: strings.TrimSpace(string(line[36:39])), ViaLondon: strings.TrimSpace(string(line[39:40])), DiscountFlag: strings.TrimSpace(string(line[40:41]))}
-			model := mongo.NewReplaceOneModel().SetFilter(bson.M{"runid": runID, "flowid": flowID}).SetReplacement(flow).SetUpsert(true)
-			flowWrites = append(flowWrites, model)
-			if len(flowWrites) >= writeBatchSize {
-				if err := flush(flowCollection, &flowWrites); err != nil {
-					return fmt.Errorf("stage FFL flow records: %w", err)
+			switch recordType(line) {
+			case 'T':
+				return nil
+			case 'F':
+				id := strings.TrimSpace(string(line[42:49]))
+				if id == "" {
+					return errors.New("flow record has no FLOW_ID")
 				}
+				if mask != 0 && maphash.String(seed, id)&mask != prefix {
+					return nil
+				}
+				if len(flows) >= limit {
+					if _, ok := flows[id]; !ok {
+						return overflow
+					}
+				}
+				from, err := dateField(line[28:36])
+				if err != nil {
+					return err
+				}
+				to, err := dateField(line[20:28])
+				if err != nil {
+					return err
+				}
+				if !from.IsZero() && !to.IsZero() && to.Before(from) {
+					return fmt.Errorf("flow %s ends before it starts", id)
+				}
+				flows[id] = flowRecord{
+					Origin: normalizeNLC(string(line[2:6])), Destination: normalizeNLC(string(line[6:10])),
+					RouteCode:  strings.TrimSpace(string(line[10:15])),
+					StatusCode: strings.TrimSpace(string(line[15:18])),
+					UsageCode:  strings.TrimSpace(string(line[18:19])),
+					Direction:  strings.TrimSpace(string(line[19:20])),
+					StartDate:  from, EndDate: to,
+					FareTOC:      strings.TrimSpace(string(line[36:39])),
+					ViaLondon:    strings.TrimSpace(string(line[39:40])),
+					DiscountFlag: strings.TrimSpace(string(line[40:41])),
+				}
+
+				return nil
+			default:
+				return fmt.Errorf("unsupported FFL record type %q", recordType(line))
 			}
-		case 'T':
-			fareCount++
-			flowID := strings.TrimSpace(string(line[2:9]))
-			ticketCode := strings.TrimSpace(string(line[9:12]))
-			priceText := strings.TrimSpace(string(line[12:20]))
-			if flowID == "" || ticketCode == "" || priceText == "" {
-				return errors.New("fare record is missing FLOW_ID, TICKET_CODE or FARE")
+		})
+		if errors.Is(err, overflow) && mask+1 != 0 {
+			flows = nil
+			next := mask*2 + 1
+			if err := partition(next, prefix); err != nil {
+				return err
 			}
-			amount, err := strconv.ParseInt(priceText, 10, 64)
+			return partition(next, prefix|(mask+1))
+		}
+		if err != nil {
+			return err
+		}
+		_, _, err = scanFile(file, file.Name, "FFL", lengths, func(line []byte, _ int64) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if recordType(line) != 'T' {
+				return nil
+			}
+			id := strings.TrimSpace(string(line[2:9]))
+			if mask != 0 && maphash.String(seed, id)&mask != prefix {
+				return nil
+			}
+			flow, ok := flows[id]
+			if !ok {
+				return fmt.Errorf("FFL fare references missing flow %q", id)
+			}
+			ticket := strings.TrimSpace(string(line[9:12]))
+			if ticket == "" {
+				return errors.New("FFL fare has no ticket code")
+			}
+			amount, err := strconv.ParseInt(strings.TrimSpace(string(line[12:20])), 10, 64)
 			if err != nil || amount < 0 {
-				return fmt.Errorf("fare %s/%s has invalid pence amount %q", flowID, ticketCode, priceText)
+				return fmt.Errorf("fare %s/%s has invalid pence amount %q", id, ticket, line[12:20])
 			}
-			fare := fareStage{RunID: runID, FlowID: flowID, TicketCode: ticketCode, AmountPence: amount, RestrictionCode: strings.TrimSpace(string(line[20:22]))}
-			key := bson.M{"runid": runID, "flowid": flowID, "ticketcode": ticketCode, "restrictioncode": fare.RestrictionCode}
-			model := mongo.NewReplaceOneModel().SetFilter(key).SetReplacement(fare).SetUpsert(true)
-			fareWrites = append(fareWrites, model)
-			if len(fareWrites) >= writeBatchSize {
-				if err := flush(fareCollection, &fareWrites); err != nil {
-					return fmt.Errorf("stage FFL fare records: %w", err)
-				}
-			}
-		default:
-			return fmt.Errorf("unsupported FFL record type %q", line[1])
-		}
-		rowCount++
-		return nil
-	})
-	if err != nil {
+			return visit(id, flow, fareRow{TicketCode: ticket, AmountPence: amount, RestrictionCode: strings.TrimSpace(string(line[20:22]))})
+		})
 		return err
 	}
-	if err := flush(flowCollection, &flowWrites); err != nil {
-		return fmt.Errorf("flush FFL flow records: %w", err)
-	}
-	if err := flush(fareCollection, &fareWrites); err != nil {
-		return fmt.Errorf("flush FFL fare records: %w", err)
-	}
-	log.Info().
-		Str("dataset", datasource.DatasetID).
-		Str("sequence", format.seq).
-		Int64("rows", rowCount).
-		Int64("flows", flowCount).
-		Int64("fares", fareCount).
-		Dur("elapsed", time.Since(started)).
-		Msg("Staged RSPS5045 flows and fare rows")
-	return nil
+	return partition(0, 0)
 }
 
-func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, record fareRecordFactory, tickets map[string][]ticketType, adultRef string, nlcRefs map[string]string, clusterRefs map[string][]clusterLocation, routes map[string][]rspsRouteRecord, fareTOCRefs map[string]string, railRestrictions map[string][]ctdf.FareRailRestriction, advancePurchase map[string][]advancePurchaseRecord, tocSpecificTickets map[string][]tocSpecificTicketRecord, report *datasets.DataImportReport) error {
+func (format *Fares) writeFlowFares(file *zip.File, dataset datasets.DataSet, datasource *ctdf.DataSourceReference, record fareRecordFactory, tickets map[string][]ticketType, adultRef string, nlcRefs map[string]string, clusterRefs map[string][]clusterLocation, routes map[string][]rspsRouteRecord, fareTOCRefs map[string]string, railRestrictions map[string][]ctdf.FareRailRestriction, advancePurchase map[string][]advancePurchaseRecord, tocSpecificTickets map[string][]tocSpecificTicketRecord, report *datasets.DataImportReport) error {
 	ctx := datasource.ImportContext
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	runID := datasource.FareVersionID
-	fareCollection := database.GetCollection(fareStageCollection)
-	expectedFares, err := fareCollection.CountDocuments(ctx, bson.M{"runid": runID})
-	if err != nil {
-		return fmt.Errorf("count staged RSPS5045 fares: %w", err)
-	}
 	started := time.Now()
-	log.Info().Str("dataset", dataset.Identifier).Int64("fare_rows", expectedFares).Msg("Converting staged RSPS5045 fares")
-	// Flows are shared by many fares. Load them once instead of making MongoDB
-	// perform an indexed lookup for every staged fare row.
-	const maxCachedFlows = 1_000_000
-	flowCollection := database.GetCollection(flowStageCollection)
-	flowCount, err := flowCollection.CountDocuments(ctx, bson.M{"runid": runID}, options.Count().SetLimit(maxCachedFlows+1))
-	if err != nil {
-		return fmt.Errorf("count staged RSPS5045 flows: %w", err)
-	}
-	useDatabaseJoin := flowCount > maxCachedFlows
-	var flows map[string]flowStage
-	if !useDatabaseJoin {
-		flows = make(map[string]flowStage, flowCount)
-		flowCursor, err := flowCollection.Find(ctx, bson.M{"runid": runID}, options.Find().SetBatchSize(writeBatchSize))
-		if err != nil {
-			return fmt.Errorf("read staged RSPS5045 flows: %w", err)
-		}
-		for flowCursor.Next(ctx) {
-			var flow flowStage
-			if err := flowCursor.Decode(&flow); err != nil {
-				flowCursor.Close(ctx)
-				return fmt.Errorf("decode staged RSPS5045 flow: %w", err)
-			}
-			flows[flow.FlowID] = flow
-		}
-		err = flowCursor.Err()
-		flowCursor.Close(ctx)
-		if err != nil {
-			return fmt.Errorf("iterate staged RSPS5045 flows: %w", err)
-		}
-	}
-	var cursor *mongo.Cursor
-	if useDatabaseJoin {
-		log.Info().Str("dataset", dataset.Identifier).Msg("Flow cache limit exceeded; joining staged fares in MongoDB")
-		pipeline := mongo.Pipeline{
-			bson.D{{Key: "$match", Value: bson.M{"runid": runID}}},
-			bson.D{{Key: "$lookup", Value: bson.D{
-				{Key: "from", Value: flowStageCollection},
-				{Key: "let", Value: bson.D{{Key: "flowid", Value: "$flowid"}, {Key: "runid", Value: "$runid"}}},
-				{Key: "pipeline", Value: mongo.Pipeline{bson.D{{Key: "$match", Value: bson.M{"$expr": bson.M{"$and": bson.A{bson.M{"$eq": bson.A{"$flowid", "$$flowid"}}, bson.M{"$eq": bson.A{"$runid", "$$runid"}}}}}}}}},
-				{Key: "as", Value: "flow"},
-			}}},
-			bson.D{{Key: "$unwind", Value: "$flow"}},
-			bson.D{{Key: "$project", Value: bson.M{"_id": 0, "flow": "$flow", "fare": "$$ROOT"}}},
-		}
-		cursor, err = fareCollection.Aggregate(ctx, pipeline, options.Aggregate().SetAllowDiskUse(true).SetBatchSize(writeBatchSize))
-	} else {
-		cursor, err = fareCollection.Find(ctx, bson.M{"runid": runID}, options.Find().SetBatchSize(writeBatchSize))
-	}
-	if err != nil {
-		return fmt.Errorf("read staged RSPS5045 fares: %w", err)
-	}
-	defer cursor.Close(ctx)
-	areaRefs := make(map[string]string)
-	var joined int64
 	lastProgress := started
-	for cursor.Next(ctx) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		var flow flowStage
-		var fare fareStage
-		if useDatabaseJoin {
-			var row struct {
-				Flow flowStage `bson:"flow"`
-				Fare fareStage `bson:"fare"`
-			}
-			if err := cursor.Decode(&row); err != nil {
-				return fmt.Errorf("decode joined RSPS5045 fare: %w", err)
-			}
-			flow, fare = row.Flow, row.Fare
-		} else {
-			if err := cursor.Decode(&fare); err != nil {
-				return fmt.Errorf("decode staged RSPS5045 fare: %w", err)
-			}
-			var found bool
-			flow, found = flows[fare.FlowID]
-			if !found {
-				continue
-			}
-		}
+	areaRefs := make(map[string]string)
+	// Keep the independent dimensions separate. Combining them would duplicate
+	// the same large restrictions for every ticket and route using them.
+	restrictionRefs := map[string]string{}
+	ticketRefs := map[[2]string]string{}
+	routeRefs := map[*rspsRouteRecord]string{}
+	store := func(id string, conditions ctdf.FareRailConditions) error {
+		r := setRecordPrimary(record("conditions", id, time.Time{}, time.Time{}), id)
+		return format.writers.Add("fare_rail_conditions", id, &ctdf.FareRailConditionSet{FareRecord: r, Conditions: conditions})
+	}
+	var joined int64
+	err := walkFlowFares(ctx, file, 1_000_000, func(flowID string, flow flowRecord, fare fareRow) error {
 		joined++
 		if rspsProgressDue(joined, lastProgress) {
 			log.Info().
 				Str("dataset", dataset.Identifier).
 				Int64("joined_rows", joined).
-				Int64("expected_rows", expectedFares).
 				Int("offers", report.ImportedFareOffers).
 				Int("rules", report.ImportedFareRules).
 				Dur("elapsed", time.Since(started)).
@@ -1979,18 +1851,18 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 			lastProgress = time.Now()
 		}
 		if flow.StatusCode != "000" {
-			continue
+			return nil
 		}
 		segments, gaps, err := ticketSegmentsForFlow(tickets, fare.TicketCode, flow.StartDate, flow.EndDate)
 		if err != nil {
-			return fmt.Errorf("FFL fare %s/%s: %w", flow.FlowID, fare.TicketCode, err)
+			return fmt.Errorf("FFL fare %s/%s: %w", flowID, fare.TicketCode, err)
 		}
 		for _, gap := range gaps {
-			gapDetail := fmt.Sprintf("FFL flow %s ticket %s: %s to %s has no valid TTY definition", flow.FlowID, fare.TicketCode, fareDateLabel(gap.Start), fareDateLabel(gap.End))
+			gapDetail := fmt.Sprintf("FFL flow %s ticket %s: %s to %s has no valid TTY definition", flowID, fare.TicketCode, fareDateLabel(gap.Start), fareDateLabel(gap.End))
 			report.AddFareValidityGap(gapDetail)
 		}
 		if len(segments) == 0 {
-			continue
+			return nil
 		}
 		var railSegments []ticketFlowSegment
 		for _, segment := range segments {
@@ -1998,7 +1870,7 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 		}
 		price := ctdf.FareMoney{AmountMinor: fare.AmountPence, Currency: "GBP", Exponent: 2}
 		if err := price.Validate(); err != nil {
-			return fmt.Errorf("FFL fare %s/%s: %w", flow.FlowID, fare.TicketCode, err)
+			return fmt.Errorf("FFL fare %s/%s: %w", flowID, fare.TicketCode, err)
 		}
 		for _, segment := range railSegments {
 			originRef := segment.OriginRef
@@ -2025,25 +1897,43 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 			}
 			product := segment.Product
 			segmentSource := dateKey(segment.Start) + "-" + dateKey(segment.End)
-			offerSource := strings.Join([]string{flow.FlowID, fare.TicketCode, fare.RestrictionCode, segmentSource}, "-")
+			offerSource := strings.Join([]string{flowID, fare.TicketCode, fare.RestrictionCode, segmentSource}, "-")
 			offerID := fmt.Sprintf("%s-rsps5045-offer-%s", dataset.Identifier, safeID(offerSource))
 			conditions := []string{}
 			constraints := []string{}
-			var railRoute *ctdf.FareRailRoute
+			var shared []string
 			if flow.RouteCode != "" && flow.RouteCode != "00000" {
 				name := flow.RouteCode
 				if segment.Route != nil {
 					if segment.Route.Name != "" {
 						name = segment.Route.Name
 					}
-					railRoute = &ctdf.FareRailRoute{Description: segment.Route.Name, Locations: append([]ctdf.FareRailRouteLocation(nil), segment.Route.Locations...)}
+					ref, ok := routeRefs[segment.Route]
+					if !ok {
+						ref = "route:" + strconv.Itoa(len(routeRefs))
+						routeRefs[segment.Route] = ref
+						if err := store(ref, ctdf.FareRailConditions{Route: &ctdf.FareRailRoute{Description: segment.Route.Name, Locations: segment.Route.Locations}}); err != nil {
+							return err
+						}
+					}
+					shared = append(shared, ref)
 				}
 				conditions = append(conditions, "Route restriction: "+name)
-				if railRoute == nil {
+				if segment.Route == nil {
 					constraints = append(constraints, "route "+flow.RouteCode)
 				}
 			}
-			if fare.RestrictionCode != "" && len(railRestrictions[fare.RestrictionCode]) == 0 {
+			if restrictions := railRestrictions[fare.RestrictionCode]; len(restrictions) > 0 {
+				ref, ok := restrictionRefs[fare.RestrictionCode]
+				if !ok {
+					ref = "restriction:" + fare.RestrictionCode
+					restrictionRefs[fare.RestrictionCode] = ref
+					if err := store(ref, ctdf.FareRailConditions{Restrictions: restrictions}); err != nil {
+						return err
+					}
+				}
+				shared = append(shared, ref)
+			} else if fare.RestrictionCode != "" {
 				conditions = append(conditions, "Restriction code: "+fare.RestrictionCode)
 				constraints = append(constraints, "restriction "+fare.RestrictionCode)
 			}
@@ -2066,19 +1956,34 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 				return fmt.Errorf("write RSPS5045 offers: %w", err)
 			}
 			ruleID := fmt.Sprintf("%s-rsps5045-rule-%s", dataset.Identifier, safeID(offerSource))
+			key := [2]string{fare.TicketCode, fare.RestrictionCode}
+			ref, ok := ticketRefs[key]
+			if !ok {
+				policy := ctdf.FareRailConditions{
+					TicketCalendars:    product.RailTicket.Calendars,
+					AdvancePurchase:    matchingAdvancePurchase(advancePurchase[fare.TicketCode], fare.RestrictionCode),
+					TOCSpecificTickets: matchingTOCSpecificTickets(tocSpecificTickets[fare.TicketCode], fare.RestrictionCode),
+				}
+				if len(policy.TicketCalendars)+len(policy.AdvancePurchase)+len(policy.TOCSpecificTickets) > 0 {
+					ref = "ticket:" + strconv.Itoa(len(ticketRefs))
+					if err := store(ref, policy); err != nil {
+						return err
+					}
+				}
+				ticketRefs[key] = ref
+			}
+			if ref != "" {
+				shared = append(shared, ref)
+			}
 			railConditions := &ctdf.FareRailConditions{
+				SharedRefs:           shared,
 				TicketCode:           fare.TicketCode,
 				RouteCode:            flow.RouteCode,
-				Route:                railRoute,
 				RestrictionCode:      fare.RestrictionCode,
 				FareSettingTOC:       flow.FareTOC,
 				CrossLondonIndicator: flow.ViaLondon,
 				UsageCode:            flow.UsageCode,
 				NonStandardDiscount:  isNonStandardDiscountFlag(flow.DiscountFlag),
-				Restrictions:         railRestrictions[fare.RestrictionCode],
-				TicketCalendars:      product.RailTicket.Calendars,
-				AdvancePurchase:      matchingAdvancePurchase(advancePurchase[fare.TicketCode], fare.RestrictionCode),
-				TOCSpecificTickets:   matchingTOCSpecificTickets(tocSpecificTickets[fare.TicketCode], fare.RestrictionCode),
 			}
 			rule := &ctdf.FareLegRule{FareRecord: setRecordPrimary(record("rule", offerSource, segment.Start, segment.End), ruleID), ProductRef: product.ProductRef, OfferRef: offerID, OriginRef: originRef, DestinationRef: destinationRef, RiderRef: adultRef, UnresolvedConstraints: uniqueStopRefs(constraints), RailConditions: railConditions}
 			if err := format.writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
@@ -2089,19 +1994,19 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 			if flow.Direction == "R" {
 				reverseSource := offerSource + "-reverse"
 				reverseID := fmt.Sprintf("%s-rsps5045-rule-%s", dataset.Identifier, safeID(reverseSource))
-				reverseRule := &ctdf.FareLegRule{FareRecord: setRecordPrimary(record("rule", reverseSource, segment.Start, segment.End), reverseID), ProductRef: product.ProductRef, OfferRef: offerID, OriginRef: destinationRef, DestinationRef: originRef, RiderRef: adultRef, UnresolvedConstraints: uniqueStopRefs(constraints), RailConditions: railConditions}
-				if err := format.writers.Add("fare_leg_rules", reverseRule.PrimaryIdentifier, reverseRule); err != nil {
+				reverseRule := *rule
+				reverseRule.FareRecord = setRecordPrimary(record("rule", reverseSource, segment.Start, segment.End), reverseID)
+				reverseRule.OriginRef, reverseRule.DestinationRef = destinationRef, originRef
+				if err := format.writers.Add("fare_leg_rules", reverseRule.PrimaryIdentifier, &reverseRule); err != nil {
 					return fmt.Errorf("write reverse RSPS5045 leg rules: %w", err)
 				}
 				report.ImportedFareRules++
 			}
 		}
-	}
-	if err := cursor.Err(); err != nil {
-		return fmt.Errorf("iterate joined RSPS5045 fares: %w", err)
-	}
-	if joined != expectedFares {
-		return fmt.Errorf("RSPS5045 FFL contains %d fare rows but only %d join to flow records", expectedFares, joined)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if report.ImportedFareOffers == 0 {
 		if report.UncoveredFareValidityIntervals > 0 {
@@ -2116,11 +2021,10 @@ func (format *Fares) writeFlowFares(dataset datasets.DataSet, datasource *ctdf.D
 	log.Info().
 		Str("dataset", dataset.Identifier).
 		Int64("joined_rows", joined).
-		Int64("expected_rows", expectedFares).
 		Int("offers", report.ImportedFareOffers).
 		Int("rules", report.ImportedFareRules).
 		Dur("elapsed", time.Since(started)).
-		Msg("Converted staged RSPS5045 fares")
+		Msg("Converted RSPS5045 fares")
 	return nil
 }
 

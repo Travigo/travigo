@@ -1,6 +1,7 @@
 package journeyplanner
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +217,31 @@ func TestFareRailConditionsMarkMatchedMinimumFareRestriction(t *testing.T) {
 	matches, reason := fareRailConditionsMatch(&fareCatalogue{}, conditions, segment, &minimumFareApplies)
 	if !matches || reason != "" || !minimumFareApplies {
 		t.Fatalf("fareRailConditionsMatch() = %t, %q, minimum %t; want true, empty, true", matches, reason, minimumFareApplies)
+	}
+}
+
+func TestResolveRailConditions(t *testing.T) {
+	restrictions := []ctdf.FareRailRestriction{{Code: "XX", Description: "Peak hours"}}
+	route := &ctdf.FareRailRoute{Description: "Via example"}
+	advance := []ctdf.FareRailAdvancePurchase{{AdvanceDays: 3}}
+	sets := []ctdf.FareRailConditionSet{
+		{FareRecord: ctdf.FareRecord{PrimaryIdentifier: "route"}, Conditions: ctdf.FareRailConditions{Route: route}},
+		{FareRecord: ctdf.FareRecord{PrimaryIdentifier: "times"}, Conditions: ctdf.FareRailConditions{Restrictions: restrictions}},
+		{FareRecord: ctdf.FareRecord{PrimaryIdentifier: "ticket"}, Conditions: ctdf.FareRailConditions{AdvancePurchase: advance}},
+	}
+	legacy := &ctdf.FareRailConditions{TicketCode: "AAA", Restrictions: restrictions, Route: route, AdvancePurchase: advance}
+	rules := []ctdf.FareLegRule{{RailConditions: legacy}, {RailConditions: &ctdf.FareRailConditions{TicketCode: "AAA", SharedRefs: []string{"route", "times", "ticket"}}}, {RailConditions: &ctdf.FareRailConditions{SharedRefs: []string{"times"}}}, {}}
+	if !resolveRailConditions(rules, sets) {
+		t.Fatal("failed to resolve definitions")
+	}
+	if !reflect.DeepEqual(legacy, rules[1].RailConditions) {
+		t.Fatalf("different rail conditions %+v", rules[1].RailConditions)
+	}
+	if &rules[1].RailConditions.Restrictions[0] != &rules[2].RailConditions.Restrictions[0] {
+		t.Fatal("restrictions were copied")
+	}
+	rules[1].RailConditions.SharedRefs = []string{"missing"}
+	if resolveRailConditions(rules, sets) {
+		t.Fatal("accepted a missing definition")
 	}
 }

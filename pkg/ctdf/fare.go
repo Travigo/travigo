@@ -414,7 +414,23 @@ type FareLegRule struct {
 	RailConditions         *FareRailConditions `bson:"railconditions,omitempty"`
 }
 
+// A version-scoped definition holds one shared route, restriction group or
+// ticket policy. Older versions embed all three directly on the rule.
+type FareRailConditionSet struct {
+	FareRecord `bson:",inline"`
+	Conditions FareRailConditions `bson:"conditions"`
+}
+
+func (set FareRailConditionSet) Validate() error {
+	c := set.Conditions
+	if len(c.SharedRefs) != 0 || (c.Route == nil && len(c.Restrictions) == 0 && len(c.TicketCalendars) == 0 && len(c.AdvancePurchase) == 0 && len(c.TOCSpecificTickets) == 0) {
+		return fmt.Errorf("empty or nested rail condition set")
+	}
+	return c.Validate()
+}
+
 type FareRailConditions struct {
+	SharedRefs           []string                  `bson:"sharedrefs,omitempty"`
 	TicketCode           string                    `bson:"ticketcode,omitempty"`
 	RouteCode            string                    `bson:"routecode,omitempty"`
 	Route                *FareRailRoute            `bson:"route,omitempty"`
@@ -668,6 +684,7 @@ type FareCatalogue struct {
 	Products            []FareProduct
 	RiderCategories     []FareRiderCategory
 	RailStatusDiscounts []FareRailStatusDiscount
+	RailConditionSets   []FareRailConditionSet
 	Media               []FareMedia
 	Networks            []FareNetwork
 	RouteNetworks       []FareRouteNetwork
@@ -1022,7 +1039,24 @@ func (catalogue FareCatalogue) Validate() error {
 		offerIDs[value.PrimaryIdentifier] = struct{}{}
 	}
 	legGroups := map[string]struct{}{}
+	conditionIDs := make(map[string]bool, len(catalogue.RailConditionSets))
+	for _, set := range catalogue.RailConditionSets {
+		if err := checkRecord("rail conditions", set.FareRecord); err != nil {
+			return err
+		}
+		if err := set.Validate(); err != nil {
+			return fmt.Errorf("rail conditions %q: %w", set.PrimaryIdentifier, err)
+		}
+		conditionIDs[set.PrimaryIdentifier] = true
+	}
 	for _, value := range catalogue.LegRules {
+		if value.RailConditions != nil {
+			for _, ref := range value.RailConditions.SharedRefs {
+				if !conditionIDs[ref] {
+					return fmt.Errorf("fare leg rule %q references missing rail conditions %q", value.PrimaryIdentifier, ref)
+				}
+			}
+		}
 		if err := checkRecord("fare leg rule", value.FareRecord); err != nil {
 			return err
 		}
@@ -1195,6 +1229,9 @@ func ValidateFareCatalogue(locations []FareLocation, products []FareProduct, off
 		offerIDs[offer.PrimaryIdentifier] = struct{}{}
 	}
 	for _, rule := range rules {
+		if rule.RailConditions != nil && len(rule.RailConditions.SharedRefs) > 0 {
+			return fmt.Errorf("fare leg rule %q requires resolved rail conditions", rule.PrimaryIdentifier)
+		}
 		if err := rule.Validate(); err != nil {
 			return fmt.Errorf("fare leg rule %q: %w", rule.PrimaryIdentifier, err)
 		}

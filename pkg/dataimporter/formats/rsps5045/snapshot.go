@@ -184,7 +184,7 @@ func cloneSourceSnapshot(ctx context.Context, fromVersion, datasetID, toVersion 
 		return fmt.Errorf("read active RSPS5045 source snapshot: %w", err)
 	}
 	defer cursor.Close(ctx)
-	var writes []mongo.WriteModel
+	var writes []any
 	for cursor.Next(ctx) {
 		var row sourceRecord
 		if err := cursor.Decode(&row); err != nil {
@@ -201,20 +201,19 @@ func cloneSourceSnapshot(ctx context.Context, fromVersion, datasetID, toVersion 
 			}
 			row.SourceKey = canonicalKey
 		}
-		writes = append(writes, mongo.NewReplaceOneModel().SetFilter(bson.M{
-			"datasetid": row.DatasetID, "fareversionid": toVersion, "filetype": row.FileType, "sourcekey": row.SourceKey,
-		}).SetReplacement(row).SetUpsert(true))
+		writes = append(writes, row)
 		if len(writes) >= writeBatchSize {
-			if err := writeSourceRows(ctx, collection, writes, datasource); err != nil {
+			if err := insertSnapshotRows(ctx, collection, writes, datasource); err != nil {
 				return err
 			}
-			writes = nil
+			clear(writes)
+			writes = writes[:0]
 		}
 	}
 	if err := cursor.Err(); err != nil {
 		return fmt.Errorf("iterate active RSPS5045 source snapshot: %w", err)
 	}
-	if err := writeSourceRows(ctx, collection, writes, datasource); err != nil {
+	if err := insertSnapshotRows(ctx, collection, writes, datasource); err != nil {
 		return err
 	}
 	count, err := collection.CountDocuments(ctx, bson.M{"datasetid": datasetID, "fareversionid": toVersion}, options.Count().SetLimit(1))
@@ -235,7 +234,7 @@ func storeFullSnapshotFile(ctx context.Context, file *zip.File, datasetID, fareV
 	if _, err := collection.DeleteMany(ctx, bson.M{"datasetid": datasetID, "fareversionid": fareVersionID, "filetype": fileType}); err != nil {
 		return fmt.Errorf("clear RSPS5045 %s source rows: %w", fileType, err)
 	}
-	var writes []mongo.WriteModel
+	var writes []any
 	_, _, err := scanFile(file, file.Name, fileType, nil, func(line []byte, _ int64) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -245,24 +244,49 @@ func storeFullSnapshotFile(ctx context.Context, file *zip.File, datasetID, fareV
 			return keyErr
 		}
 		row := sourceRecord{DatasetID: datasetID, FareVersionID: fareVersionID, FileType: fileType, SourceKey: key, RecordType: recordType, FlowID: flowID, Record: string(line)}
-		writes = append(writes, mongo.NewReplaceOneModel().SetFilter(bson.M{
-			"datasetid": datasetID, "fareversionid": fareVersionID, "filetype": fileType, "sourcekey": key,
-		}).SetReplacement(row).SetUpsert(true))
+		writes = append(writes, row)
 		if len(writes) >= writeBatchSize {
-			if err := writeSourceRows(ctx, collection, writes, datasource); err != nil {
+			if err := insertSnapshotRows(ctx, collection, writes, datasource); err != nil {
 				return err
 			}
-			writes = nil
+			clear(writes)
+			writes = writes[:0]
 		}
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("store RSPS5045 %s full-refresh rows: %w", fileType, err)
 	}
-	if err := writeSourceRows(ctx, collection, writes, datasource); err != nil {
+	if err := insertSnapshotRows(ctx, collection, writes, datasource); err != nil {
 		return err
 	}
 	return nil
+}
+
+// Full files and cloned snapshots start empty. Ordered inserts stop at
+// the first duplicate, so only the remaining suffix needs ordered upserts.
+func insertSnapshotRows(ctx context.Context, collection *mongo.Collection, rows []any, datasource *ctdf.DataSourceReference) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	if err := ensureFareImportLease(ctx, datasource); err != nil {
+		return err
+	}
+	_, err := collection.InsertMany(ctx, rows)
+	if err == nil {
+		return nil
+	}
+	var bulk mongo.BulkWriteException
+	if !errors.As(err, &bulk) || bulk.WriteConcernError != nil || len(bulk.WriteErrors) != 1 || bulk.WriteErrors[0].Code != 11000 {
+		return fmt.Errorf("insert RSPS5045 source snapshot: %w", err)
+	}
+	var writes []mongo.WriteModel
+	for _, value := range rows[bulk.WriteErrors[0].Index:] {
+		row := value.(sourceRecord)
+		filter := bson.M{"datasetid": row.DatasetID, "fareversionid": row.FareVersionID, "filetype": row.FileType, "sourcekey": row.SourceKey}
+		writes = append(writes, mongo.NewReplaceOneModel().SetFilter(filter).SetReplacement(row).SetUpsert(true))
+	}
+	return writeSourceRows(ctx, collection, writes, datasource)
 }
 
 func mergeSnapshotFile(ctx context.Context, file *zip.File, datasetID, fareVersionID, fileType string, datasource *ctdf.DataSourceReference) error {
