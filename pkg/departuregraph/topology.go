@@ -161,10 +161,15 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		}
 		from, fromExists := identifierToStop[transfer.FromStopRef]
 		to, toExists := identifierToStop[transfer.ToStopRef]
-		if !fromExists || !toExists || from == to {
+		if !fromExists || !toExists {
 			return nil
 		}
 		key := [2]uint32{from, to}
+		// Same-node rules are applied during boarding, not expanded as walks.
+		// Keep the rule types that provide authoritative timing.
+		if from == to && transfer.Type != ctdf.StopTransferTypeMinimumTime && transfer.Type != ctdf.StopTransferTypeTimed && transfer.Type != ctdf.StopTransferTypeInSeat {
+			return nil
+		}
 		if transfer.Type == ctdf.StopTransferTypeForbidden {
 			if transfer.FromRouteRef == "" && transfer.ToRouteRef == "" && transfer.FromTripRef == "" && transfer.ToTripRef == "" {
 				forbidden[key] = true
@@ -175,7 +180,8 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		if total <= 0 {
 			total = transfer.WalkDurationSeconds + transfer.MinChangeDurationSeconds
 		}
-		if total <= 0 {
+		// A zero-duration guaranteed or in-seat transfer is a real connection.
+		if total <= 0 && transfer.Type != ctdf.StopTransferTypeTimed && transfer.Type != ctdf.StopTransferTypeInSeat {
 			return nil
 		}
 		restrictionIdx := int32(-1)

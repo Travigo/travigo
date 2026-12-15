@@ -2,6 +2,7 @@ package departuregraph
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -165,10 +166,27 @@ func nextHashCandidate(hashNext []uint32, current uint32) (uint32, bool) {
 }
 
 func (d *graphData) buildPatternDepartureIndexesLocked() {
-	d.PatternDepartureGroups = make([]patternDepartureGroup, 0, len(d.DepartureBuckets)*2)
-	d.PatternDepartureIndexes = make([]uint32, 0, len(d.FlatDepartures))
-	groupByPattern := make(map[uint32]int, 16)
-	patterns := make([]uint32, 0, 16)
+	d.fillPatternDepartureIndexesLocked(
+		make([]patternDepartureGroup, 0, len(d.DepartureBuckets)*2),
+		make([]uint32, 0, len(d.FlatDepartures)),
+	)
+}
+
+// The snapshot upgrader can reuse its old buffers, which no reader has seen.
+func (d *graphData) fillPatternDepartureIndexesLocked(groups []patternDepartureGroup, indexes []uint32) {
+	d.PatternDepartureGroups = groups[:0]
+	d.PatternDepartureIndexes = indexes[:0]
+	type patternClock struct {
+		pattern  uint32
+		timezone stringID
+		gtfs     bool
+	}
+	groupByPattern := make(map[patternClock]int, 16)
+	patterns := make([]patternClock, 0, 16)
+	clockKey := func(journey journeyID, pattern uint32) patternClock {
+		record := d.Journeys[journey]
+		return patternClock{pattern, record.DepartureTimezone, record.Flags&journeyUsesGTFSClock != 0}
+	}
 	counts := make([]uint32, 0, 16)
 	cursors := make([]uint32, 0, 16)
 
@@ -187,11 +205,12 @@ func (d *graphData) buildPatternDepartureIndexesLocked() {
 			if pattern == math.MaxUint32 {
 				continue
 			}
-			group, exists := groupByPattern[pattern]
+			key := clockKey(journey, pattern)
+			group, exists := groupByPattern[key]
 			if !exists {
 				group = len(patterns)
-				groupByPattern[pattern] = group
-				patterns = append(patterns, pattern)
+				groupByPattern[key] = group
+				patterns = append(patterns, key)
 				counts = append(counts, 0)
 			}
 			counts[group]++
@@ -208,12 +227,12 @@ func (d *graphData) buildPatternDepartureIndexesLocked() {
 		indexStart := uint32(len(d.PatternDepartureIndexes))
 		for index, pattern := range patterns {
 			d.PatternDepartureGroups = append(d.PatternDepartureGroups, patternDepartureGroup{
-				Pattern: pattern, IndexStart: indexStart, IndexCount: counts[index],
+				Pattern: pattern.pattern, IndexStart: indexStart, IndexCount: counts[index],
 			})
 			indexStart += counts[index]
 		}
 		baseIndex := len(d.PatternDepartureIndexes)
-		d.PatternDepartureIndexes = d.PatternDepartureIndexes[:baseIndex+validDepartures]
+		d.PatternDepartureIndexes = slices.Grow(d.PatternDepartureIndexes, validDepartures)[:baseIndex+validDepartures]
 		cursors = cursors[:0]
 		for range patterns {
 			cursors = append(cursors, 0)
@@ -224,7 +243,7 @@ func (d *graphData) buildPatternDepartureIndexesLocked() {
 				continue
 			}
 			pattern := d.JourneyPatterns[journey]
-			group, exists := groupByPattern[pattern]
+			group, exists := groupByPattern[clockKey(journey, pattern)]
 			if !exists || pattern == math.MaxUint32 {
 				continue
 			}

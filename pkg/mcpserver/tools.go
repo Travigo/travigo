@@ -40,6 +40,7 @@ type toolInput struct {
 	TransportType             []string `json:"transport_type,omitempty"`
 	View                      string   `json:"view,omitempty"`
 	Count                     *int     `json:"count,omitempty"`
+	Order                     string   `json:"order,omitempty"`
 	Datetime                  string   `json:"datetime,omitempty"`
 	PathFormat                string   `json:"path_format,omitempty"`
 	Date                      string   `json:"date,omitempty"`
@@ -90,6 +91,12 @@ func (in toolInput) values() (map[string]string, url.Values, error) {
 			return nil, nil, fmt.Errorf("count must be between 1 and 100")
 		}
 		query.Set("count", fmt.Sprint(*in.Count))
+	}
+	if in.Order != "" {
+		if in.Order != "recommended" && in.Order != "earliest" {
+			return nil, nil, fmt.Errorf("order must be recommended or earliest")
+		}
+		query.Set("order", in.Order)
 	}
 	if in.RealtimeOnly != nil {
 		query.Set("realtime_only", fmt.Sprint(*in.RealtimeOnly))
@@ -146,7 +153,7 @@ func registerTools(server *mcp.Server, query queryFunc) {
 		{"realtime_journey_get", "realtime_journeys.get", "Get realtime journey details by identifier.", []string{"id", "path_format"}, []string{"id"}},
 		{"stop_service_alerts", "service_alerts.stop", "Get service alerts affecting a stop.", []string{"id", "view"}, []string{"id"}},
 		{"matching_service_alerts", "service_alerts.matching", "Get service alerts matching comma-separated transport identifiers.", []string{"identifiers", "view"}, []string{"identifiers"}},
-		{"journey_plan", "planner.plan", "Plan a public transport journey between stop identifiers or longitude,latitude pairs. Set include_fares for fare estimates.", []string{"origin", "destination", "datetime", "count", "max_changes", "max_transfer_distance_metres", "max_journey_duration_minutes", "include_fares", "fare_age", "fare_cards", "fare_rider", "fare_media", "view"}, []string{"origin", "destination"}},
+		{"journey_plan", "planner.plan", "Plan a public transport journey between stop identifiers or longitude,latitude pairs. Set order to earliest to prioritise earliest arrival, or include_fares for fare estimates.", []string{"origin", "destination", "datetime", "count", "order", "max_changes", "max_transfer_distance_metres", "max_journey_duration_minutes", "include_fares", "fare_age", "fare_cards", "fare_rider", "fare_media", "view"}, []string{"origin", "destination"}},
 	}
 	for _, d := range definitions {
 		tool := &mcp.Tool{
@@ -214,6 +221,8 @@ func inputSchema(d toolDefinition) map[string]any {
 				limit = 20
 			}
 			props[f] = map[string]any{"type": "integer", "minimum": 1, "maximum": limit}
+		case "order":
+			props[f] = map[string]any{"type": "string", "enum": []string{"recommended", "earliest"}}
 		case "fare_age":
 			props[f] = map[string]any{"type": "integer", "minimum": 0, "maximum": 120}
 		case "max_changes":

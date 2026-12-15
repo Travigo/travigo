@@ -36,6 +36,7 @@ type JourneyPlanRouteItem struct {
 
 	Journey *Journey `groups:"basic,detailed,web-planner" json:",omitempty"`
 
+	ServiceDate                 string                   `groups:"basic,detailed,web-planner" json:",omitempty"`
 	JourneyType                 DepartureBoardRecordType `groups:"basic,detailed,web-planner" json:",omitempty"`
 	TransferType                StopTransferType         `groups:"basic,detailed,web-planner" json:",omitempty"`
 	JourneyOriginStopIndex      int                      `json:"-" bson:"-"`

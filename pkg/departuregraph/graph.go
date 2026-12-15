@@ -21,6 +21,8 @@ import (
 
 const snapshotVersion = 10
 
+const journeyUsesGTFSClock uint8 = 1 << 1
+
 const (
 	maximumPendingStopFills     = 4096
 	asyncFillInsertionBatchSize = 64
@@ -148,6 +150,7 @@ type graphData struct {
 	mu sync.RWMutex
 	// Checkpoints retain immutable array prefixes. Appends can continue, while
 	// compaction and topology replacement wait here before taking mu.
+	pendingGTFSClocks   []uint64
 	checkpointMu        sync.RWMutex
 	lastStats           atomic.Pointer[Stats]
 	rejectedJourneyDays uint64
@@ -764,6 +767,16 @@ func (d *graphData) completeRollingScan(dates []time.Time) {
 	defer d.mu.Unlock()
 	keepDays := make(map[dayKey]bool, len(dates))
 	newlyCompletedDays := make(map[dayKey]struct{}, len(dates))
+	// Apply staged metadata only when checkpoint readers are excluded and
+	// the routing partitions can be rebuilt before releasing the graph lock.
+	for index, word := range d.pendingGTFSClocks {
+		for word != 0 {
+			journey := index*64 + bits.TrailingZeros64(word)
+			d.Journeys[journey].Flags |= journeyUsesGTFSClock
+			word &= word - 1
+		}
+	}
+	d.pendingGTFSClocks = nil
 	for _, serviceDate := range dates {
 		day := makeDayKey(serviceDate)
 		keepDays[day] = true
@@ -791,17 +804,7 @@ func (d *graphData) completeRollingScan(dates []time.Time) {
 }
 
 func (d *graphData) sortDepartureBucketsLocked(days map[dayKey]struct{}, extraBuckets map[bucketKey]struct{}) {
-	sortEntries := func(entries []departureEntry) {
-		sort.Slice(entries, func(i, j int) bool {
-			if entries[i].departureSeconds() != entries[j].departureSeconds() {
-				return entries[i].departureSeconds() < entries[j].departureSeconds()
-			}
-			if entries[i].journey() != entries[j].journey() {
-				return entries[i].journey() < entries[j].journey()
-			}
-			return entries[i].pathIndex() < entries[j].pathIndex()
-		})
-	}
+
 	for key, bucket := range d.DepartureBuckets {
 		if days != nil {
 			_, sortDay := days[key.Day]
@@ -821,6 +824,18 @@ func (d *graphData) sortDepartureBucketsLocked(days map[dayKey]struct{}, extraBu
 		sortEntries(entries)
 		d.Departures[key] = entries
 	}
+}
+
+func sortEntries(entries []departureEntry) {
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].departureSeconds() != entries[j].departureSeconds() {
+			return entries[i].departureSeconds() < entries[j].departureSeconds()
+		}
+		if entries[i].journey() != entries[j].journey() {
+			return entries[i].journey() < entries[j].journey()
+		}
+		return entries[i].pathIndex() < entries[j].pathIndex()
+	})
 }
 
 func clipExact[T any](values []T) []T {
@@ -1224,8 +1239,23 @@ func serviceSeconds(value time.Time) int32 {
 	if value.Year() > 1 {
 		return int32(value.Hour()*3600 + value.Minute()*60 + value.Second())
 	}
-	start := time.Date(0, time.January, 1, 0, 0, 0, 0, value.Location())
+	start := time.Date(value.Year(), time.January, 1, 0, 0, 0, 0, value.Location())
 	return int32(value.Sub(start) / time.Second)
+}
+
+const serviceDaySeconds = 24 * 60 * 60
+
+// CIF and some other wall-clock feeds wrap from 23:xx to 00:xx instead of
+// encoding 24:xx. Unwrap the complete path, not just the boarding leg; a
+// boarding after midnight still belongs to the day the journey started.
+func orderedPathTimes(departure, arrival, previous int32, havePrevious bool) pathTimeRecord {
+	if havePrevious && departure < previous {
+		departure += ((previous - departure + serviceDaySeconds - 1) / serviceDaySeconds) * serviceDaySeconds
+	}
+	if arrival < departure {
+		arrival += ((departure - arrival + serviceDaySeconds - 1) / serviceDaySeconds) * serviceDaySeconds
+	}
+	return pathTimeRecord{OriginDeparture: departure, DestinationArrival: arrival}
 }
 
 func serviceTime(seconds int32) time.Time {
@@ -1496,16 +1526,19 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 	}
 	// Validate before interning or retaining any part of a corrupt journey.
 	index := 0
+	var previousClock int32
 	for origin, destination := range journey.LegCalls() {
 		if origin == nil || destination == nil || origin.Departure.IsZero() || destination.Arrival.IsZero() {
 			d.rejectedJourneyDays++
 			return false
 		}
-		if _, ok := packDepartureEntry(0, uint32(index), serviceSeconds(origin.Departure)); !ok {
+		times := orderedPathTimes(serviceSeconds(origin.Departure), serviceSeconds(destination.Arrival), previousClock, index > 0)
+		previousClock = times.DestinationArrival
+		if _, ok := packDepartureEntry(0, uint32(index), times.OriginDeparture); !ok {
 			d.rejectedJourneyDays++
 			return false
 		}
-		if _, ok := packDepartureEntry(0, 0, serviceSeconds(destination.Arrival)); !ok {
+		if _, ok := packDepartureEntry(0, 0, times.DestinationArrival); !ok {
 			d.rejectedJourneyDays++
 			return false
 		}
@@ -1544,6 +1577,9 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 		}
 		if journey.DataSource != nil {
 			record.DatasetID = d.intern(journey.DataSource.DatasetID)
+			if journey.DataSource.OriginalFormat == "gtfs-schedule" {
+				record.Flags |= journeyUsesGTFSClock
+			}
 		}
 		if journey.OtherIdentifiers != nil {
 			record.BlockNumber = d.intern(journey.OtherIdentifiers["BlockNumber"])
@@ -1565,10 +1601,9 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 				OriginActivity:      packActivities(origin.Activity),
 				DestinationActivity: packActivities(destination.Activity),
 			})
-			d.PathTimes = append(d.PathTimes, pathTimeRecord{
-				OriginDeparture:    serviceSeconds(origin.Departure),
-				DestinationArrival: serviceSeconds(destination.Arrival),
-			})
+			times := orderedPathTimes(serviceSeconds(origin.Departure), serviceSeconds(destination.Arrival), previousClock, len(templates) > 1)
+			previousClock = times.DestinationArrival
+			d.PathTimes = append(d.PathTimes, times)
 		}
 		record.TemplateStart = d.internPathTemplatesLocked(templates)
 
@@ -1578,6 +1613,17 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 			d.JourneyPatterns = append(d.JourneyPatterns, math.MaxUint32)
 		}
 		d.JourneyIDs[key] = id
+	}
+
+	// Existing journeys from a legacy checkpoint acquire their source clock
+	// semantics when the rolling scan encounters them again.
+	if exists && d.Journeys[id].Flags&journeyUsesGTFSClock == 0 &&
+		journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
+		word := int(id) / 64
+		if word >= len(d.pendingGTFSClocks) {
+			d.pendingGTFSClocks = append(d.pendingGTFSClocks, make([]uint64, word+1-len(d.pendingGTFSClocks))...)
+		}
+		d.pendingGTFSClocks[word] |= 1 << (uint(id) % 64)
 	}
 
 	if d.hasJourneyOnDayLocked(day, id) {

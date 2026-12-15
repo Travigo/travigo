@@ -42,6 +42,7 @@ type snapshotFile struct {
 	JourneyPatterns         []uint32
 	PatternDepartureGroups  []patternDepartureGroup
 	PatternDepartureIndexes []uint32
+	DatedServiceClocks      bool
 	StaticRoutingReady      bool
 	Journeys                []journeyRecord
 	Paths                   []pathRecord         // v1-v9
@@ -61,6 +62,66 @@ type snapshotFile struct {
 	ScanCursor              string
 	ScanProcessed           int64
 	ScanActive              int64
+}
+
+// Upgrade the cold checkpoint in place. Only buckets whose boarding clock
+// changed need sorting; their existing entries and path storage are reused.
+func (d *graphData) upgradeSnapshotServiceClocks() {
+	changed := false
+	for _, journey := range d.Journeys {
+		var previous int32
+		for i := uint32(0); i < journey.PathCount; i++ {
+			pathIndex := journey.PathStart + i
+			if int(pathIndex) >= len(d.PathTimes) {
+				break
+			}
+			times := d.PathTimes[pathIndex]
+			normalized := orderedPathTimes(times.OriginDeparture, times.DestinationArrival, previous, i > 0)
+			if normalized != times {
+				if _, ok := packDepartureEntry(0, i, normalized.OriginDeparture); !ok {
+					break
+				}
+				if _, ok := packDepartureEntry(0, i, normalized.DestinationArrival); !ok {
+					break
+				}
+				d.PathTimes[pathIndex] = normalized
+				changed = true
+			}
+			previous = normalized.DestinationArrival
+		}
+	}
+	if !changed {
+		return
+	}
+	upgrade := func(entries []departureEntry) {
+		reordered := false
+		for i, entry := range entries {
+			if int(entry.journey()) >= len(d.Journeys) {
+				continue
+			}
+			journey := d.Journeys[entry.journey()]
+			pathIndex := journey.PathStart + entry.pathIndex()
+			if entry.pathIndex() >= journey.PathCount || int(pathIndex) >= len(d.PathTimes) {
+				continue
+			}
+			departure := d.PathTimes[pathIndex].OriginDeparture
+			if departure != entry.departureSeconds() {
+				if replacement, ok := packDepartureEntry(entry.journey(), entry.pathIndex(), departure); ok {
+					entries[i] = replacement
+					reordered = true
+				}
+			}
+		}
+		if reordered {
+			sortEntries(entries)
+		}
+	}
+	for _, bucket := range d.DepartureBuckets {
+		upgrade(d.FlatDepartures[bucket.DepartureStart : bucket.DepartureStart+bucket.DepartureCount])
+	}
+	for _, entries := range d.Departures {
+		upgrade(entries)
+	}
 }
 
 // Save writes the current graph generation to the configured snapshot path.
@@ -182,6 +243,7 @@ func (data *graphData) writeSnapshot(w io.Writer) error {
 	}
 	snapshot := snapshotFile{
 		Version:                 snapshotVersion,
+		DatedServiceClocks:      true,
 		WrittenAt:               time.Now(),
 		StringData:              data.StringData,
 		StringOffsets:           data.StringOffsets,
@@ -368,9 +430,15 @@ func (g *Graph) restore(path string) error {
 
 	restored.buildStopIndexByStringIDLocked()
 	restored.rebuildIncomingJourneyStateStopsLocked()
+	if !snapshot.DatedServiceClocks {
+		restored.upgradeSnapshotServiceClocks()
+		g.snapshotRevision.Add(1)
+	}
 	if len(restored.CompleteDays) > 0 {
 		if !restored.StaticRoutingReady || len(restored.ReverseTransferOffsets) != len(restored.Stops)+1 || len(restored.ArrivalPatternOffsets) != len(restored.Stops)+1 || len(restored.JourneyPatterns) != len(restored.Journeys) || restored.PatternDepartureGroups == nil && len(restored.DepartureBuckets) > 0 {
 			restored.buildStaticRoutingIndexesLocked()
+		} else if !snapshot.DatedServiceClocks {
+			restored.fillPatternDepartureIndexesLocked(restored.PatternDepartureGroups, restored.PatternDepartureIndexes)
 		}
 	}
 	if len(restored.ScanDays) > 0 || len(restored.CompleteDays) == 0 {

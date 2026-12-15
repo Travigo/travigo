@@ -16,6 +16,7 @@ import (
 
 const (
 	defaultPlanCount             = 5
+	maxPlanCount                 = 20
 	defaultPlanMaxChanges        = 3
 	maxPlanMaxChanges            = 10
 	defaultPlanDuration          = 12 * time.Hour
@@ -34,6 +35,11 @@ const (
 	planMaximumNetworkSpeed      = 100.0
 )
 
+// DefaultSameStopChangeSeconds allows two minutes to alight and board another
+// service at the same graph stop when there is no explicit connection timing.
+// It is not added to walking or station transfers, which carry their own time.
+const DefaultSameStopChangeSeconds = 120
+
 var ErrGraphNotReady = errors.New("journey graph is not ready for the requested service day")
 
 type PlanLocation struct {
@@ -49,6 +55,7 @@ type PlanRequest struct {
 	ExcludedJourneyRefs       []string      `json:"excludedJourneyRefs,omitempty"`
 	StartDateTime             time.Time     `json:"startDateTime"`
 	Count                     int           `json:"count,omitempty"`
+	EarliestArrival           bool          `json:"earliestArrival,omitempty"`
 	MaxChanges                int           `json:"maxChanges,omitempty"`
 	MaxJourneyDurationSeconds int           `json:"maxJourneyDurationSeconds,omitempty"`
 	MaxTransferDistanceMetres int           `json:"maxTransferDistanceMetres,omitempty"`
@@ -73,7 +80,11 @@ type Plan struct {
 }
 
 type PlanLeg struct {
+	// When adjacent vehicle legs share a graph stop, this is their required gap.
+	// A non-nil zero encodes an explicit timed or stay-on-board connection.
+	SameStopChangeSeconds       *int                          `json:"sameStopChangeSeconds,omitempty"`
 	Type                        ctdf.JourneyPlanRouteItemType `json:"type"`
+	ServiceDate                 string                        `json:"serviceDate,omitempty"`
 	JourneyRef                  string                        `json:"journeyRef,omitempty"`
 	JourneyOriginStopIndex      int                           `json:"journeyOriginStopIndex,omitempty"`
 	JourneyDestinationStopIndex int                           `json:"journeyDestinationStopIndex,omitempty"`
@@ -106,21 +117,23 @@ const (
 )
 
 type compactRouteNode struct {
-	parent        int32
-	depth         uint16
-	kind          uint8
-	transferType  uint8
-	journey       journeyID
-	originStop    uint32
-	destStop      uint32
-	originPathIdx uint16
-	destPathIdx   uint16
-	transferIdx   uint32
-	distance      uint32
-	walkSeconds   uint32
-	startOffset   time.Duration
-	arrivalOffset time.Duration
-	signature     uint64
+	parent         int32
+	depth          uint16
+	kind           uint8
+	transferType   uint8
+	journey        journeyID
+	serviceDay     dayKey
+	originStop     uint32
+	destStop       uint32
+	originPathIdx  uint16
+	destPathIdx    uint16
+	transferIdx    uint32
+	distance       uint32
+	walkSeconds    uint32 // Also used for a same-stop change minimum on a journey node.
+	sameStopChange bool
+	startOffset    time.Duration
+	arrivalOffset  time.Duration
+	signature      uint64
 }
 
 type planArrival struct {
@@ -167,9 +180,11 @@ type planQueue struct {
 	excludedJourneys    map[string]bool
 	routeNodes          []compactRouteNode
 	journeyScratch      map[journeyDayKey]departureEntry
+	clockLocations      map[stringID]*time.Location
 	maxVehicleLegs      int
 	maxLabelsPerState   int
 	destinationLabels   int
+	earliestArrival     bool
 }
 
 func (q planQueue) Len() int { return len(q.labels) }
@@ -201,6 +216,9 @@ func (q *planQueue) Pop() any {
 
 func (q *planQueue) priority(label *planLabel) time.Duration {
 	priority := label.arrivalOffset
+	if q.earliestArrival {
+		return priority
+	}
 	if label.vehicleLegs > 1 {
 		priority += time.Duration(label.vehicleLegs-1) * planVehicleLegPenalty
 	}
@@ -228,13 +246,14 @@ func (q *planQueue) priority(label *planLabel) time.Duration {
 }
 
 type planState struct {
-	stop           uint32
-	vehicleLegs    int
-	walked         bool
-	lastJourney    journeyID
-	hasLastJourney bool
-	requiredRoute  stringID
-	requiredTrip   stringID
+	vehicleLegs       int
+	stop              uint32
+	lastJourney       journeyID
+	requiredRoute     stringID
+	requiredTrip      stringID
+	walked            bool
+	hasLastJourney    bool
+	lastLegWasJourney bool // A vehicle arrival is not as ready as a timed transfer.
 }
 
 func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, error) {
@@ -252,7 +271,14 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 	if request.StartDateTime.IsZero() {
 		request.StartDateTime = time.Now()
 	}
-	if !data.CompleteDays[makeDayKey(request.StartDateTime)] {
+	// Dates in the graph are service calendar dates, not dates in the
+	// request's display offset. Near midnight the same instant can map to
+	// different service dates. Also allow overflow from a completed prior day.
+	hasServiceDay := false
+	for offset := -2; offset <= 1; offset++ {
+		hasServiceDay = hasServiceDay || data.CompleteDays[makeDayKey(request.StartDateTime.UTC().AddDate(0, 0, offset))]
+	}
+	if !hasServiceDay {
 		return PlanResponse{}, ErrGraphNotReady
 	}
 	deadline := time.Now().Add(config.maxSearchDuration)
@@ -284,11 +310,31 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 	}
 	sharedQueue.journeyScratch = make(map[journeyDayKey]departureEntry, 32)
 
-	for vehicleLimit := 1; vehicleLimit <= config.maxVehicleLegs && len(response.Plans) < config.count; vehicleLimit++ {
+	// Recommended prefers fewer legs. The earliest-arrival objective instead
+	// considers all allowed leg counts together, with no transfer penalty.
+	firstVehicleLimit := 1
+	sharedQueue.earliestArrival = request.EarliestArrival
+	if request.EarliestArrival {
+		firstVehicleLimit = config.maxVehicleLegs
+	}
+	rankEgress := request.EarliestArrival && len(destinationWalks) > 0
+	var latestAcceptedArrival time.Time
+	for vehicleLimit := firstVehicleLimit; vehicleLimit <= config.maxVehicleLegs && len(response.Plans) < config.count; vehicleLimit++ {
 		roundConfig := config
 		roundConfig.maxVehicleLegs = vehicleLimit
 		queue, best := data.newPlanRound(request, roundConfig, sharedQueue)
-		for queue.Len() > 0 && len(response.Plans) < config.count && expanded < config.maxExpandedLabels && time.Now().Before(deadline) {
+		hasPending := func() bool {
+			if queue.Len() == 0 {
+				return false
+			}
+			if len(response.Plans) < config.count {
+				return true
+			}
+			// A coordinate plan is complete only after the final walk. Keep
+			// searching while the next stop arrival could beat the worst plan.
+			return rankEgress && queue.baseTime.Add(queue.labels[0].arrivalOffset).Before(latestAcceptedArrival)
+		}
+		for hasPending() && expanded < config.maxExpandedLabels && time.Now().Before(deadline) {
 			select {
 			case <-ctx.Done():
 				return PlanResponse{}, ctx.Err()
@@ -314,14 +360,23 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 				}
 				plan := materializePlan(data, queue, current, egressLeg)
 				key := planKey(plan)
-				if !resultKeys[key] {
+				if !resultKeys[key] && (!rankEgress || !plan.ArrivalTime.After(queue.baseTime.Add(searchEndOffset))) {
 					resultKeys[key] = true
 					response.Plans = append(response.Plans, plan)
 					if len(response.Plans) == 1 {
 						response.FirstPlanMillis = time.Since(started).Milliseconds()
 					}
+					if rankEgress {
+						sort.SliceStable(response.Plans, func(i, j int) bool {
+							return response.Plans[i].ArrivalTime.Before(response.Plans[j].ArrivalTime)
+						})
+						response.Plans = response.Plans[:min(config.count, len(response.Plans))]
+						latestAcceptedArrival = response.Plans[len(response.Plans)-1].ArrivalTime
+					}
 				}
-				continue
+				if !rankEgress || egressLeg == nil {
+					continue
+				}
 			}
 			if current.arrivalOffset > searchEndOffset {
 				continue
@@ -331,7 +386,7 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 				data.expandPlanJourneys(queue, best, roundConfig, current, searchEndOffset)
 			}
 		}
-		if len(response.Plans) < config.count && queue.Len() > 0 {
+		if hasPending() {
 			if expanded >= config.maxExpandedLabels {
 				response.SearchTruncated = true
 				response.SearchTruncatedReason = "expanded_label_budget"
@@ -344,7 +399,10 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 			}
 		}
 	}
-	sort.Slice(response.Plans, func(i, j int) bool {
+	sort.SliceStable(response.Plans, func(i, j int) bool {
+		if request.EarliestArrival && !response.Plans[i].ArrivalTime.Equal(response.Plans[j].ArrivalTime) {
+			return response.Plans[i].ArrivalTime.Before(response.Plans[j].ArrivalTime)
+		}
 		if response.Plans[i].StartTime.Equal(response.Plans[j].StartTime) {
 			return response.Plans[i].ArrivalTime.Before(response.Plans[j].ArrivalTime)
 		}
@@ -352,6 +410,10 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 	})
 	response.ExpandedLabels = expanded
 	response.SearchDurationMillis = time.Since(started).Milliseconds()
+	if len(response.Plans) == 0 && !data.CompleteDays[makeDayKey(request.StartDateTime.UTC())] &&
+		!data.CompleteDays[makeDayKey(request.StartDateTime)] {
+		return PlanResponse{}, ErrGraphNotReady
+	}
 	log.Info().
 		Int("expanded_labels", expanded).
 		Int("plans", len(response.Plans)).
@@ -424,6 +486,7 @@ func newPlanQueue(data *graphData, baseTime time.Time, destinationNodes map[uint
 	queue := &planQueue{
 		data:                data,
 		baseTime:            baseTime,
+		clockLocations:      make(map[stringID]*time.Location),
 		heuristicSeconds:    make([]uint32, len(data.Stops)),
 		destinationStops:    destinationNodes,
 		destinationPatterns: make([]uint64, (len(data.StaticPatterns)+63)/64),
@@ -474,8 +537,8 @@ func normalizePlanConfig(request PlanRequest) planConfig {
 	if config.count <= 0 {
 		config.count = defaultPlanCount
 	}
-	if config.count > 20 {
-		config.count = 20
+	if config.count > maxPlanCount {
+		config.count = maxPlanCount
 	}
 	config.maxLabelsPerState = defaultPlanLabelsPerState
 	if request.MaxChanges < 0 {
@@ -580,6 +643,9 @@ func (d *graphData) expandPlanTransfers(queue *planQueue, best *planBest, config
 	var scratchRestrictions [4]transferRestriction
 	for index := start; index < end; index++ {
 		transfer := d.Transfers[index]
+		if transfer.ToStop == current.stop {
+			continue // Same-node rules are checked when the next vehicle is chosen.
+		}
 		if transfer.DistanceMetres > uint32(config.maxTransferDistance) {
 			continue
 		}
@@ -667,6 +733,117 @@ func (d *graphData) applicableTransferRestrictions(transfer uint32, current *pla
 	return result
 }
 
+type sameStopRule struct {
+	restriction transferRestriction
+	seconds     uint32
+	guaranteed  bool
+}
+
+func (d *graphData) sameStopRules(current *planLabel, rules []sameStopRule) []sameStopRule {
+	if !current.lastLegWasJourney {
+		return rules
+	}
+	var scratch [4]transferRestriction
+	for index := d.TransferOffsets[current.stop]; index < d.TransferOffsets[current.stop+1]; index++ {
+		transfer := d.Transfers[index]
+		if transfer.ToStop != current.stop {
+			continue
+		}
+		kind := unpackTransferType(transfer.Type)
+		restrictions := d.applicableTransferRestrictions(index, current, scratch[:0])
+		if restrictions == nil {
+			continue
+		}
+		rule := sameStopRule{seconds: transfer.TotalDurationSeconds, guaranteed: kind == ctdf.StopTransferTypeTimed || kind == ctdf.StopTransferTypeInSeat}
+		if len(restrictions) == 0 {
+			rules = append(rules, rule)
+		}
+		for _, restriction := range restrictions {
+			rule.restriction = restriction
+			rules = append(rules, rule)
+		}
+	}
+	return rules
+}
+
+func sameStopChangeSeconds(rules []sameStopRule, journey journeyRecord) uint32 {
+	var minimum, guaranteedMinimum uint32
+	var explicit, guaranteed bool
+	for _, rule := range rules {
+		if rule.restriction.ToRouteRef != 0 && rule.restriction.ToRouteRef != journey.ServiceRef ||
+			rule.restriction.ToTripRef != 0 && rule.restriction.ToTripRef != journey.PrimaryID {
+			continue
+		}
+		if rule.guaranteed {
+			guaranteed = true
+			guaranteedMinimum = max(guaranteedMinimum, rule.seconds)
+		} else {
+			explicit = true
+			minimum = max(minimum, rule.seconds)
+		}
+	}
+	if guaranteed {
+		return guaranteedMinimum
+	}
+	if explicit {
+		return minimum
+	}
+	return DefaultSameStopChangeSeconds
+}
+
+// clockLocation caches each IANA zone for the search instead of loading it
+// per boarding. Legacy records without a usable zone keep the old fallback.
+func (q *planQueue) clockLocation(id stringID) *time.Location {
+	if loc := q.clockLocations[id]; loc != nil {
+		return loc
+	}
+	loc, err := time.LoadLocation(q.data.stringView(id))
+	if id == 0 || err != nil {
+		loc = q.baseTime.Location()
+	}
+	q.clockLocations[id] = loc
+	return loc
+}
+
+func gtfsServiceDayStart(date time.Time) time.Time {
+	return time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, date.Location()).Add(-12 * time.Hour)
+}
+
+func planServiceTime(date time.Time, seconds int32, gtfsClock bool) time.Time {
+	if gtfsClock {
+		return gtfsServiceDayStart(date).Add(time.Duration(seconds) * time.Second)
+	}
+	// time.Date normalizes out-of-range hours as calendar days, preserving
+	// the local wall clock for overnight CIF/TransXChange trips across DST.
+	return time.Date(date.Year(), date.Month(), date.Day(), int(seconds)/3600, int(seconds)%3600/60, int(seconds)%60, 0, date.Location())
+}
+
+func planClockBounds(day dayKey, serviceDate, from, to time.Time, gtfsClock bool) (int32, int32, bool) {
+	if gtfsClock {
+		start := gtfsServiceDayStart(serviceDate)
+		return int32(from.Sub(start).Seconds()), int32(to.Sub(start).Seconds()), false
+	}
+	// Compare clock offsets in civil (not elapsed) seconds. The only
+	// nonmonotonic part is a forward timezone transition, where Go's wall
+	// clock conversion can place a nonexistent time on either side of
+	// the change. Widen the index range there and check absolute times.
+	inClock := func(instant time.Time) int32 {
+		local := instant.In(serviceDate.Location())
+		reference := dayKeyDate(day, time.UTC)
+		civil := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
+		return int32(civil.Sub(reference) / time.Second)
+	}
+	lower, upper := inClock(from), inClock(to)
+	_, firstZoneEnd := from.Add(-24 * time.Hour).ZoneBounds()
+	if !firstZoneEnd.IsZero() && !firstZoneEnd.After(to.Add(24*time.Hour)) {
+		_, oldOffset := firstZoneEnd.Add(-time.Second).Zone()
+		_, newOffset := firstZoneEnd.Zone()
+		margin := int32(max(oldOffset-newOffset, newOffset-oldOffset))
+		return min(lower, upper) - margin, max(lower, upper) + margin, true
+	}
+	return lower, upper, false
+}
+
 func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config planConfig, current *planLabel, searchEndOffset time.Duration) {
 	journeys := queue.journeyScratch
 	if journeys == nil {
@@ -676,15 +853,18 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 		clear(journeys)
 	}
 	currentArrival := queue.baseTime.Add(current.arrivalOffset)
+	var scratchRules [4]sameStopRule
+	rules := d.sameStopRules(current, scratchRules[:0])
 	searchEnd := queue.baseTime.Add(searchEndOffset)
-	for dayOffset := 0; dayOffset <= 1; dayOffset++ {
-		date := currentArrival.AddDate(0, 0, dayOffset)
+	// IANA zones span UTC-12 through UTC+14, so the local civil day
+	// can differ from UTC by one in either direction. Include the previous
+	// local service date and all local dates intersecting the search window.
+	lastDay := makeDayKey(searchEnd.UTC().AddDate(0, 0, 1))
+	for date := currentArrival.UTC().AddDate(0, 0, -2); makeDayKey(date) <= lastDay; date = date.AddDate(0, 0, 1) {
 		day := makeDayKey(date)
 		if !d.CompleteDays[day] {
 			continue
 		}
-		serviceDate := dayKeyDate(day, currentArrival.Location())
-		threshold := int32(currentArrival.Sub(serviceDate) / time.Second)
 		aliasStart, aliasEnd := d.StopAliasOffsets[current.stop], d.StopAliasOffsets[current.stop+1]
 		for _, alias := range d.StopAliases[aliasStart:aliasEnd] {
 			bucketKey := bucketKey{Day: day, StopRef: alias}
@@ -696,19 +876,43 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 			groups := d.PatternDepartureGroups[bucket.GroupStart : bucket.GroupStart+bucket.GroupCount]
 			for _, group := range groups {
 				indexes := d.PatternDepartureIndexes[group.IndexStart : group.IndexStart+group.IndexCount]
+				if len(indexes) == 0 {
+					continue
+				}
+				// Every trip in a partition has the same timezone and clock
+				// semantics, so the sorted index can keep its binary search.
+				clock := d.Journeys[departures[indexes[0]].journey()]
+				gtfsClock := clock.Flags&journeyUsesGTFSClock != 0
+				location := queue.clockLocation(clock.DepartureTimezone)
+				localArrival := currentArrival.In(location)
+				if day < makeDayKey(localArrival.AddDate(0, 0, -1)) || day > makeDayKey(searchEnd.In(location)) {
+					continue
+				}
+				serviceDate := dayKeyDate(day, location)
+				threshold, upper, transition := planClockBounds(day, serviceDate, localArrival, searchEnd, gtfsClock)
 				start := sort.Search(len(indexes), func(index int) bool {
 					return departures[indexes[index]].departureSeconds() >= threshold
 				})
 				retained := 0
 				retentionLimit := 1
-				if queue.isDestinationPattern(group.Pattern) {
+				if queue.earliestArrival {
+					// A later departure can overtake an earlier one on the
+					// same pattern, including on a feeder. Use one bounded
+					// candidate window regardless of requested result count.
+					retentionLimit = maxPlanCount
+				} else if queue.isDestinationPattern(group.Pattern) {
 					retentionLimit = max(1, config.count)
 				}
 				for _, departureIndex := range indexes[start:] {
 					entry := departures[departureIndex]
-					candidateDeparture := serviceDate.Add(time.Duration(entry.departureSeconds()) * time.Second)
-					if candidateDeparture.After(searchEnd) {
+					if entry.departureSeconds() > upper {
 						break
+					}
+					if transition || currentArrival.Nanosecond() != 0 && entry.departureSeconds() == threshold {
+						departure := planServiceTime(serviceDate, entry.departureSeconds(), gtfsClock)
+						if departure.Before(currentArrival) || departure.After(searchEnd) {
+							continue
+						}
 					}
 					if int(entry.journey()) >= len(d.Journeys) {
 						continue
@@ -719,6 +923,14 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 					}
 					if len(queue.excludedJourneys) > 0 && queue.excludedJourneys[d.stringView(record.PrimaryID)] {
 						continue
+					}
+					if current.lastLegWasJourney {
+						// Don't let an impossible departure use up this pattern's slots.
+						candidateDeparture := planServiceTime(serviceDate, entry.departureSeconds(), gtfsClock)
+						if current.hasLastJourney && current.lastJourney == entry.journey() ||
+							candidateDeparture.Before(currentArrival.Add(time.Duration(sameStopChangeSeconds(rules, record))*time.Second)) {
+							continue
+						}
 					}
 					key := journeyDayKey{Day: day, Journey: entry.journey()}
 					if existing, exists := journeys[key]; !exists || entry.departureSeconds() < existing.departureSeconds() {
@@ -760,12 +972,16 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 		if current.lastLegWasJourney && current.hasLastJourney && current.lastJourney == active.Journey {
 			continue
 		}
-		serviceDate := dayKeyDate(active.Day, currentArrival.Location())
+		serviceDate := dayKeyDate(active.Day, queue.clockLocation(record.DepartureTimezone))
+		gtfsClock := record.Flags&journeyUsesGTFSClock != 0
 		boardingIndex := int(boarding.pathIndex())
 		if boardingIndex < 0 || boardingIndex >= int(record.PathCount) {
 			continue
 		}
-		departure := serviceDate.Add(time.Duration(boarding.departureSeconds()) * time.Second)
+		departure := planServiceTime(serviceDate, boarding.departureSeconds(), gtfsClock)
+		if departure.Before(currentArrival) || departure.After(searchEnd) {
+			continue
+		}
 		startOffset := departure.Sub(queue.baseTime)
 		for index := boardingIndex; index < int(record.PathCount); index++ {
 			tmpl := d.PathTemplates[record.TemplateStart+uint32(index)]
@@ -777,9 +993,12 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				continue
 			}
 			times := d.PathTimes[record.PathStart+uint32(index)]
-			arrival := serviceDate.Add(time.Duration(times.DestinationArrival) * time.Second)
+			arrival := planServiceTime(serviceDate, times.DestinationArrival, gtfsClock)
 			if arrival.Before(departure) {
-				arrival = arrival.Add(24 * time.Hour)
+				arrival = planServiceTime(serviceDate, times.DestinationArrival+serviceDaySeconds, gtfsClock)
+			}
+			if arrival.Before(departure) {
+				continue
 			}
 			arrivalOffset := arrival.Sub(queue.baseTime)
 			if arrivalOffset > searchEndOffset {
@@ -790,10 +1009,15 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				depth:         parentDepth + 1,
 				kind:          routeNodeJourney,
 				journey:       active.Journey,
+				serviceDay:    active.Day,
 				originPathIdx: uint16(boardingIndex),
 				destPathIdx:   uint16(index),
 				startOffset:   startOffset,
 				arrivalOffset: arrivalOffset,
+			}
+			if current.lastLegWasJourney {
+				node.sameStopChange = true
+				node.walkSeconds = sameStopChangeSeconds(rules, record)
 			}
 			node.signature = routeNodeSignature(d, queue, parentSig, node)
 			tryPushPlanTransition(
@@ -804,7 +1028,7 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 	}
 }
 
-func canPushPlanState(queue *planQueue, best *planBest, stop uint32, arrivalOffset time.Duration, vehicleLegs int, walked bool, lastJourney journeyID, hasLastJourney bool, requiredRoute stringID, requiredTrip stringID, signature uint64) (planState, int, bool) {
+func canPushPlanState(queue *planQueue, best *planBest, stop uint32, arrivalOffset time.Duration, vehicleLegs int, walked bool, lastJourney journeyID, hasLastJourney bool, lastLegWasJourney bool, requiredRoute stringID, requiredTrip stringID, signature uint64) (planState, int, bool) {
 	if queue != nil && len(queue.corridor) > 0 {
 		remainingVehicleLegs := queue.maxVehicleLegs - vehicleLegs
 		if remainingVehicleLegs < 0 || int(stop) >= len(queue.corridor) || queue.corridor[stop] > uint8(remainingVehicleLegs) {
@@ -817,7 +1041,7 @@ func canPushPlanState(queue *planQueue, best *planBest, stop uint32, arrivalOffs
 	}
 	state := planState{
 		stop: stop, vehicleLegs: vehicleLegs, walked: walked,
-		lastJourney: lastJourney, hasLastJourney: hasLastJourney,
+		lastJourney: lastJourney, hasLastJourney: hasLastJourney, lastLegWasJourney: lastLegWasJourney,
 		requiredRoute: requiredRoute, requiredTrip: requiredTrip,
 	}
 	limit := defaultPlanCount
@@ -856,7 +1080,7 @@ func canPushPlanState(queue *planQueue, best *planBest, stop uint32, arrivalOffs
 }
 
 func tryPushPlanTransition(queue *planQueue, best *planBest, stop uint32, arrivalOffset time.Duration, vehicleLegs int, walked bool, lastJourney journeyID, hasLastJourney bool, lastLegWasJourney bool, requiredRoute stringID, requiredTrip stringID, node compactRouteNode) bool {
-	state, limit, ok := canPushPlanState(queue, best, stop, arrivalOffset, vehicleLegs, walked, lastJourney, hasLastJourney, requiredRoute, requiredTrip, node.signature)
+	state, limit, ok := canPushPlanState(queue, best, stop, arrivalOffset, vehicleLegs, walked, lastJourney, hasLastJourney, lastLegWasJourney, requiredRoute, requiredTrip, node.signature)
 	if !ok {
 		return false
 	}
@@ -898,7 +1122,7 @@ func recordAcceptedPlanState(best *planBest, state planState, limit int, arrival
 }
 
 func pushPlanLabel(queue *planQueue, best *planBest, label *planLabel) bool {
-	state, limit, ok := canPushPlanState(queue, best, label.stop, label.arrivalOffset, label.vehicleLegs, label.walked, label.lastJourney, label.hasLastJourney, label.requiredRoute, label.requiredTrip, label.signature)
+	state, limit, ok := canPushPlanState(queue, best, label.stop, label.arrivalOffset, label.vehicleLegs, label.walked, label.lastJourney, label.hasLastJourney, label.lastLegWasJourney, label.requiredRoute, label.requiredTrip, label.signature)
 	if !ok {
 		return false
 	}
@@ -931,7 +1155,7 @@ func stateForPlanLabel(queue *planQueue, label *planLabel) planState {
 	}
 	return planState{
 		stop: label.stop, vehicleLegs: label.vehicleLegs, walked: label.walked,
-		lastJourney: lastJourney, hasLastJourney: hasLastJourney,
+		lastJourney: lastJourney, hasLastJourney: hasLastJourney, lastLegWasJourney: label.lastLegWasJourney,
 		requiredRoute: label.requiredRoute, requiredTrip: label.requiredTrip,
 	}
 }
@@ -1000,12 +1224,17 @@ func materializePlan(d *graphData, queue *planQueue, label *planLabel, egressLeg
 			leg = PlanLeg{
 				Type:                        ctdf.JourneyPlanRouteItemTypeJourney,
 				JourneyRef:                  d.stringValue(record.PrimaryID),
+				ServiceDate:                 dayKeyDate(node.serviceDay, time.UTC).Format(ctdf.YearMonthDayFormat),
 				JourneyOriginStopIndex:      int(node.originPathIdx),
 				JourneyDestinationStopIndex: int(node.destPathIdx) + 1,
 				OriginStopRef:               d.stringValue(originTmpl.OriginStopRef),
 				DestinationStopRef:          d.stringValue(destTmpl.DestinationStopRef),
 				StartTime:                   startTime,
 				ArrivalTime:                 arrivalTime,
+			}
+			if node.sameStopChange {
+				seconds := int(node.walkSeconds)
+				leg.SameStopChangeSeconds = &seconds
 			}
 		case routeNodeTransfer:
 			transfer := d.Transfers[node.transferIdx]
@@ -1054,6 +1283,8 @@ func planKey(plan Plan) string {
 		b.WriteString(string(leg.Type))
 		b.WriteByte(0)
 		b.WriteString(leg.JourneyRef)
+		b.WriteByte(0)
+		b.WriteString(leg.ServiceDate)
 		b.WriteByte(0)
 		b.WriteString(leg.OriginStopRef)
 		b.WriteByte(0)

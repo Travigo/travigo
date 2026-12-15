@@ -91,6 +91,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 	request := departuregraph.PlanRequest{
 		StartDateTime:             q.StartDateTime,
 		Count:                     candidateCount,
+		EarliestArrival:           q.EarliestArrival,
 		MaxChanges:                q.MaxChanges,
 		MaxJourneyDurationSeconds: int(q.MaxJourneyDuration / time.Second),
 		MaxTransferDistanceMetres: q.MaxTransferDistanceMetres,
@@ -141,7 +142,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 	}
 	identifiers := graphJourneyIdentifiers(graphResult)
 	staleReferences := len(journeys) != len(identifiers)
-	cancelledJourneyIDs, err := ctdf.ActiveJourneyCancellationAlertIDs(ctx, identifiers, request.StartDateTime, time.Now())
+	cancelledJourneyIDs, err := graphCancelledJourneys(ctx, graphResult, request.StartDateTime, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +174,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		}
 		valid := true
 		var previousArrival time.Time
+		previousWasJourney := false
 		for _, leg := range graphPlan.Legs {
 			item := ctdf.JourneyPlanRouteItem{
 				Type:                        leg.Type,
@@ -189,17 +191,19 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 				TotalDurationSeconds:        leg.TotalDurationSeconds,
 			}
 			if leg.JourneyRef != "" {
-				item.Journey = journeys[leg.JourneyRef]
+				serviceDate := graphLegServiceDate(leg, request.StartDateTime)
+				item.ServiceDate = serviceDate
+				item.Journey = graphJourneyOnServiceDate(journeys[leg.JourneyRef], serviceDate)
 				item.JourneyType = ctdf.DepartureBoardRecordTypeScheduled
 				if item.Journey == nil {
 					valid = false
 					break
 				}
-				if item.Journey.RealtimeJourney != nil && (item.Journey.RealtimeJourney.Cancelled || item.Journey.RealtimeJourney.SuppressesBoardAt(request.StartDateTime)) {
+				if item.Journey.RealtimeJourney != nil && (item.Journey.RealtimeJourney.Cancelled || item.Journey.RealtimeJourney.SuppressesBoardAt(graphServiceDate(serviceDate, item.StartTime.Location()))) {
 					valid = false
 					break
 				}
-				if _, cancelled := cancelledJourneyIDs[leg.JourneyRef]; cancelled {
+				if _, cancelled := cancelledJourneyIDs[serviceDate][leg.JourneyRef]; cancelled {
 					valid = false
 					break
 				}
@@ -209,7 +213,17 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 					valid = false
 					break
 				}
-				if !previousArrival.IsZero() && item.StartTime.Before(previousArrival) {
+				readyAt := previousArrival
+				if previousWasJourney {
+					// A walking transfer already accounts for its entire duration.
+					// Old graph responses omit this field during a rolling deploy.
+					minimum := departuregraph.DefaultSameStopChangeSeconds
+					if leg.SameStopChangeSeconds != nil {
+						minimum = *leg.SameStopChangeSeconds
+					}
+					readyAt = readyAt.Add(time.Duration(minimum) * time.Second)
+				}
+				if !readyAt.IsZero() && item.StartTime.Before(readyAt) {
 					valid = false
 					break
 				}
@@ -219,6 +233,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 			}
 			plan.RouteItems = append(plan.RouteItems, item)
 			previousArrival = item.ArrivalTime
+			previousWasJourney = leg.JourneyRef != ""
 		}
 		if valid {
 			if len(plan.RouteItems) > 0 {
@@ -302,6 +317,7 @@ func (s Source) planArrivingBy(ctx context.Context, request departuregraph.PlanR
 	if s.JourneyGraph == nil {
 		return arrivalPlanResult{}, fmt.Errorf("journey graph service is not configured")
 	}
+	request.EarliestArrival = true
 	start := request.StartDateTime
 	if start.After(arrivalBy) {
 		return arrivalPlanResult{Request: request}, nil
@@ -418,11 +434,76 @@ func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanRespons
 	return journeys, nil
 }
 
+func graphLegServiceDate(leg departuregraph.PlanLeg, fallback time.Time) string {
+	if _, err := time.Parse(ctdf.YearMonthDayFormat, leg.ServiceDate); err == nil {
+		return leg.ServiceDate
+	}
+	// A rolling deployment may still have an older graph service without
+	// dated legs. Preserve its request-date lookup until it is upgraded.
+	return fallback.Format(ctdf.YearMonthDayFormat)
+}
+
+func graphServiceDate(value string, location *time.Location) time.Time {
+	date, _ := time.ParseInLocation(ctdf.YearMonthDayFormat, value, location)
+	return date
+}
+
+func graphCancelledJourneys(ctx context.Context, result departuregraph.PlanResponse, fallback, now time.Time) (map[string]map[string]struct{}, error) {
+	requested := make(map[string]map[string]struct{})
+	for _, plan := range result.Plans {
+		for _, leg := range plan.Legs {
+			if leg.JourneyRef == "" {
+				continue
+			}
+			date := graphLegServiceDate(leg, fallback)
+			if requested[date] == nil {
+				requested[date] = make(map[string]struct{})
+			}
+			requested[date][leg.JourneyRef] = struct{}{}
+		}
+	}
+	cancelled := make(map[string]map[string]struct{}, len(requested))
+	for date, ids := range requested {
+		journeyIDs := make([]string, 0, len(ids))
+		for id := range ids {
+			journeyIDs = append(journeyIDs, id)
+		}
+		matches, err := ctdf.ActiveJourneyCancellationAlertIDs(ctx, journeyIDs, graphServiceDate(date, time.UTC), now)
+		if err != nil {
+			return nil, err
+		}
+		cancelled[date] = matches
+	}
+	return cancelled, nil
+}
+
+func graphJourneyOnServiceDate(journey *ctdf.Journey, serviceDate string) *ctdf.Journey {
+	if journey == nil || journey.RealtimeJourney == nil {
+		return journey
+	}
+	live := journey.RealtimeJourney
+	if !live.JourneyRunDate.IsZero() && live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) == serviceDate {
+		return journey
+	}
+	// A timetable ID can appear on more than one service date in a single
+	// search. Never mutate the shared timetable journey for another leg.
+	scheduled := *journey
+	scheduled.RealtimeJourney = nil
+	return &scheduled
+}
+
 func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, destinationIndex int) bool {
 	if item == nil || item.Journey == nil || item.Journey.RealtimeJourney == nil {
 		return true
 	}
 	journey := item.Journey
+	location := item.StartTime.Location()
+	if journey.DepartureTimezone != "" {
+		if operatingLocation, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
+			location = operatingLocation
+		}
+	}
+	serviceDate := graphServiceDate(item.ServiceDate, location)
 	boardingOrigin, _ := journey.LegEndpoints(boardingIndex)
 	_, destinationCall := journey.LegEndpoints(destinationIndex - 1)
 	if destinationIndex <= boardingIndex ||
@@ -446,7 +527,7 @@ func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, desti
 			return false
 		}
 		if !stop.DepartureTime.IsZero() {
-			item.StartTime = realtimeTimeOnOccurrence(item.StartTime, stop.DepartureTime)
+			item.StartTime = realtimeTimeOnOccurrence(item.StartTime.In(location), stop.DepartureTime, serviceDate)
 		}
 	}
 	if stop := journey.RealtimeJourney.RealtimeStop(item.DestinationStopRef, destinationIndex); stop != nil {
@@ -454,7 +535,7 @@ func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, desti
 			return false
 		}
 		if !stop.ArrivalTime.IsZero() {
-			item.ArrivalTime = realtimeTimeOnOccurrence(item.ArrivalTime, stop.ArrivalTime)
+			item.ArrivalTime = realtimeTimeOnOccurrence(item.ArrivalTime.In(location), stop.ArrivalTime, serviceDate)
 		}
 	}
 	return !item.ArrivalTime.Before(item.StartTime)
@@ -524,12 +605,39 @@ func graphLegStopIndexes(journey *ctdf.Journey, item *ctdf.JourneyPlanRouteItem)
 	return boardingIndex, destinationIndex
 }
 
-func realtimeTimeOnOccurrence(scheduled, realtime time.Time) time.Time {
+func realtimeTimeOnOccurrence(scheduled, realtime, serviceDate time.Time) time.Time {
+	if realtime.IsZero() {
+		return scheduled
+	}
 	if realtime.Year() > 1 {
 		return realtime
 	}
-	start := time.Date(0, time.January, 1, 0, 0, 0, 0, realtime.Location())
-	offset := realtime.Sub(start)
-	midnight := time.Date(scheduled.Year(), scheduled.Month(), scheduled.Day(), 0, 0, 0, 0, scheduled.Location())
-	return midnight.Add(offset)
+	encodedStart := time.Date(realtime.Year(), time.January, 1, 0, 0, 0, 0, realtime.Location())
+	dayOffset := int(realtime.Sub(encodedStart) / (24 * time.Hour))
+	onDate := func(date time.Time) time.Time {
+		return time.Date(date.Year(), date.Month(), date.Day(), realtime.Hour(), realtime.Minute(), realtime.Second(), realtime.Nanosecond(), scheduled.Location())
+	}
+	if dayOffset != 0 && !serviceDate.IsZero() {
+		// A feed clock such as 24:30 already identifies the day following
+		// the service date. Adding it to the call's civil date would add
+		// that day twice when the call is scheduled after midnight.
+		return onDate(serviceDate.AddDate(0, 0, dayOffset))
+	}
+	// A bare HH:MM clock is a wall time. Use the nearest day to the
+	// scheduled occurrence to cover delays crossing midnight.
+	candidate := onDate(scheduled)
+	for _, offset := range []int{-1, 1} {
+		adjacent := onDate(scheduled.AddDate(0, 0, offset))
+		if absPlanTime(adjacent.Sub(scheduled)) < absPlanTime(candidate.Sub(scheduled)) {
+			candidate = adjacent
+		}
+	}
+	return candidate
+}
+
+func absPlanTime(value time.Duration) time.Duration {
+	if value < 0 {
+		return -value
+	}
+	return value
 }

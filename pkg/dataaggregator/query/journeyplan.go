@@ -14,6 +14,7 @@ type JourneyPlan struct {
 	DestinationStop     *ctdf.Stop
 	DestinationLocation *ctdf.Location
 	Count               int
+	EarliestArrival     bool
 	IncludeFares        bool
 	FareRider           string
 	FareMedia           string

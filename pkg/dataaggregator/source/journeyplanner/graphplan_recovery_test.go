@@ -122,14 +122,18 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 		fastFeeder := leg("fast-feeder", "origin", "hub", 5, 25)
 		safeFeeder := leg("earlier-feeder", "origin", "hub", 1, 23)
 		train := leg("onward-train", "hub", "dest", 30, 70)
+		minimum := departuregraph.DefaultSameStopChangeSeconds
+		train.SameStopChangeSeconds = &minimum
 		journeyFor := func(l departuregraph.PlanLeg) *ctdf.Journey {
 			return &ctdf.Journey{PrimaryIdentifier: l.JourneyRef, Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
 				OriginStopRef: l.OriginStopRef, DestinationStopRef: l.DestinationStopRef,
 				OriginDepartureTime: l.StartTime, DestinationArrivalTime: l.ArrivalTime,
 			})}
 		}
-		rt := &ctdf.RealtimeJourney{PrimaryIdentifier: "late-feeder-live", ModificationDateTime: time.Now(), Journey: journeyFor(fastFeeder)}
-		rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "hub", JourneyStopIndex: 1, ArrivalTime: at(34)})
+		rt := &ctdf.RealtimeJourney{PrimaryIdentifier: "late-feeder-live", JourneyRunDate: at(0), ModificationDateTime: time.Now(), Journey: journeyFor(fastFeeder)}
+		// The feeder still arrives before the train leaves, but one minute is
+		// not enough for the applicable same-stop change.
+		rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "hub", JourneyStopIndex: 1, ArrivalTime: at(29)})
 		if err := realtimestore.SaveRealtimeJourney(context.Background(), rt); err != nil {
 			mt.Fatal(err)
 		}

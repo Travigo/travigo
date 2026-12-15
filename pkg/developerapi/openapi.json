@@ -1647,6 +1647,16 @@
             }
           },
           {
+            "name": "order",
+            "in": "query",
+            "description": "Recommended prefers fewer transfers. Earliest prioritizes arrival time across the permitted transfer counts.",
+            "schema": {
+              "type": "string",
+              "enum": ["recommended", "earliest"],
+              "default": "recommended"
+            }
+          },
+          {
             "name": "max_changes",
             "in": "query",
             "required": false,

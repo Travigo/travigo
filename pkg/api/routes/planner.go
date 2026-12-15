@@ -40,6 +40,11 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		})
 	}
 
+	order := c.Query("order", "recommended")
+	if order != "recommended" && order != "earliest" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Parameter order should be recommended or earliest"})
+	}
+
 	maxChanges, err := parsePlannerIntQuery(c, "max_changes", "3")
 	if err != nil {
 		c.SendStatus(fiber.StatusBadRequest)
@@ -184,6 +189,7 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		DestinationStop:           destinationStop,
 		DestinationLocation:       destinationLocation,
 		Count:                     count,
+		EarliestArrival:           order == "earliest",
 		IncludeFares:              includeFares,
 		FareRider:                 strings.TrimSpace(c.Query("fare_rider")),
 		FareMedia:                 strings.TrimSpace(c.Query("fare_media")),

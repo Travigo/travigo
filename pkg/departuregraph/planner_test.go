@@ -748,3 +748,130 @@ func TestNormalizePlanConfigClampsUpperBounds(t *testing.T) {
 		t.Fatalf("unexpected clamped config: %#v", config)
 	}
 }
+
+func TestGraphEarliestArrivalWithOneResultConsidersTransfers(t *testing.T) {
+	day := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	graph := New(nil, Config{Enabled: true})
+	data := graph.current.Load()
+	if err := data.loadTopology(context.Background(), planningTopologyLoader{stops: []*ctdf.Stop{
+		{PrimaryIdentifier: "origin"}, {PrimaryIdentifier: "hub"}, {PrimaryIdentifier: "destination"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	addTrip := func(ref, from, to string, departure, arrival int32) {
+		data.addJourney(makeDayKey(day), &ctdf.Journey{
+			PrimaryIdentifier: ref,
+			Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
+				OriginStopRef: from, DestinationStopRef: to,
+				OriginDepartureTime: serviceTime(departure * 60), DestinationArrivalTime: serviceTime(arrival * 60),
+			}),
+		})
+	}
+	// The connection is seven minutes earlier, less than the 12-minute
+	// recommended-mode leg penalty, so both round and priority changes matter.
+	addTrip("direct", "origin", "destination", 18*60+10, 19*60+7)
+	addTrip("slow-feeder", "origin", "hub", 18*60+1, 18*60+50)
+	addTrip("feeder", "origin", "hub", 18*60+5, 18*60+20)
+	addTrip("onward", "hub", "destination", 18*60+35, 19*60)
+	data.completeScan([]time.Time{day})
+
+	for _, tc := range []struct {
+		name              string
+		earliest          bool
+		count, maxChanges int
+		firstRef          string
+	}{
+		{"recommended retains direct preference", false, 1, 1, "direct"},
+		{"earliest with count one returns the connection", true, 1, 1, "feeder"},
+		{"earliest with alternatives also returns the connection first", true, 2, 1, "feeder"},
+		{"earliest still honours direct only", true, 1, 0, "direct"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := graph.Plan(context.Background(), PlanRequest{
+				OriginRefs: []string{"origin"}, DestinationRefs: []string{"destination"},
+				StartDateTime: day.Add(18 * time.Hour), Count: tc.count, MaxChanges: tc.maxChanges,
+				EarliestArrival: tc.earliest,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Plans) != tc.count || len(result.Plans[0].Legs) == 0 || result.Plans[0].Legs[0].JourneyRef != tc.firstRef || result.SearchTruncated {
+				t.Fatalf("plans = %#v, want %d plans starting with %s", result, tc.count, tc.firstRef)
+			}
+		})
+	}
+}
+
+func TestGraphEarliestArrivalIncludesCoordinateEgress(t *testing.T) {
+	day := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	graph := New(nil, Config{Enabled: true})
+	data := graph.current.Load()
+	if err := data.loadTopology(context.Background(), planningTopologyLoader{stops: []*ctdf.Stop{
+		{PrimaryIdentifier: "origin"},
+		{PrimaryIdentifier: "long-walk", Location: &ctdf.Location{Coordinates: []float64{0.19, 52}}},
+		{PrimaryIdentifier: "short-walk", Location: &ctdf.Location{Coordinates: []float64{0.1999, 52}}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, stop := range []string{"long-walk", "short-walk"} {
+		data.addJourney(makeDayKey(day), &ctdf.Journey{
+			PrimaryIdentifier: stop,
+			Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
+				OriginStopRef: "origin", DestinationStopRef: stop,
+				OriginDepartureTime: serviceTime(18 * 3600), DestinationArrivalTime: serviceTime(18*3600 + 600 + int32(i)*120),
+			}),
+		})
+	}
+	data.completeScan([]time.Time{day})
+
+	result, err := graph.Plan(context.Background(), PlanRequest{
+		OriginRefs: []string{"origin"}, DestinationLocation: &PlanLocation{Longitude: 0.2, Latitude: 52},
+		StartDateTime: day.Add(18 * time.Hour), Count: 1, EarliestArrival: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Plans) != 1 || len(result.Plans[0].Legs) != 2 || result.Plans[0].Legs[0].JourneyRef != "short-walk" || result.SearchTruncated {
+		t.Fatalf("plans = %#v, want short final walk", result)
+	}
+}
+
+func TestGraphEarliestArrivalLooksPastFirstDepartureOnSamePattern(t *testing.T) {
+	day := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	graph := New(nil, Config{Enabled: true})
+	data := graph.current.Load()
+	if err := data.loadTopology(context.Background(), planningTopologyLoader{stops: []*ctdf.Stop{
+		{PrimaryIdentifier: "origin"}, {PrimaryIdentifier: "destination"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id                 string
+		departure, arrival int32
+	}{
+		{"slow", 18 * 60, 20 * 60},
+		{"overtakes", 18*60 + 5, 19 * 60},
+	} {
+		data.addJourney(makeDayKey(day), &ctdf.Journey{
+			PrimaryIdentifier: tc.id,
+			Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
+				OriginStopRef: "origin", DestinationStopRef: "destination",
+				OriginDepartureTime: serviceTime(tc.departure * 60), DestinationArrivalTime: serviceTime(tc.arrival * 60),
+			}),
+		})
+	}
+	data.completeScan([]time.Time{day})
+
+	for _, count := range []int{1, 2} {
+		result, err := graph.Plan(context.Background(), PlanRequest{
+			OriginRefs: []string{"origin"}, DestinationRefs: []string{"destination"},
+			StartDateTime: day.Add(18 * time.Hour), Count: count, EarliestArrival: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Plans) != count || result.Plans[0].Legs[0].JourneyRef != "overtakes" || result.SearchTruncated {
+			t.Fatalf("count %d plans = %#v, want overtaking service first", count, result)
+		}
+	}
+}

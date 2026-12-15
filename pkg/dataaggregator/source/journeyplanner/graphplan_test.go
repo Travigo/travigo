@@ -3,6 +3,7 @@ package journeyplanner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -27,6 +28,9 @@ func (transport arrivalByTransport) RoundTrip(request *http.Request) (*http.Resp
 	var planRequest departuregraph.PlanRequest
 	if err := json.NewDecoder(request.Body).Decode(&planRequest); err != nil {
 		return nil, err
+	}
+	if !planRequest.EarliestArrival {
+		return nil, errors.New("arrival-by must use earliest arrival for forward searches")
 	}
 	departure := transport.latestDeparture
 	arrival := departure.Add(30 * time.Minute)

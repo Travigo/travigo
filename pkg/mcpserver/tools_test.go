@@ -112,14 +112,17 @@ func TestToolInputBoundsAndParameterMapping(t *testing.T) {
 	if _, _, err := (toolInput{FareAge: &age}).values(); err == nil {
 		t.Fatal("fare age over documented maximum accepted")
 	}
+	if _, _, err := (toolInput{Order: "unknown"}).values(); err == nil {
+		t.Fatal("unknown planner order accepted")
+	}
 	count := 5
 	changes := 2
 	fares := true
-	path, q, err := (toolInput{Origin: "origin", Destination: "destination", Count: &count, MaxChanges: &changes, IncludeFares: &fares}).values()
+	path, q, err := (toolInput{Origin: "origin", Destination: "destination", Count: &count, MaxChanges: &changes, Order: "earliest", IncludeFares: &fares}).values()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path["origin"] != "origin" || path["destination"] != "destination" || q.Get("count") != "5" || q.Get("max_changes") != "2" || q.Get("include_fares") != "true" {
+	if path["origin"] != "origin" || path["destination"] != "destination" || q.Get("count") != "5" || q.Get("max_changes") != "2" || q.Get("order") != "earliest" || q.Get("include_fares") != "true" {
 		t.Fatalf("unexpected mapping path=%v query=%v", path, q)
 	}
 }
