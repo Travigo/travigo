@@ -43,7 +43,7 @@ func TestPersonalTools(t *testing.T) {
 	old := redis_client.AdmissionClient
 	redis_client.AdmissionClient = client
 	defer func() { dataaggregator.GlobalAggregator = previous; redis_client.AdmissionClient = old; client.Close() }()
-	a := &auth{issuer: "https://issuer/", resource: "https://mcp.example"}
+	a := &auth{issuer: "https://auth.travigo.app/", resource: "https://mcp.example"}
 	now := time.Now()
 	store.SetTime(now)
 	calls := 0
@@ -80,7 +80,7 @@ func TestPersonalTools(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	registerAccountTools(server, a, dispatch)
 	call := func(scope, op string, args map[string]any) *mcp.CallToolResult {
-		ctx := context.WithValue(t.Context(), identityContextKey{}, identity{a.issuer, "alice", "transport:read " + scope})
+		ctx := context.WithValue(t.Context(), identityContextKey{}, identity{"https://travigo.uk.auth0.com/", "alice", "transport:read " + scope})
 		ct, st := mcp.NewInMemoryTransports()
 		ss, err := server.Connect(ctx, st, nil)
 		require.NoError(t, err)

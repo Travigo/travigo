@@ -26,7 +26,7 @@ redis:
   passwordSecret: redis-password
 
 auth:
-  domain: travigo.uk.auth0.com
+  domain: auth.travigo.app
   audience: https://api.travigo.app
   # Public Auth0 SPA client ID used by the Travigo WebUI.
   allowedClientID: "Vh6gHFJv724xjISfxHJK3bp8XvLqkw4K"

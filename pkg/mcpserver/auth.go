@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/auth0/go-jwt-middleware/v2/jwks"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
+	"github.com/travigo/travigo/pkg/authissuer"
 )
 
 type customClaims struct {
@@ -48,8 +48,20 @@ func newAuth(domain, resource string) (*auth, error) {
 		return nil, fmt.Errorf("MCP resource must be an HTTPS origin without a trailing slash")
 	}
 
-	provider := jwks.NewCachingProvider(issuerURL, 5*time.Minute)
-	return authWithKeys(issuerURL.String(), resource, provider.KeyFunc)
+	validate, err := authissuer.NewValidator(issuerURL.Host, []string{resource}, func() validator.CustomClaims { return &customClaims{} })
+	if err != nil {
+		return nil, fmt.Errorf("configure MCP token validator: %w", err)
+	}
+	return &auth{
+		issuer: validate.Issuer(), resource: resource,
+		validate: func(ctx context.Context, token string) (*validator.ValidatedClaims, error) {
+			claims, err := validate.ValidateToken(ctx, token)
+			if err != nil {
+				return nil, err
+			}
+			return claims.(*validator.ValidatedClaims), nil
+		},
+	}, nil
 }
 
 func authWithKeys(issuer, resource string, keys func(context.Context) (any, error)) (*auth, error) {
@@ -87,7 +99,7 @@ func (a *auth) protect(next http.Handler) http.Handler {
 			return
 		}
 		claims, err := a.validate(r.Context(), token)
-		if err != nil || claims == nil || !validHumanClaims(claims, time.Now()) {
+		if err != nil || claims == nil || !a.acceptsIssuer(claims.RegisteredClaims.Issuer) || !validHumanClaims(claims, time.Now()) {
 			w.Header().Set("WWW-Authenticate", challenge+`, error="invalid_token"`)
 			http.Error(w, "Invalid auth token", http.StatusUnauthorized)
 			return
@@ -116,6 +128,10 @@ func hasScope(scope, required string) bool {
 	return slices.Contains(strings.Fields(scope), required)
 }
 
+func (a *auth) acceptsIssuer(issuer string) bool {
+	return issuer != "" && authissuer.AccountIssuer(issuer) == authissuer.AccountIssuer(a.issuer)
+}
+
 func (a *auth) resourceMetadataURL() string {
 	return a.resource + "/.well-known/oauth-protected-resource"
 }
@@ -136,6 +152,6 @@ func userKey(ctx context.Context) string {
 	if !ok || id.issuer == "" || id.subject == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(id.issuer + "\x00" + id.subject))
+	sum := sha256.Sum256([]byte(authissuer.AccountIssuer(id.issuer) + "\x00" + id.subject))
 	return hex.EncodeToString(sum[:])
 }

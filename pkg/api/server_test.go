@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -140,4 +141,30 @@ func TestTransportSearchUsesRegisteredHandler(t *testing.T) {
 	require.NoError(t, json.NewDecoder(res.Body).Decode(&body))
 	require.Contains(t, body["error"], "name")
 	require.Equal(t, "10", res.Header.Get("Travigo-RateLimit-Limit"))
+}
+
+func TestPortalPreservesExistingAccountAcrossAuth0Domains(t *testing.T) {
+	const canonical = "https://travigo.uk.auth0.com/"
+	client := "web"
+	app := fiber.New()
+	validate := func(_ context.Context, token string) (any, error) {
+		claims := &validator.ValidatedClaims{CustomClaims: &CustomClaims{ClientID: client}}
+		claims.RegisteredClaims.Issuer = "https://" + token + "/"
+		claims.RegisteredClaims.Subject = "auth0|rider"
+		return claims, nil
+	}
+	app.Get("/owner", loginMiddleware(validate, "", &client), func(c *fiber.Ctx) error {
+		return c.SendString(c.Locals("account_issuer").(string) + c.Locals("account_userid").(string))
+	})
+	for _, domain := range []string{"travigo.uk.auth0.com", "auth.travigo.app"} {
+		req := httptest.NewRequest("GET", "/owner", nil)
+		req.Header.Set("Authorization", "Bearer "+domain)
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, 200, res.StatusCode)
+		got, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Equal(t, canonical+"auth0|rider", string(got))
+	}
 }

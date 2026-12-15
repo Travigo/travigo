@@ -54,7 +54,7 @@ func TestProtectedResourceMetadata(t *testing.T) {
 func TestProtectValidatesHumanScopeAndContextKey(t *testing.T) {
 	now := time.Now()
 	claims := &validator.ValidatedClaims{RegisteredClaims: validator.RegisteredClaims{Issuer: "https://tenant.auth0.com/", Subject: "auth0|person", Expiry: now.Add(time.Hour).Unix()}, CustomClaims: &customClaims{Scope: "openid transport:read"}}
-	a := &auth{resource: "https://mcp.example.com", validate: func(context.Context, string) (*validator.ValidatedClaims, error) { return claims, nil }}
+	a := &auth{issuer: "https://tenant.auth0.com/", resource: "https://mcp.example.com", validate: func(context.Context, string) (*validator.ValidatedClaims, error) { return claims, nil }}
 	called := false
 	h := a.protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
@@ -105,7 +105,7 @@ func TestProtectRejectsInvalidClaimsAndMissingScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := &auth{resource: "https://mcp.example.com", validate: func(context.Context, string) (*validator.ValidatedClaims, error) { return tt.claims, nil }}
+			a := &auth{issuer: "https://tenant.auth0.com/", resource: "https://mcp.example.com", validate: func(context.Context, string) (*validator.ValidatedClaims, error) { return tt.claims, nil }}
 			h := a.protect(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("protected handler called") }))
 			r := httptest.NewRequest(http.MethodPost, "/", nil)
 			r.Header.Set("Authorization", "Bearer token")
@@ -172,4 +172,28 @@ func TestSignedAccessTokens(t *testing.T) {
 		h.ServeHTTP(w, r)
 		require.Equal(t, tc.status, w.Code)
 	}
+}
+
+func TestMigratingTravigoIssuerPreservesQuotaKeyAndPersonalScope(t *testing.T) {
+	const branded = "https://auth.travigo.app/"
+	const legacy = "https://travigo.uk.auth0.com/"
+	subject := "auth0|person"
+	getKey := func(issuer string) string {
+		return userKey(context.WithValue(t.Context(), identityContextKey{}, identity{issuer, subject, "transport:read"}))
+	}
+	require.Equal(t, getKey(legacy), getKey(branded))
+	for _, issuer := range []string{branded, legacy} {
+		a := &auth{issuer: issuer}
+		require.True(t, a.acceptsIssuer(branded))
+		require.True(t, a.acceptsIssuer(legacy))
+		require.False(t, a.acceptsIssuer("https://auth.travigo.app.example/"))
+		require.False(t, a.acceptsIssuer("https://auth.travigo.app"))
+	}
+	a, err := newAuth("auth.travigo.app", "https://mcp.travigo.app")
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	a.metadata(w, nil)
+	require.Contains(t, w.Body.String(), branded)
+	require.NotContains(t, w.Body.String(), legacy)
+	require.Contains(t, w.Body.String(), "https://mcp.travigo.app")
 }

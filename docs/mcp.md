@@ -8,10 +8,14 @@ Public routes include health, discovery, information pages and domain proof.
 Require authentication before initialization, discovery and every tool call.
 
 Use the existing Travigo Auth0 tenant for interactive login and consent.
-Require an RS256 access token with that issuer, the dedicated resource
+Require an RS256 access token from that tenant with the dedicated resource
 audience, expiry, human subject and `transport:read` scope. Never forward it.
 No developer enrollment, API key, SPA token or single-user override applies.
-Advertise the issuer via RFC 9728 and point bearer challenges at discovery.
+Advertise `https://auth.travigo.app/` via RFC 9728 and point bearer challenges
+at discovery. The exact legacy issuer `https://travigo.uk.auth0.com/` remains
+accepted during migration so existing clients can continue using their tokens
+with the same audience and scopes. Both verified issuer forms use the same
+per-account quota key and preserve the Auth0 subject for personal tools.
 
 Expose the 11 documented developer transport GET operations as read-only
 tools. Use typed inputs and a fixed mapping to the same Go handlers in a
@@ -76,7 +80,7 @@ app quotas. The service keeps no conversation history.
    Register the exact callback URL supplied by the client and configure its
    client ID and token endpoint authentication method in the MCP client.
    Keep client credentials out of Travigo. The tenant's
-   [OIDC discovery document](https://travigo.uk.auth0.com/.well-known/openid-configuration)
+   [OIDC discovery document](https://auth.travigo.app/.well-known/openid-configuration)
    advertised S256 but no registration endpoint when checked. For automatic
    registration, configure a supported registration method and verify its
    discovery metadata per the [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth).

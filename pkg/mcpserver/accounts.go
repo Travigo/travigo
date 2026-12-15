@@ -98,7 +98,7 @@ func registerAccountTools(server *mcp.Server, a *auth, dispatch func(context.Con
 			Meta:        mcp.Meta{"securitySchemes": []any{schema{"type": "oauth2", "scopes": scopes}}}}
 		mcp.AddTool[accountInput, any](server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in accountInput) (*mcp.CallToolResult, any, error) {
 			owner, _ := ctx.Value(identityContextKey{}).(identity)
-			if owner.subject == "" || owner.issuer != a.issuer || !hasScope(owner.scope, permission) || !hasScope(owner.scope, "transport:read") {
+			if owner.subject == "" || !a.acceptsIssuer(owner.issuer) || !hasScope(owner.scope, permission) || !hasScope(owner.scope, "transport:read") {
 				result := toolFailure("Reconnect Travigo to grant " + permission + ".")
 				result.Meta = mcp.Meta{"mcp/www_authenticate": []string{fmt.Sprintf(`Bearer resource_metadata="%s", error="insufficient_scope", error_description="Grant %s to use this tool", scope="%s"`, a.resourceMetadataURL(), permission, strings.Join(scopes, " "))}}
 				return result, nil, nil

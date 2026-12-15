@@ -27,8 +27,8 @@
               "email",
               "offline_access"
             ],
-            "authorizationUrl": "https://travigo.uk.auth0.com/authorize",
-            "tokenUrl": "https://travigo.uk.auth0.com/oauth/token"
+            "authorizationUrl": "https://auth.travigo.app/authorize",
+            "tokenUrl": "https://auth.travigo.app/oauth/token"
           }
         }
       }

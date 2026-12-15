@@ -70,7 +70,19 @@ func SetupServer(listen string) error {
 		}
 	}
 	clientID := strings.TrimSpace(os.Getenv("AUTH0_ALLOWED_CLIENT_ID"))
-	validate := newJWTValidator().ValidateToken
+	var validate func(context.Context, string) (any, error)
+	if localUser != "" && strings.TrimSpace(os.Getenv("AUTH0_DOMAIN")) == "" {
+		// Local single-user mode skips token validation on legacy routes only.
+		validate = func(context.Context, string) (any, error) {
+			return nil, errors.New("Auth0 is not configured")
+		}
+	} else {
+		jwtValidator, err := newJWTValidator()
+		if err != nil {
+			return err
+		}
+		validate = jwtValidator.ValidateToken
+	}
 	webApp := newServer(loginMiddleware(validate, localUser, nil), loginMiddleware(validate, "", &clientID))
 	stopRecorder := developerapi.StartUsageRecorder()
 	defer func() {

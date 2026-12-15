@@ -18,7 +18,7 @@ elasticsearch:
   accountSecret: "travigo-elasticsearch-user"
 
 auth:
-  domain: travigo.uk.auth0.com
+  domain: auth.travigo.app
   audience: https://api.travigo.app
 
 image:

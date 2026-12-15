@@ -2,15 +2,12 @@ package api
 
 import (
 	"context"
-	"log"
-	"net/url"
 	"os"
 	"strings"
-	"time"
 
-	"github.com/auth0/go-jwt-middleware/v2/jwks"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
 	"github.com/gofiber/fiber/v2"
+	"github.com/travigo/travigo/pkg/authissuer"
 	"github.com/travigo/travigo/pkg/developerapi"
 )
 
@@ -51,35 +48,14 @@ func loginMiddleware(validate func(context.Context, string) (any, error), localU
 		if portalClient != nil && (*portalClient == "" || custom.ClientID != *portalClient || user == "" || claims.RegisteredClaims.Issuer == "" || strings.HasSuffix(user, "@clients") || custom.GrantType == "client-credentials") {
 			return c.Status(401).JSON(fiber.Map{"error": "A WebUI human user token is required"})
 		}
-		c.Locals("account_issuer", claims.RegisteredClaims.Issuer)
+		c.Locals("account_issuer", authissuer.AccountIssuer(claims.RegisteredClaims.Issuer))
 		c.Locals("account_userid", user)
 		c.Locals("account_permissions", custom.Permissions)
 		return c.Next()
 	}
 }
 
-func newJWTValidator() *validator.Validator {
-	issuerURL, err := url.Parse("https://" + os.Getenv("AUTH0_DOMAIN") + "/")
-	if err != nil {
-		log.Fatalf("Failed to parse the issuer url: %v", err)
-	}
-
-	provider := jwks.NewCachingProvider(issuerURL, 5*time.Minute)
-
-	jwtValidator, err := validator.New(
-		provider.KeyFunc,
-		validator.RS256,
-		issuerURL.String(),
-		[]string{os.Getenv("AUTH0_AUDIENCE")},
-		validator.WithCustomClaims(
-			func() validator.CustomClaims {
-				return &CustomClaims{}
-			},
-		),
-		validator.WithAllowedClockSkew(time.Minute),
-	)
-	if err != nil {
-		log.Fatalf("Failed to set up the jwt validator")
-	}
-	return jwtValidator
+func newJWTValidator() (*authissuer.Validator, error) {
+	return authissuer.NewValidator(os.Getenv("AUTH0_DOMAIN"), []string{os.Getenv("AUTH0_AUDIENCE")},
+		func() validator.CustomClaims { return &CustomClaims{} })
 }

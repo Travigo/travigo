@@ -5,35 +5,21 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/auth0/go-jwt-middleware/v2/jwks"
 	"github.com/auth0/go-jwt-middleware/v2/validator"
 	"github.com/travigo/travigo/pkg/api"
+	"github.com/travigo/travigo/pkg/authissuer"
 	"github.com/travigo/travigo/pkg/util"
 )
 
 type tokenValidator func(context.Context, string) ([]string, error)
 
 func newTokenValidator() (tokenValidator, error) {
-	issuerURL, err := url.Parse("https://" + os.Getenv("AUTH0_DOMAIN") + "/")
-	if err != nil {
-		return nil, err
-	}
-
-	provider := jwks.NewCachingProvider(issuerURL, 5*time.Minute)
-	jwtValidator, err := validator.New(
-		provider.KeyFunc,
-		validator.RS256,
-		issuerURL.String(),
-		[]string{os.Getenv("AUTH0_AUDIENCE")},
-		validator.WithCustomClaims(func() validator.CustomClaims { return &api.CustomClaims{} }),
-		validator.WithAllowedClockSkew(time.Minute),
-	)
+	jwtValidator, err := authissuer.NewValidator(os.Getenv("AUTH0_DOMAIN"), []string{os.Getenv("AUTH0_AUDIENCE")},
+		func() validator.CustomClaims { return &api.CustomClaims{} })
 	if err != nil {
 		return nil, err
 	}
