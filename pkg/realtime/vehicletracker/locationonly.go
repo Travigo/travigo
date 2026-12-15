@@ -22,7 +22,16 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 		return nil
 	}
 
-	crowdingUpdated, crowdingErr := consumer.updateRealtimeJourneyCrowdingOnly(journeyID, vehicleUpdateEvent, currentTime)
+	var cached *cachedTrackedJourney
+	if hasArrivalEvidence(update) || hasCrowdingData(update) {
+		var err error
+		cached, err = consumer.getCachedTrackedJourney(journeyID, currentTime)
+		if err != nil && hasCrowdingData(update) {
+			return err
+		}
+		consumer.recordVehicleArrival(journeyID, vehicleUpdateEvent, cached)
+	}
+	crowdingUpdated, crowdingErr := consumer.updateRealtimeJourneyCrowdingOnly(journeyID, vehicleUpdateEvent, currentTime, cached)
 	if crowdingErr != nil {
 		return crowdingErr
 	}
@@ -58,9 +67,9 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 	return nil
 }
 
-func (consumer *BatchConsumer) updateRealtimeJourneyCrowdingOnly(journeyID string, event *VehicleUpdateEvent, currentTime time.Time) (bool, error) {
+func (consumer *BatchConsumer) updateRealtimeJourneyCrowdingOnly(journeyID string, event *VehicleUpdateEvent, currentTime time.Time, cachedJourney *cachedTrackedJourney) (bool, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		updated, err := consumer.tryUpdateRealtimeJourneyCrowdingOnly(journeyID, event, currentTime)
+		updated, err := consumer.tryUpdateRealtimeJourneyCrowdingOnly(journeyID, event, currentTime, cachedJourney)
 		if !errors.Is(err, realtimestore.ErrRealtimeJourneyConflict) {
 			return updated, err
 		}
@@ -68,7 +77,7 @@ func (consumer *BatchConsumer) updateRealtimeJourneyCrowdingOnly(journeyID strin
 	return false, realtimestore.ErrRealtimeJourneyConflict
 }
 
-func (consumer *BatchConsumer) tryUpdateRealtimeJourneyCrowdingOnly(journeyID string, event *VehicleUpdateEvent, currentTime time.Time) (bool, error) {
+func (consumer *BatchConsumer) tryUpdateRealtimeJourneyCrowdingOnly(journeyID string, event *VehicleUpdateEvent, currentTime time.Time, cachedJourney *cachedTrackedJourney) (bool, error) {
 	if realtimeEventSuperseded(event, currentTime) {
 		return false, nil
 	}
@@ -78,14 +87,6 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourneyCrowdingOnly(journeyID st
 		return false, nil
 	}
 
-	var cachedJourney *cachedTrackedJourney
-	if hasCrowding {
-		var err error
-		cachedJourney, err = consumer.getCachedTrackedJourney(journeyID, currentTime)
-		if err != nil {
-			return false, err
-		}
-	}
 	realtimeJourneyID := fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, update.Timeframe, journeyID)
 	var schedule *realtimestore.TrackerSchedule
 	if cachedJourney != nil {

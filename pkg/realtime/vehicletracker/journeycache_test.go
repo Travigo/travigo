@@ -187,3 +187,43 @@ func TestTrackedJourneyRetriesServiceAfterTemporaryFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestCompactJourneyCacheReusesEvictedSchedules(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("feed scan", func(mt *mtest.T) {
+		old := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		defer func() { database.Instance = old }()
+		cache := &trackedJourneyCache{maxBytes: 15000}
+		service := mt.Name() + time.Now().String()
+		for i := range 6 {
+			id := strconv.Itoa(i)
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, bson.D{
+				{Key: "primaryidentifier", Value: id}, {Key: "serviceref", Value: service},
+				{Key: "calls", Value: bson.A{bson.M{"stopref": "A", "start": true}, bson.M{"stopref": "B", "end": true}}},
+			}))
+			if i == 0 {
+				mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".services", mtest.FirstBatch, bson.D{{Key: "primaryidentifier", Value: service}}))
+			}
+			if _, err := cache.getCachedTrackedJourney(id, time.Now()); err != nil {
+				mt.Fatal(err)
+			}
+		}
+		if cache.journeyCache["0"] != nil || cache.compact["0"] == nil {
+			mt.Fatalf("expected first journey only in compact cache, %d hot, %d compact", len(cache.journeyCache), len(cache.compact))
+		}
+		for i := range 6 {
+			id := strconv.Itoa(i)
+			got, err := cache.getCachedTrackedJourney(id, time.Now())
+			if err != nil || got.Journey.PrimaryIdentifier != id || got.Journey.Service.PrimaryIdentifier != service || got.StopOccurrences["B"][0] != 1 {
+				mt.Fatal("restore", id, err)
+			}
+			if cache.bytes+cache.compactBytes > cache.maxBytes || cache.compactBytes > cache.maxBytes/5 {
+				mt.Fatal("exceeded cache budget")
+			}
+		}
+		if reads := len(mt.GetAllStartedEvents()); reads != 7 {
+			mt.Fatalf("second scan read MongoDB, %d total commands", reads)
+		}
+	})
+}

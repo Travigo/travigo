@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/klauspost/compress/s2"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
@@ -32,6 +33,9 @@ type trackedJourneyCache struct {
 	reusedBytes     int64
 	loads           singleflight.Group
 	bytes, maxBytes int64
+	compact         map[string]*list.Element
+	compactLRU      list.List
+	compactBytes    int64
 }
 
 type cachedTrackedJourney struct {
@@ -105,7 +109,6 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 	}
 	cache.journeyCacheMu.Unlock()
 
-	telemetry.Add(telemetry.CacheMiss, 1)
 	value, err, _ := cache.loads.Do(cacheKey, func() (interface{}, error) {
 		// A previous load may have completed between the first lookup and Do.
 		cache.journeyCacheMu.Lock()
@@ -113,16 +116,35 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		if existing != nil {
 			cache.touchJourneyCacheLocked(existing)
 		}
+		var packed []byte
+		if e := cache.compact[cacheKey]; e != nil {
+			packed = e.Value.(packedJourney).data
+			cache.compactLRU.MoveToFront(e)
+		}
 		cache.journeyCacheMu.Unlock()
 		if existing != nil {
 			return existing, nil
 		}
 
-		journey, bsonBytes, err := loadTrackedJourney(journeyID)
+		var raw bson.Raw
+		var err error
+		if packed != nil {
+			raw, err = s2.Decode(nil, packed)
+			telemetry.Add(telemetry.CacheHit, 1)
+			telemetry.Add(telemetry.CompactCacheHit, 1)
+		} else {
+			telemetry.Add(telemetry.CacheMiss, 1)
+			raw, err = loadTrackedJourney(journeyID)
+		}
 		if err != nil {
 			return nil, err
 		}
-		if journey == nil || len(journey.Calls) == 0 {
+		journey := new(ctdf.Journey)
+		bsonBytes := len(raw)
+		if err := bson.Unmarshal(raw, journey); err != nil {
+			return nil, err
+		}
+		if len(journey.Calls) == 0 {
 			return nil, fmt.Errorf("tracked journey %q has no path", journeyID)
 		}
 		if err := journey.ValidatePath(); err != nil {
@@ -148,7 +170,14 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		if serviceErr != nil || (cache.maxBytes > 0 && entry.bytes > cache.maxBytes) {
 			return entry, nil
 		}
+		var encoded []byte
+		if packed == nil && cache.maxBytes > 0 {
+			encoded = s2.Encode(nil, raw)
+		}
 		cache.journeyCacheMu.Lock()
+		if encoded != nil {
+			cache.keepPackedLocked(cacheKey, encoded)
+		}
 		if cache.journeyCache == nil {
 			cache.journeyCache = map[string]*cachedTrackedJourney{}
 		}
@@ -189,8 +218,7 @@ func journeyStopOccurrences(journey *ctdf.Journey) map[string][]int {
 	return occurrences
 }
 
-func loadTrackedJourney(journeyID string) (*ctdf.Journey, int, error) {
-	var journey *ctdf.Journey
+func loadTrackedJourney(journeyID string) (bson.Raw, error) {
 	journeysCollection := database.GetCollection("journeys")
 	// Read ordered calls directly from MongoDB.
 	// Geometry and stops are hydrated lazily from their shared collections.
@@ -205,23 +233,29 @@ func loadTrackedJourney(journeyID string) (*ctdf.Journey, int, error) {
 	result := journeysCollection.FindOne(context.Background(), bson.M{"primaryidentifier": journeyID}, projection)
 	raw, err := result.Raw()
 	if err == nil {
-		err = result.Decode(&journey)
 		telemetry.Add(telemetry.TrackedJourneyBytes, int64(len(raw)))
 	}
 	telemetry.ObserveTrackedJourneyLoad(journeyID, time.Since(started))
 
-	return journey, len(raw), err
+	return raw, err
 }
 
 type journeyView struct {
-	journey *ctdf.Journey
-	expires time.Time
+	stopsOnly bool
+	journey   *ctdf.Journey
+	expires   time.Time
 }
 
 func (entry *cachedTrackedJourney) journeyForMatching() *ctdf.Journey {
+	return entry.hydratedJourney(true)
+}
+
+// Location-only observations need stop coordinates for punctuality but do
+// not project onto a track. Never mutate a view already held by a reader.
+func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journey {
 	entry.hydrationMu.Lock()
 	defer entry.hydrationMu.Unlock()
-	if entry.matching.expires.After(time.Now()) {
+	if entry.matching.expires.After(time.Now()) && (!withTracks || !entry.matching.stopsOnly) {
 		return entry.matching.journey
 	}
 
@@ -230,13 +264,16 @@ func (entry *cachedTrackedJourney) journeyForMatching() *ctdf.Journey {
 	if stopErr != nil {
 		log.Warn().Err(stopErr).Str("journey", entry.journeyID).Msg("Failed to hydrate journey destination stops")
 	}
-	tracksOK, tracksComplete := hydrateJourneyTracksWithCache(journey)
+	tracksOK, tracksComplete := true, true
+	if withTracks {
+		tracksOK, tracksComplete = hydrateJourneyTracksWithCache(journey)
+	}
 	if stopErr == nil && tracksOK {
 		ttl := journeyTrackMissCacheTTL
 		if tracksComplete && stopsComplete {
 			ttl = journeyTrackCacheTTL
 		}
-		entry.matching = journeyView{journey: journey, expires: time.Now().Add(ttl)}
+		entry.matching = journeyView{journey: journey, stopsOnly: !withTracks, expires: time.Now().Add(ttl)}
 	}
 	return journey
 }
@@ -310,8 +347,38 @@ func (consumer *trackedJourneyCache) touchJourneyCacheLocked(entry *cachedTracke
 	}
 }
 
+// A large feed can cycle through more journeys than fit decoded. Keep the
+// projected BSON under the same publication key, using at most one fifth
+// of the existing byte budget. Stops and geometry retain their own TTLs.
+type packedJourney struct {
+	key  string
+	data []byte
+}
+
+func (j packedJourney) size() int64 { return int64(len(j.key) + cap(j.data) + 160) }
+
+func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte) {
+	limit := cache.maxBytes / 5
+	if int64(len(encoded)+len(key)+160) > limit {
+		return
+	}
+	if cache.compact == nil {
+		cache.compact = make(map[string]*list.Element)
+	}
+	// s2.Encode reserves space for incompressible input. Retain only the result.
+	item := packedJourney{key: key, data: slices.Clone(encoded)}
+	cache.compact[key] = cache.compactLRU.PushFront(item)
+	cache.compactBytes += item.size()
+	for cache.compactBytes > limit || len(cache.compact) > trackedJourneyCacheMaxEntries {
+		e := cache.compactLRU.Back()
+		old := cache.compactLRU.Remove(e).(packedJourney)
+		delete(cache.compact, old.key)
+		cache.compactBytes -= old.size()
+	}
+}
+
 func (consumer *trackedJourneyCache) pruneJourneyCacheLocked() {
-	for len(consumer.journeyCache) > trackedJourneyCacheMaxEntries || (consumer.maxBytes > 0 && consumer.bytes > consumer.maxBytes) {
+	for len(consumer.journeyCache) > trackedJourneyCacheMaxEntries || (consumer.maxBytes > 0 && consumer.bytes+consumer.compactBytes > consumer.maxBytes) {
 		oldest := consumer.recent.Back()
 		if oldest == nil {
 			oldest = consumer.reused.Back()

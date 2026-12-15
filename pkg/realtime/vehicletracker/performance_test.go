@@ -23,7 +23,7 @@ func TestPerformanceEvidence(t *testing.T) {
 	consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"trip": cached}}}
 	u := &VehicleLocationUpdate{Timeframe: "2026-07-01"}
 	event := &VehicleUpdateEvent{SourceType: "GTFS-RT", RecordedAt: now, VehicleLocationUpdate: u}
-	record := func() { consumer.recordVehicleArrival("trip", event, nil) }
+	record := func() { consumer.recordVehicleArrival("trip", event, cached) }
 	u.StopUpdates = []VehicleLocationEventStopUpdate{{StopID: "b"}}
 	record()
 	u.StopUpdates[0].ArrivalTime = now.Add(-time.Minute)
@@ -62,5 +62,24 @@ func TestPerformanceEvidence(t *testing.T) {
 	j.Calls[1].End = false
 	if nearbyArrival(j, point) != -1 {
 		t.Fatal("ambiguous GPS match")
+	}
+}
+
+func TestLocationOnlyArrivalDoesNotLoadGeometry(t *testing.T) {
+	setupIdentificationTestRedis(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	point := ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
+	clock := time.Date(0, 1, 1, now.Hour(), now.Minute(), now.Second(), 0, time.UTC)
+	j := &ctdf.Journey{PrimaryIdentifier: "bus", ServiceRef: "route", DepartureTimezone: "UTC", TrackRef: "not-loaded", Calls: []ctdf.JourneyCall{
+		{Start: true, StopRef: "A", Departure: clock.Add(-time.Minute)}, {End: true, StopRef: "B", Stop: &ctdf.Stop{Location: &point}, Arrival: clock},
+	}}
+	entry := &cachedTrackedJourney{Journey: j, StopKeys: journeyDestinationKeys(j), StopOccurrences: journeyStopOccurrences(j)}
+	consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"bus": entry}}}
+	event := &VehicleUpdateEvent{RecordedAt: now, SourceType: "GTFS-RT", MessageType: VehicleUpdateEventTypeLocationOnly, VehicleLocationUpdate: &VehicleLocationUpdate{Timeframe: now.Format(ctdf.YearMonthDayFormat), Location: point, PositionRecordedAt: &now}}
+	if err := consumer.updateRealtimeJourneyLocationOnly("bus", event); err != nil {
+		t.Fatal(err)
+	}
+	if !entry.matching.stopsOnly || redis_client.Client.XLen(t.Context(), journeyperformance.ObservationStream).Val() != 1 {
+		t.Fatal("expected GPS evidence without track lookup")
 	}
 }

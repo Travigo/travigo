@@ -260,7 +260,6 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventHandlerSucceeded)
 					}
 				} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly {
-					consumer.recordVehicleArrival(identifiedJourneyID, liveEvent, nil)
 					err := consumer.updateRealtimeJourneyLocationOnly(identifiedJourneyID, liveEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)

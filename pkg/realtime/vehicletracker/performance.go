@@ -2,6 +2,7 @@ package vehicletracker
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -9,24 +10,30 @@ import (
 	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 )
 
+func hasArrivalEvidence(u *VehicleLocationUpdate) bool {
+	if u == nil {
+		return false
+	}
+	if u.TripDelaySeconds != nil || (u.PositionRecordedAt != nil && !u.PositionRecordedAt.IsZero() && (u.AtStop != nil || u.Location.Type == "Point")) {
+		return true
+	}
+	for _, stop := range u.StopUpdates {
+		if !stop.ExcludeForecast && (isRealtimePredictionTime(stop.ArrivalTime) || stop.HasArrivalOffset) {
+			return true
+		}
+	}
+	return false
+}
+
 // Process once per matched trip or location-only event, outside live-write retries.
 func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpdateEvent, cached *cachedTrackedJourney) {
 	u := event.VehicleLocationUpdate
-	if u == nil {
+	if cached == nil || cached.Journey == nil || !hasArrivalEvidence(u) {
 		return
 	}
 	position := u.PositionRecordedAt != nil && !u.PositionRecordedAt.IsZero() && (u.AtStop != nil || u.Location.Type == "Point")
-	if !position && len(u.StopUpdates) == 0 && u.TripDelaySeconds == nil {
-		return
-	}
 	date, err := time.Parse("2006-01-02", u.Timeframe)
 	if err != nil {
-		return
-	}
-	if cached == nil {
-		cached, err = consumer.getCachedTrackedJourney(id, event.RecordedAt)
-	}
-	if err != nil || cached == nil || cached.Journey == nil {
 		return
 	}
 	journey := cached.Journey
@@ -52,7 +59,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 		if u.AtStop != nil {
 			index = performanceStopIndex(cached, *u.AtStop)
 		} else {
-			index = nearbyArrival(cached.journeyForMatching(), u.Location)
+			index = nearbyArrival(cached.hydratedJourney(event.MessageType != VehicleUpdateEventTypeLocationOnly), u.Location)
 			evidence = journeyperformance.EvidenceGPS
 		}
 		if index > 0 && evidence == journeyperformance.EvidenceGPS && len(cached.StopOccurrences[cached.stopCall(journey, index).StopRef]) != 1 {
@@ -74,7 +81,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 	} else {
 		found := false
 		for _, stop := range u.StopUpdates {
-			if stop.ExcludeForecast || performanceStopIndex(cached, stop) != terminal {
+			if stop.ExcludeForecast || (!stop.HasArrivalOffset && !isRealtimePredictionTime(stop.ArrivalTime)) || performanceStopIndex(cached, stop) != terminal {
 				continue
 			}
 			if !stop.ArrivalTime.IsZero() && stop.ArrivalTime.Year() != 1970 {
@@ -121,6 +128,10 @@ func nearbyArrival(journey *ctdf.Journey, point ctdf.Location) int {
 	found := -1
 	for i, call := range journey.StopCalls() {
 		if call.Stop == nil || call.Stop.Location == nil || len(call.Stop.Location.Coordinates) < 2 {
+			continue
+		}
+		// A latitude degree spans over 110 km even at the equator.
+		if math.Abs(point.Coordinates[1]-call.Stop.Location.Coordinates[1]) > 30.0/110000 {
 			continue
 		}
 		if point.Distance(call.Stop.Location) <= 30 {
