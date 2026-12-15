@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -210,20 +211,22 @@ type gtfsArea struct {
 }
 
 type fareImportSummary struct {
-	Present       bool
-	ImportFailed  bool
-	Locations     int
-	Products      int
-	Offers        int
-	Rules         int
-	Tariffs       int
-	Media         int
-	Riders        int
-	Networks      int
-	RouteNetworks int
-	Timeframes    int
-	LegJoins      int
-	Transfers     int
+	Present          bool
+	ImportFailed     bool
+	Locations        int
+	Products         int
+	Offers           int
+	Rules            int
+	Tariffs          int
+	Media            int
+	Riders           int
+	Networks         int
+	RouteNetworks    int
+	Timeframes       int
+	LegJoins         int
+	Transfers        int
+	ExcludedRiders   int
+	ExcludedProducts int
 }
 
 var gtfsCurrencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -306,8 +309,7 @@ func (g *Schedule) importFareData(dataset datasets.DataSet, datasource *ctdf.Dat
 	summary := fareImportSummary{}
 	hasV2 := false
 	for _, fileName := range []string{
-		"fare_media.txt", "rider_categories.txt", "fare_products.txt", "timeframes.txt", "networks.txt",
-		"route_networks.txt", "areas.txt", "stop_areas.txt", "fare_leg_rules.txt", "fare_leg_join_rules.txt", "fare_transfer_rules.txt",
+		"fare_products.txt", "fare_leg_rules.txt", "fare_leg_join_rules.txt", "fare_transfer_rules.txt",
 	} {
 		if _, exists := g.fileMap[fileName]; exists {
 			hasV2 = true
@@ -335,6 +337,9 @@ func (g *Schedule) importFareData(dataset datasets.DataSet, datasource *ctdf.Dat
 	}
 	if err := writers.Flush(); err != nil {
 		return fareImportSummary{}, err
+	}
+	if summary.ExcludedRiders+summary.ExcludedProducts > 0 {
+		log.Info().Str("dataset", dataset.Identifier).Int("excluded_rider_categories", summary.ExcludedRiders).Int("excluded_product_variants", summary.ExcludedProducts).Msg("GTFS excluded non-public or unsupported fare products")
 	}
 	return summary, nil
 }
@@ -642,6 +647,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	summary.Tariffs = 1
 	var parseErr error
 	riderRefs := map[string]string{}
+	excludedRiders := map[string]bool{}
 	mediaRefs := map[string]string{}
 	if _, exists := g.fileMap["rider_categories.txt"]; exists {
 		if err := importFareObject[gtfsRiderCategoryV2](writers, g, "rider_categories.txt", "fare_rider_categories", true, func(row gtfsRiderCategoryV2) (any, string) {
@@ -649,7 +655,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 				parseErr = fmt.Errorf("GTFS rider_categories.txt has an empty rider_category_id")
 				return nil, ""
 			}
-			if _, exists := riderRefs[row.ID]; exists {
+			if _, exists := riderRefs[row.ID]; exists || excludedRiders[row.ID] {
 				parseErr = fmt.Errorf("GTFS rider_categories.txt contains duplicate rider_category_id %q", row.ID)
 				return nil, ""
 			}
@@ -660,6 +666,11 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 				isDefault = true
 			default:
 				parseErr = fmt.Errorf("GTFS rider category %s has invalid is_default_fare_category %q", row.ID, row.IsDefault)
+				return nil, ""
+			}
+			if gtfsExcludedRider(row.Name) || gtfsExcludedRider(row.ID) {
+				excludedRiders[row.ID] = true
+				summary.ExcludedRiders++
 				return nil, ""
 			}
 			identifier := fareID(dataset.Identifier, "rider", row.ID)
@@ -722,6 +733,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	productRefs := map[string][]string{}
 	offerRefs := map[string][]string{}
 	seenProductVariants := map[string]bool{}
+	excludedProducts := map[string]bool{}
 	if err := importFareObject[gtfsFareProductV2](writers, g, "fare_products.txt", "fare_products", true, func(row gtfsFareProductV2) (any, string) {
 		if row.ID == "" {
 			parseErr = fmt.Errorf("GTFS fare_products.txt has an empty fare_product_id")
@@ -733,6 +745,11 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 			return nil, ""
 		}
 		seenProductVariants[variantKey] = true
+		if excludedRiders[row.RiderCategoryID] || gtfsExcludedProduct(row.Name) {
+			excludedProducts[row.ID] = true
+			summary.ExcludedProducts++
+			return nil, ""
+		}
 		productRef := gtfsFareProductVariantID(dataset.Identifier, row.ID, row.RiderCategoryID, row.FareMediaID)
 		offerRef := fareID(dataset.Identifier, "offer-v2", strings.TrimPrefix(productRef, dataset.Identifier+"-fare-product-v2-"))
 		money, err := gtfsFareMoney(row.Amount, row.Currency)
@@ -788,7 +805,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 	if parseErr != nil {
 		return fareImportSummary{}, parseErr
 	}
-	if len(productRefs) == 0 {
+	if len(seenProductVariants) == 0 {
 		return fareImportSummary{}, fmt.Errorf("GTFS fare_products.txt contains no fare products")
 	}
 	areaStops := map[string][]string{}
@@ -1044,8 +1061,15 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 		sequence := 0
 		legGroupRefs := map[string]string{}
+		excludedLegGroups := map[string]bool{}
 		if err := importFareObject[gtfsFareLegRuleV2](writers, g, "fare_leg_rules.txt", "fare_leg_rules", true, func(row gtfsFareLegRuleV2) (any, string) {
 			productVariants := productRefs[row.FareProductID]
+			if len(productVariants) == 0 && excludedProducts[row.FareProductID] {
+				if row.LegGroupID != "" {
+					excludedLegGroups[row.LegGroupID] = true
+				}
+				return nil, ""
+			}
 			productOfferVariants := offerRefs[row.FareProductID]
 			if len(productVariants) == 0 || len(productOfferVariants) != len(productVariants) {
 				parseErr = fmt.Errorf("GTFS fare_leg_rules.txt references unknown fare_product_id %q", row.FareProductID)
@@ -1172,6 +1196,9 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		if _, exists := g.fileMap["fare_transfer_rules.txt"]; exists {
 			sequence := 0
 			if err := importFareObject[gtfsFareTransferRuleV2](writers, g, "fare_transfer_rules.txt", "fare_transfer_rules", true, func(row gtfsFareTransferRuleV2) (any, string) {
+				if (excludedProducts[row.FareProductID] && len(productRefs[row.FareProductID]) == 0) || (excludedLegGroups[row.FromLegGroupID] && legGroupRefs[row.FromLegGroupID] == "") || (excludedLegGroups[row.ToLegGroupID] && legGroupRefs[row.ToLegGroupID] == "") {
+					return nil, ""
+				}
 				fromGroup := ""
 				toGroup := ""
 				if row.FromLegGroupID != "" {
@@ -1266,4 +1293,36 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 		}
 	}
 	return summary, nil
+}
+
+// GTFS rider categories are feed-defined; there is no portable staff or Advance
+// code. Reject only explicit indicators. Localized or opaque categories cannot
+// be inferred from the price or their position in the feed.
+func gtfsFareLabel(value string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	}), " ")
+}
+
+func gtfsExcludedRider(value string) bool {
+	label := gtfsFareLabel(value)
+	if label == "staff" || label == "employee" || label == "employees" || label == "staff travel" || label == "employee pass" || label == "staff pass" || label == "staff discount" {
+		return true
+	}
+	return gtfsExcludedProduct(value)
+}
+
+func gtfsExcludedProduct(value string) bool {
+	label := gtfsFareLabel(value)
+	switch label {
+	case "advance", "advance single", "advance ticket", "advance fare", "promo", "promotion", "promotional fare", "promotional ticket", "special offer", "private fare", "staff fare", "staff travel", "employee fare", "employee pass":
+		return true
+	}
+	label = " " + label + " "
+	for _, phrase := range []string{"staff only", "employee only", "employees only", "rail staff", "staff discount", "employee discount", "on duty staff", "privilege fare", "promo code", "promotional fare", "advance purchase", "advance single", "private offer"} {
+		if strings.Contains(label, " "+phrase+" ") {
+			return true
+		}
+	}
+	return false
 }

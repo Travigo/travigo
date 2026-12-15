@@ -48,7 +48,10 @@ func TestRailFareVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add("TTY", fmt.Sprintf("%-28s%-15s2S%68s", "RAAA3112203001012020", "Single", ""))
+	add("TTY",
+		fmt.Sprintf("%-28s%-15s2S%68s", "RSDS3112203001012020", "Anytime Single", ""),
+		fmt.Sprintf("%-28s%-15s2S%68s", "RNPA3112203001012020", "Advance", ""),
+	)
 	add("RTE", fmt.Sprintf("%-263s", "RR000013112203001012020"))
 	add("LOC", fmt.Sprintf("%-36s%-253s", "RL12345673112203001012020", "0123Example"))
 	add("FSC", "R999901233112203001012020")
@@ -59,11 +62,11 @@ func TestRailFareVersion(t *testing.T) {
 	add("RST", restrictions...)
 	var rows []string
 	for i := range flows {
-		rows = append(rows, fmt.Sprintf("RF0123456700001000 R3112203001012020%6s%07d", "", i), fmt.Sprintf("RT%07dAAA00000100AA", i))
+		rows = append(rows, fmt.Sprintf("RF0123456700001000 R3112203001012020%6s%07d", "", i), fmt.Sprintf("RT%07dSDS00000100AA", i))
 	}
 	// Duplicate across batches: the last price must win in both the
 	// candidate and the saved snapshot used by the next change feed.
-	rows = append(rows, "RT0000000AAA00000150AA")
+	rows = append(rows, "RT0000000SDS00000150AA", "RT0000000NPA00000010AA")
 	add("FFL", rows...)
 	add("DAT", manifest...)
 	if err := w.Close(); err != nil {
@@ -79,7 +82,7 @@ func TestRailFareVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.ImportedFareOffers != flows || report.ImportedFareRules != 2*flows {
+	if report.ImportedFareProducts != 1 || report.ImportedFareOffers != flows || report.ImportedFareRules != 2*flows {
 		t.Fatalf("unexpected report %+v", report)
 	}
 	imported := time.Now()
@@ -111,7 +114,7 @@ func TestRailFareVersion(t *testing.T) {
 	w = zip.NewWriter(&archive)
 	manifest = nil
 	prefix, sequence = "RJFAC", "124"
-	add("FFL", "AT0000001AAA00000250AA")
+	add("FFL", "AT0000001SDS00000250AA", "IT0000001NPA00000010AA")
 	add("DAT", manifest...)
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
@@ -128,9 +131,12 @@ func TestRailFareVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	for version, prices := range map[string][]int64{"candidate": {150, 100}, "next": {150, 250}} {
+		if n, err := db.Collection("rsps5045_source_records").CountDocuments(ctx, bson.M{"fareversionid": version, "sourcekey": bson.M{"$regex": "NPA"}}); err != nil || n != 0 {
+			t.Fatalf("%s: excluded ticket stored in raw snapshot, rows=%d err=%v", version, n, err)
+		}
 		for i, price := range prices {
 			var offer ctdf.FareOffer
-			id := fmt.Sprintf("rail-rsps5045-offer-%07d-AAA-AA-20200101-20301231", i)
+			id := fmt.Sprintf("rail-rsps5045-offer-%07d-SDS-AA-20200101-20301231", i)
 			if err := db.Collection("fare_offers").FindOne(ctx, bson.M{"fareversionid": version, "primaryidentifier": id}).Decode(&offer); err != nil || offer.Price.AmountMinor != price {
 				t.Fatalf("%s %s: %v %v", version, id, offer.Price, err)
 			}

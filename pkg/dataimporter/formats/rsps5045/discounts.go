@@ -11,7 +11,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 )
 
-func (format *Fares) importRailStatusDiscounts(dataset datasets.DataSet, record fareRecordFactory) (int, error) {
+func (format *Fares) importRailStatusDiscounts(dataset datasets.DataSet, record fareRecordFactory, publicStatuses map[string]bool) (int, error) {
 	files := format.filesByExtension(".DIS")
 	if len(files) == 0 {
 		return 0, nil
@@ -21,6 +21,9 @@ func (format *Fares) importRailStatusDiscounts(dataset datasets.DataSet, record 
 	}
 	count := 0
 	err := walkRailStatusDiscounts(files[0], func(status railStatusRecord, fields railStatusDiscountRecord) error {
+		if !publicStatuses[fields.StatusCode] {
+			return nil
+		}
 		sourceID := strings.Join([]string{fields.StatusCode, dateKey(fields.End), fields.Category}, "-")
 		identifier := fmt.Sprintf("%s-rsps5045-status-discount-%s", dataset.Identifier, safeID(sourceID))
 		discount := &ctdf.FareRailStatusDiscount{
@@ -104,6 +107,9 @@ func (format *Fares) importRailcardMinimumFares(dataset datasets.DataSet, record
 		minimumFields, parseErr := parseRailcardMinimumFareRecord(line)
 		if parseErr != nil {
 			return parseErr
+		}
+		if !publicRailcardCode(minimumFields.RailcardCode) || !publicWalkUpTicketCode(minimumFields.TicketCode) {
+			return nil
 		}
 		sourceID := strings.Join([]string{minimumFields.RailcardCode, minimumFields.TicketCode, dateKey(minimumFields.Start), dateKey(minimumFields.End)}, "-")
 		identifier := fmt.Sprintf("%s-rsps5045-railcard-minimum-fare-%s", dataset.Identifier, safeID(sourceID))

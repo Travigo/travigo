@@ -221,6 +221,15 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		return ref
 	}
 	report := datasets.DataImportReport{FareDataPresent: true}
+	policy := collectFareEligibility(frames)
+	filteredPackages, filteredProducts := map[string]bool{}, map[string]bool{}
+	for _, frame := range frames {
+		for _, product := range append(findNodes(frame, "PreassignedFareProduct"), findNodes(frame, "AmountOfPriceUnitProduct")...) {
+			if policy.excludes(product) {
+				filteredProducts[format.scopeSourceID(nodeAttr(product, "id"))] = true
+			}
+		}
+	}
 	writers := fareversion.NewInsertWriter(datasource)
 	operatorGroups := map[string][]string{}
 	for _, resourceFrame := range resourceFrames {
@@ -328,6 +337,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	for _, frame := range frames {
 		for _, profile := range findNodes(frame, "UserProfile") {
 			sourceID := nodeAttr(profile, "id")
+			if policy.rejected[sourceID] {
+				continue
+			}
 			name := nodeText(profile, "Name")
 			if sourceID == "" || name == "" {
 				continue
@@ -364,6 +376,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		}
 		for _, rightType := range []string{"SaleDiscountRight", "CappedDiscountRight", "UsageDiscountRight"} {
 			for _, discountRight := range findNodes(frame, rightType) {
+				if policy.excludes(discountRight) {
+					continue
+				}
 				cardDetails := fareDiscountRightDetails(discountRight)
 				if cardDetails.SourceID == "" {
 					continue
@@ -398,6 +413,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	mediaRefs := map[string][]string{}
 	packageNames := map[string]string{}
 	packageConditions := map[string][]string{}
+	packageRiders := map[string][]string{}
 	salesPackageProducts := map[string][]string{}
 	for _, frame := range frames {
 		for _, salesPackage := range findNodes(frame, "SalesOfferPackage") {
@@ -406,8 +422,19 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				continue
 			}
 			scopedPackageID := format.scopeSourceID(packageID)
+			productIDs := salesOfferProductRefs(salesPackage)
+			restricted := policy.excludes(salesPackage)
+			for _, productID := range productIDs {
+				// Do not reinterpret a bundled price as if it sold only the public component.
+				restricted = restricted || filteredProducts[format.scopeSourceID(productID)]
+			}
+			if restricted {
+				filteredPackages[scopedPackageID] = true
+				continue
+			}
 			packageNames[scopedPackageID] = nodeText(salesPackage, "Name")
-			salesPackageProducts[scopedPackageID] = salesOfferProductRefs(salesPackage)
+			salesPackageProducts[scopedPackageID] = productIDs
+			packageRiders[scopedPackageID] = nodeRefValues(salesPackage, "UserProfileRef")
 			for _, assignment := range findNodes(salesPackage, "DistributionAssignment") {
 				for _, payment := range nodeTexts(assignment, "PaymentMethods") {
 					packageConditions[scopedPackageID] = append(packageConditions[scopedPackageID], "Payment method: "+payment)
@@ -441,6 +468,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 
 	products := map[string]*ctdf.FareProduct{}
+	productRiders := map[string][]string{}
 	for _, frame := range frames {
 		for _, productNode := range append(findNodes(frame, "PreassignedFareProduct"), findNodes(frame, "AmountOfPriceUnitProduct")...) {
 			sourceID := nodeAttr(productNode, "id")
@@ -448,8 +476,12 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			if sourceID == "" || name == "" {
 				return report, fmt.Errorf("NeTEx fare product must have an id and name")
 			}
-			productType := productTypeFromNode(productNode)
 			productSourceID := format.scopeSourceID(sourceID)
+			if filteredProducts[productSourceID] {
+				continue
+			}
+			productType := productTypeFromNode(productNode)
+			productRiders[productSourceID] = nodeRefValues(productNode, "UserProfileRef")
 			productRef := netexID(dataset.Identifier, "product", productSourceID)
 			product := &ctdf.FareProduct{
 				FareRecord: baseRecord("product", sourceID),
@@ -464,7 +496,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			report.ImportedFareProducts++
 		}
 	}
-	if len(products) == 0 {
+	if len(products) == 0 && len(filteredProducts) == 0 {
 		return report, fmt.Errorf("NeTEx FareFrame contains no supported fare products")
 	}
 
@@ -544,6 +576,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	seenRules := map[string]bool{}
 	seenOffers := map[string]bool{}
 	tableCount := 0
+	filteredTables := 0
 	matchedProductTableCount := 0
 	unpricedTableCount := 0
 	unmatchedProductTables := make([]string, 0)
@@ -552,11 +585,20 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			tableCount++
 			tableSourceID := format.scopeSourceID(nodeAttr(table, "id"))
 			salesPackageID := nodeAttr(firstRef(table, "SalesOfferPackageRef"), "ref")
+			if filteredPackages[format.scopeSourceID(salesPackageID)] || policy.excludes(table) {
+				filteredTables++
+				continue
+			}
 			productSourceID, err := fareTableProductSourceID(table, salesPackageProducts[format.scopeSourceID(salesPackageID)])
 			if err != nil {
 				return report, fmt.Errorf("NeTEx fare table %q: %w", nodeAttr(table, "id"), err)
 			}
-			product := products[format.scopeSourceID(productSourceID)]
+			scopedProductID := format.scopeSourceID(productSourceID)
+			if filteredProducts[scopedProductID] {
+				filteredTables++
+				continue
+			}
+			product := products[scopedProductID]
 			if product == nil {
 				targets := fareTableTargetRefs(table)
 				if len(targets) == 0 {
@@ -576,7 +618,14 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			if tariffSourceID != "" && (tariff == nil || tariffNode == nil) {
 				return report, fmt.Errorf("NeTEx fare table references unknown tariff %q", tariffSourceID)
 			}
-			userProfileIDs := nodeRefValues(table, "UserProfileRef")
+			userProfileIDs, eligible := combineFareProfiles(
+				nodeRefValues(table, "UserProfileRef"), productRiders[scopedProductID],
+				packageRiders[format.scopeSourceID(salesPackageID)],
+			)
+			if !eligible {
+				filteredTables++
+				continue
+			}
 			tableRiderRefs := make([]string, 0, len(userProfileIDs))
 			for _, userProfileID := range userProfileIDs {
 				riderRef := riderRefs[format.scopeSourceID(userProfileID)]
@@ -678,7 +727,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			}
 		}
 	}
-	if report.ImportedFareRules == 0 {
+	if report.ImportedFareRules == 0 && (tableCount == 0 || tableCount != filteredTables) {
 		if len(unmatchedProductTables) > 5 {
 			unmatchedProductTables = append(unmatchedProductTables[:5], "...")
 		}

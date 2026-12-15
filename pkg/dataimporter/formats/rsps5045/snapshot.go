@@ -190,6 +190,9 @@ func cloneSourceSnapshot(ctx context.Context, fromVersion, datasetID, toVersion 
 		if err := cursor.Decode(&row); err != nil {
 			return fmt.Errorf("decode active RSPS5045 source row: %w", err)
 		}
+		if excludedPublicFareSnapshotRow(row.FileType, row.RecordType, row.Record) {
+			continue
+		}
 		row.FareVersionID = toVersion
 		if (row.FileType == "RTE" && row.RecordType == "L") || row.FileType == "FSC" {
 			canonicalKey, recordType, _, keyErr := snapshotRecordKey(row.FileType, []byte(row.Record))
@@ -243,7 +246,11 @@ func storeFullSnapshotFile(ctx context.Context, file *zip.File, datasetID, fareV
 		if keyErr != nil {
 			return keyErr
 		}
-		row := sourceRecord{DatasetID: datasetID, FareVersionID: fareVersionID, FileType: fileType, SourceKey: key, RecordType: recordType, FlowID: flowID, Record: string(line)}
+		raw := string(line)
+		if excludedPublicFareSnapshotRow(fileType, recordType, raw) {
+			return nil
+		}
+		row := sourceRecord{DatasetID: datasetID, FareVersionID: fareVersionID, FileType: fileType, SourceKey: key, RecordType: recordType, FlowID: flowID, Record: raw}
 		writes = append(writes, row)
 		if len(writes) >= writeBatchSize {
 			if err := insertSnapshotRows(ctx, collection, writes, datasource); err != nil {
@@ -342,6 +349,9 @@ func mergeSnapshotFile(ctx context.Context, file *zip.File, datasetID, fareVersi
 		key, recordType, flowID, keyErr := snapshotRecordKey(fileType, line)
 		if keyErr != nil {
 			return keyErr
+		}
+		if excludedPublicFareSnapshotRow(fileType, recordType, string(line)) {
+			return nil
 		}
 		filter := bson.M{"datasetid": datasetID, "fareversionid": fareVersionID, "filetype": fileType, "sourcekey": key}
 		if fileType == "FFL" && recordType == "T" {

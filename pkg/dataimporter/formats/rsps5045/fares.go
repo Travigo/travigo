@@ -603,12 +603,20 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		return report, err
 	}
 	report.ImportedFareRiderCategories++
-	_, railcardCount, err := format.importRailcards(dataset, record)
+	railcards, railcardCount, err := format.importRailcards(dataset, record)
 	if err != nil {
 		return report, err
 	}
 	report.ImportedFareRiderCategories += railcardCount
-	statusDiscountCount, err := format.importRailStatusDiscounts(dataset, record)
+	publicStatuses := map[string]bool{"000": true, "001": true}
+	for _, card := range railcards {
+		for _, status := range []string{card.AdultStatusCode, card.ChildStatusCode} {
+			if status != "" {
+				publicStatuses[status] = true
+			}
+		}
+	}
+	statusDiscountCount, err := format.importRailStatusDiscounts(dataset, record, publicStatuses)
 	if err != nil {
 		return report, err
 	}
@@ -690,6 +698,8 @@ func (format *Fares) importTicketTypes(dataset datasets.DataSet, record fareReco
 		return nil, 0, err
 	}
 	count := 0
+	excluded := make(map[string]int)
+	excludedRows := 0
 	_, _, err = scanFile(files[0], files[0].Name, "TTY", nil, func(line []byte, _ int64) error {
 		if len(line) != 113 {
 			return fmt.Errorf("ticket type record has length %d; expected 113", len(line))
@@ -701,6 +711,11 @@ func (format *Fares) importTicketTypes(dataset datasets.DataSet, record fareReco
 		name := strings.TrimSpace(string(line[28:43]))
 		if code == "" || name == "" {
 			return errors.New("ticket type is missing its code or description")
+		}
+		if !publicWalkUpTicket(code, line[43], line[44], line[98]) {
+			excluded[code]++
+			excludedRows++
+			return nil
 		}
 		from, err := dateField(line[12:20])
 		if err != nil {
@@ -771,6 +786,7 @@ func (format *Fares) importTicketTypes(dataset datasets.DataSet, record fareReco
 		count++
 		return nil
 	})
+	log.Info().Str("dataset", dataset.Identifier).Int("excluded_codes", len(excluded)).Int("excluded_rows", excludedRows).Msg("Filtered RSPS5045 ticket definitions outside the public walk-up policy")
 	return tickets, count, err
 }
 
@@ -1053,8 +1069,8 @@ func (format *Fares) importRailcards(dataset datasets.DataSet, record fareRecord
 		if parseErr != nil {
 			return parseErr
 		}
-		if parsed.Code == "" {
-			return nil // The blank code denotes the no-railcard status record.
+		if !publicRailcardCode(parsed.Code) {
+			return nil // Includes blank (no card), staff cards and unreviewed codes.
 		}
 		sourceID := strings.Join([]string{parsed.Code, dateKey(parsed.EffectiveFrom), dateKey(parsed.EffectiveTo)}, "-")
 		ref := fmt.Sprintf("%s-rsps5045-rider-%s", dataset.Identifier, safeID(sourceID))
@@ -1837,7 +1853,7 @@ func (format *Fares) writeFlowFares(file *zip.File, dataset datasets.DataSet, da
 		r := setRecordPrimary(record("conditions", id, time.Time{}, time.Time{}), id)
 		return format.writers.Add("fare_rail_conditions", id, &ctdf.FareRailConditionSet{FareRecord: r, Conditions: conditions})
 	}
-	var joined int64
+	var joined, excluded int64
 	err := walkFlowFares(ctx, file, 1_000_000, func(flowID string, flow flowRecord, fare fareRow) error {
 		joined++
 		if rspsProgressDue(joined, lastProgress) {
@@ -1850,7 +1866,8 @@ func (format *Fares) writeFlowFares(file *zip.File, dataset datasets.DataSet, da
 				Msg("RSPS5045 fare conversion progress")
 			lastProgress = time.Now()
 		}
-		if flow.StatusCode != "000" {
+		if !publicFlowFare(flow, fare) || requiresAdvancePurchase(advancePurchase[fare.TicketCode], fare.RestrictionCode, flow.StartDate, flow.EndDate) {
+			excluded++
 			return nil
 		}
 		segments, gaps, err := ticketSegmentsForFlow(tickets, fare.TicketCode, flow.StartDate, flow.EndDate)
@@ -2008,6 +2025,7 @@ func (format *Fares) writeFlowFares(file *zip.File, dataset datasets.DataSet, da
 	if err != nil {
 		return err
 	}
+	log.Info().Str("dataset", dataset.Identifier).Int64("excluded_rows", excluded).Msg("Filtered RSPS5045 offers outside the public walk-up policy")
 	if report.ImportedFareOffers == 0 {
 		if report.UncoveredFareValidityIntervals > 0 {
 			examples := strings.Join(report.FareValidityGapDetails, "; ")

@@ -80,10 +80,10 @@ func TestWriteFlowFaresSharesRestrictionsAndAreas(t *testing.T) {
 		record := func(_ string, id string, from, to time.Time) ctdf.FareRecord {
 			return ctdf.FareRecord{DatasetID: "rail", FareVersionID: "v1", SourceIdentifier: id, EffectiveFrom: from, EffectiveTo: to, DataSource: source}
 		}
-		tickets := map[string][]ticketType{"AAA": {{ProductRef: "product-a"}}, "BBB": {{ProductRef: "product-b"}}}
+		tickets := map[string][]ticketType{"SDS": {{ProductRef: "product-a"}}, "CDS": {{ProductRef: "product-b"}}}
 		var report datasets.DataImportReport
 		format := &Fares{writers: fareversion.NewInsertWriter(source)}
-		file := flowFile(mt, testFlow("0000001"), "RT0000001AAA00000100AA", "RT0000001BBB00000200AA")
+		file := flowFile(mt, testFlow("0000001"), "RT0000001SDS00000100AA", "RT0000001CDS00000200AA", "RT0000001NPA00000020AA", "RT0000001SDR00000010AA")
 		restrictions := map[string][]ctdf.FareRailRestriction{"AA": {{Code: "AA"}}}
 		if err := format.writeFlowFares(file, datasets.DataSet{Identifier: "rail"}, source, record, tickets, "adult", nil, nil, nil, nil, restrictions, nil, nil, &report); err != nil {
 			mt.Fatal(err)
