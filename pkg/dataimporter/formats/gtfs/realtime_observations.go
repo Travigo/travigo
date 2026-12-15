@@ -54,7 +54,7 @@ func (cache *gtfsObservationCache) publish(queue rmq.Queue, dataset string, even
 		return &shard.entries[(base+kind)%len(shard.entries)]
 	}
 	update := event.VehicleLocationUpdate
-	hasPosition, hasPredictions := update.Location.Type != "", len(update.StopUpdates) != 0
+	hasPosition, hasPredictions := update.Location.Type != "", len(update.StopUpdates) != 0 || update.TripDelaySeconds != nil
 	kind := gtfsPositionObservation
 	if hasPredictions {
 		kind = gtfsPredictionObservation

@@ -48,7 +48,7 @@ func (i *SiriVM) IdentifyServices() ([]string, error) {
 
 	info := i.IdentifyingInformation
 	serviceNames := i.serviceNames()
-	key := lookupKey(append([]string{info["LinkedDataset"], info["OperatorRef"]}, serviceNames...)...)
+	key := lookupKey(append([]string{Publication(info["LinkedDataset"]), info["LinkedDataset"], info["OperatorRef"]}, serviceNames...)...)
 	return siriServices.get(key, func() ([]string, error) {
 		operator, err := siriOperators.get(info["OperatorRef"], func() (*ctdf.Operator, error) {
 			return getSiriOperator(info["OperatorRef"])
@@ -87,38 +87,41 @@ func getSiriServices(operator *ctdf.Operator, serviceNames ...string) ([]string,
 		return nil, errSiriService
 	}
 
-	servicesCollection := database.GetCollection("services")
-	opts := options.Find().SetProjection(bson.D{
-		bson.E{Key: "primaryidentifier", Value: 1},
-		bson.E{Key: "otheridentifiers", Value: 1},
-		bson.E{Key: "servicename", Value: 1},
-		bson.E{Key: "publisherservicename", Value: 1},
-	})
-	operatorRefs := append([]string{operator.PrimaryIdentifier}, operator.OtherIdentifiers...)
-	operatorRefs = uniqueNonEmptyStrings(operatorRefs)
-	// Performance Review [Set J] [PR145] [P2]: Identification misses load every operator service
-	// and filter names in Go. Use an indexed normalised service name with operator,
-	// or bounded operator/name caching with timetable-aware invalidation. Preserve
-	// operator aliases and numeric-suffix matching; measure cold starts and bursts
-	// of new journeys rather than assuming every GPS update takes this path.
-	cursor, err := servicesCollection.Find(context.Background(), bson.M{"operatorref": bson.M{"$in": operatorRefs}}, opts)
+	services, err := siriOperatorServices.get(Publication("gb-dft-bods-gtfs-schedule-*")+":"+operator.PrimaryIdentifier, func() ([]*ctdf.Service, error) {
+		servicesCollection := database.GetCollection("services")
+		opts := options.Find().SetProjection(bson.D{
+			bson.E{Key: "primaryidentifier", Value: 1},
+			bson.E{Key: "otheridentifiers", Value: 1},
+			bson.E{Key: "servicename", Value: 1},
+			bson.E{Key: "publisherservicename", Value: 1},
+		})
+		operatorRefs := append([]string{operator.PrimaryIdentifier}, operator.OtherIdentifiers...)
+		operatorRefs = uniqueNonEmptyStrings(operatorRefs)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cursor, err := servicesCollection.Find(ctx, bson.M{"operatorref": bson.M{"$in": operatorRefs}}, opts)
 
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(context.Background())
-
-	services := make([]*ctdf.Service, 0, 4)
-	for cursor.Next(context.Background()) {
-		var service *ctdf.Service
-		err := cursor.Decode(&service)
 		if err != nil {
 			return nil, err
 		}
+		defer cursor.Close(ctx)
 
-		services = append(services, service)
-	}
-	if err := cursor.Err(); err != nil {
+		services := make([]*ctdf.Service, 0, 4)
+		for cursor.Next(ctx) {
+			var service *ctdf.Service
+			err := cursor.Decode(&service)
+			if err != nil {
+				return nil, err
+			}
+
+			services = append(services, service)
+		}
+		if err := cursor.Err(); err != nil {
+			return nil, err
+		}
+		return services, nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	var exact, fuzzy []*ctdf.Service
@@ -168,9 +171,11 @@ func serviceMatchesAnyName(service *ctdf.Service, names []string, allowSuffix bo
 	return false
 }
 
+var serviceNameCleaner = strings.NewReplacer(" ", "", "-", "", "/", "")
+
 func normalizeServiceName(value string) string {
 	value = strings.ToUpper(strings.TrimSpace(value))
-	return strings.NewReplacer(" ", "", "-", "", "/", "").Replace(value)
+	return serviceNameCleaner.Replace(value)
 }
 
 func uniqueNonEmptyStrings(values []string) []string {
@@ -231,7 +236,7 @@ func (i *SiriVM) journeyCacheKey(framedVehicleJourneyDate time.Time) string {
 		aimedKey = "invalid:" + raw
 	}
 	keyParts := []string{
-		i.SourceDataset, info["LinkedDataset"], framedVehicleJourneyDate.Format(ctdf.YearMonthDayFormat), info["OperatorRef"],
+		Publication(info["LinkedDataset"]), i.SourceDataset, info["LinkedDataset"], framedVehicleJourneyDate.Format(ctdf.YearMonthDayFormat), info["OperatorRef"],
 	}
 	keyParts = append(keyParts, i.serviceNames()...)
 	keyParts = append(keyParts,
@@ -344,7 +349,7 @@ func (i *SiriVM) findReferencedJourney(collection *mongo.Collection, date time.T
 func (i *SiriVM) findReferencedJourneyByIdentifiers(collection *mongo.Collection, date time.Time, services []string, identifiers []siriIdentifierValue) (*ctdf.Journey, error) {
 	valid := make([]siriIdentifierValue, 0, len(identifiers))
 	seen := make(map[string]struct{}, len(identifiers))
-	keyParts := append([]string(nil), services...)
+	keyParts := append([]string{Publication(i.IdentifyingInformation["LinkedDataset"])}, services...)
 	for _, identifier := range identifiers {
 		if identifier.field == "" || identifier.value == "" {
 			continue
@@ -427,7 +432,7 @@ func exactSiriDepartureMatchAtStops(candidates siriJourneyCandidates, aimed time
 	if aimed.IsZero() {
 		return nil
 	}
-	preferred := preferredSiriDirection(candidates.available, direction)
+	preferred := PreferredSiriDirection(candidates.available, direction)
 	if len(preferred) == 0 {
 		preferred = candidates.available
 	}
@@ -460,7 +465,7 @@ func exactSiriDepartureMatchAtStops(candidates siriJourneyCandidates, aimed time
 	return match
 }
 
-func preferredSiriDirection(journeys []*ctdf.Journey, direction string) []*ctdf.Journey {
+func PreferredSiriDirection(journeys []*ctdf.Journey, direction string) []*ctdf.Journey {
 	if direction == "" {
 		return nil
 	}
@@ -532,7 +537,7 @@ func sameSiriScheduleMinute(scheduleTime, aimed time.Time, timezone string) bool
 		return false
 	}
 	if timezone != "" {
-		if location, err := time.LoadLocation(timezone); err == nil {
+		if location, err := ScheduleLocation(timezone); err == nil {
 			aimed = aimed.In(location)
 		}
 	}
@@ -553,12 +558,15 @@ func anySiriScheduleWithinMinutes(scheduleTimes []time.Time, aimed time.Time, ti
 		return false
 	}
 	if timezone != "" {
-		if location, err := time.LoadLocation(timezone); err == nil {
+		if location, err := ScheduleLocation(timezone); err == nil {
 			aimed = aimed.In(location)
 		}
 	}
 	aimedMinutes := aimed.Hour()*60 + aimed.Minute()
 	for _, scheduleTime := range scheduleTimes {
+		if scheduleTime.IsZero() {
+			continue
+		}
 		scheduleMinutes := scheduleTime.Hour()*60 + scheduleTime.Minute()
 		difference := aimedMinutes - scheduleMinutes
 		if difference > 720 {
@@ -657,17 +665,18 @@ func journeyCallsConnect(journey *ctdf.Journey, originIndex int, destination str
 }
 
 func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCondition bool) (*ctdf.Journey, error) {
-	// Performance Review [Set J] [PR146] [P2] (tracker): Deduplication hashes every path and formats
-	// three timestamps per leg before direction/time narrowing. Ambiguous results
-	// recurse and hash the candidate set again without availability. Cache both
-	// fingerprints by timetable version, or carry precomputed identification hashes
-	// with lightweight candidates. Any reordering of filters must preserve duplicate
-	// representative selection and the existing direction/time fallback semantics.
+	// Only re-hash candidates which passed the endpoint, direction and time checks
+	// when retrying without availability conditions.
 	validJourneys := make([]*ctdf.Journey, 0, len(journeys))
 	for _, journey := range journeys {
 		if journey != nil && journey.PrimaryIdentifier != "" {
 			validJourneys = append(validJourneys, journey)
 		}
+	}
+	if isBODSDataset(i.SourceDataset) {
+		// SIRI and GTFS must choose the same representative for a journey
+		// exported by more than one region, regardless of Mongo cursor order.
+		slices.SortFunc(validJourneys, func(a, b *ctdf.Journey) int { return strings.Compare(a.PrimaryIdentifier, b.PrimaryIdentifier) })
 	}
 	journeys = ctdf.FilterIdenticalJourneys(validJourneys, includeAvailabilityCondition)
 	originRef := normalizeSIRIStopRef(i.IdentifyingInformation["OriginRef"])
@@ -681,7 +690,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 		}
 		journeys = filtered
 	}
-	if directional := preferredSiriDirection(journeys, i.IdentifyingInformation["DirectionRef"]); len(directional) > 0 {
+	if directional := PreferredSiriDirection(journeys, i.IdentifyingInformation["DirectionRef"]); len(directional) > 0 {
 		journeys = directional
 	}
 
@@ -736,7 +745,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 
 				localAimed := originAimedDepartureTimeNoOffset
 				if journey.DepartureTimezone != "" {
-					if location, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
+					if location, err := ScheduleLocation(journey.DepartureTimezone); err == nil {
 						localAimed = localAimed.In(location)
 					}
 				}
@@ -752,8 +761,11 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 			return timeFilteredJourneys[0], nil
 		} else {
 			if includeAvailabilityCondition {
-				// Try again but ignore availability conidition in hash
-				journey, err := i.narrowJourneys(journeys, false)
+				if isBODSDataset(i.SourceDataset) && identicalRegionalTrips(timeFilteredJourneys) {
+					return timeFilteredJourneys[0], nil
+				}
+				// Try again ignoring calendar descriptions for active trips.
+				journey, err := i.narrowJourneys(timeFilteredJourneys, false)
 
 				return journey, err
 			} else {
@@ -761,4 +773,18 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 			}
 		}
 	}
+}
+
+func identicalRegionalTrips(journeys []*ctdf.Journey) bool {
+	first := journeys[0]
+	trip := first.OtherIdentifiers["GTFS-TripID"]
+	if trip == "" || first.OperatorRef == "" || first.OtherIdentifiers["GTFS-RouteID"] == "" {
+		return false
+	}
+	for _, j := range journeys[1:] {
+		if j.OtherIdentifiers["GTFS-TripID"] != trip || !sameScheduledRun(first, j) {
+			return false
+		}
+	}
+	return true
 }

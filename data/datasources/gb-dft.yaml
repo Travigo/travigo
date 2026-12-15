@@ -124865,7 +124865,7 @@ datasets:
     journeys:
       byoperator:
       - gb-noc-NATX
-- identifier: gb-dft-bods-gtfs-schedule-north-west
+- identifier: bods-gtfs-schedule-north-west
   format: gtfs-schedule
   source: "https://data.bus-data.dft.gov.uk/timetable/download/gtfs-file/north_west/"
   datasetsize: large

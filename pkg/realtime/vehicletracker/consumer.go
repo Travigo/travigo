@@ -6,17 +6,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/adjust/rmq/v5"
-	"github.com/eko/gocache/lib/v4/cache"
-	"github.com/eko/gocache/lib/v4/store"
-	redisstore "github.com/eko/gocache/store/redis/v4"
+	"github.com/cespare/xxhash/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
 	"github.com/travigo/travigo/pkg/realtime/diagnostics"
 	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
@@ -26,61 +26,71 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-var identificationCache *cache.Cache[string]
-
 const numConsumers = 10
 const batchSize = 200
 const identificationCacheTTL = 90 * time.Minute
 const suppressedSiriMatchTTL = 90 * time.Minute
-const siriLocationRetryTTL = 10 * time.Minute
-const gtfsJourneyOwnershipTTL = 8 * time.Hour
+const identificationMissTTL = 5 * time.Minute
+const gtfsJourneyOwnershipTTL = 2 * time.Minute
 const maxSubmittedEventAge = 5 * time.Minute
 const tflBusFallbackPublishTTL = 25 * time.Second
 
 var touchIdentificationMapping = redis.NewScript(`
-local mapping = redis.call("HMGET", KEYS[1], "journey_id", "last_updated", "fixed_expiry")
+local mapping = redis.call("HMGET", KEYS[1], "journey_id", "last_updated", "fixed_expiry", "evidence", ARGV[4], "service_date")
 local journey_id = mapping[1]
 if not journey_id then
   return {"", "missing"}
 end
 if journey_id == "N/A" then
+  if not mapping[5] or (ARGV[3] ~= "" and ARGV[3] ~= mapping[4] and tonumber(ARGV[1]) > tonumber(mapping[5])) then
+    return {"", "missing"}
+  end
   return {"", "suppressed"}
 end
-
-local last_updated = tonumber(mapping[2]) or 0
-local incoming_updated = tonumber(ARGV[1])
-if incoming_updated <= last_updated then
+-- A stop-dependent identity is valid only for that ordered evidence.
+-- Never let an inferred GPS match preempt a direct timetable lookup.
+if (mapping[4] and mapping[4] ~= "" and mapping[4] ~= ARGV[5]) or
+   (mapping[3] == "1" and ARGV[4] == "prediction") then
+  return {"", "missing"}
+end
+local incoming = tonumber(ARGV[1])
+if mapping[5] and incoming <= tonumber(mapping[5]) then
   return {"", "stale"}
 end
-
-redis.call("HSET", KEYS[1], "last_updated", ARGV[1])
-if mapping[3] ~= "1" then
+redis.call("HSET", KEYS[1], ARGV[4], ARGV[1])
+if incoming > tonumber(mapping[2] or 0) then
+  redis.call("HSET", KEYS[1], "last_updated", ARGV[1])
+end
+if mapping[3] ~= "1" and (not mapping[6] or mapping[6] == "") then
   redis.call("PEXPIRE", KEYS[1], ARGV[2])
 end
-return {journey_id, "updated"}
+if KEYS[2] and redis.call("GET", KEYS[2]) == journey_id then
+  return {"", "owned"}
+end
+return {journey_id, "updated", mapping[6] or ""}
 `)
 
 var writeIdentificationMapping = redis.NewScript(`
--- A lookup that started on a miss must not replace a mapping another worker
--- has since populated, or restart an existing fixed expiry.
-if ARGV[4] == "1" and redis.call("EXISTS", KEYS[1]) == 1 then
-  return 0
+local existing = redis.call("HMGET", KEYS[1], "journey_id", "last_updated", ARGV[6], "fixed_expiry")
+if existing[1] and existing[1] ~= "N/A" then
+  if ARGV[4] == "1" or ARGV[1] == "N/A" then return 0 end
+  if existing[4] ~= "1" and existing[3] and tonumber(existing[3]) >= tonumber(ARGV[2]) then return 0 end
 end
-redis.call("HSET", KEYS[1], "journey_id", ARGV[1], "last_updated", ARGV[2], "fixed_expiry", ARGV[4])
+local latest = ARGV[2]
+if existing[1] ~= ARGV[1] then
+  redis.call("DEL", KEYS[1])
+elseif existing[2] and tonumber(existing[2]) > tonumber(latest) then
+  latest = existing[2]
+end
+redis.call("HSET", KEYS[1], "journey_id", ARGV[1], "last_updated", latest, "fixed_expiry", ARGV[4], "evidence", ARGV[5], ARGV[6], ARGV[2], "service_date", ARGV[7])
 redis.call("PEXPIRE", KEYS[1], ARGV[3])
 return 1
 `)
 
-func CreateIdentificationCache() {
-	redisStore := redisstore.NewRedis(redis_client.Client, store.WithExpiration(identificationCacheTTL))
-
-	identificationCache = cache.New[string](redisStore)
-}
 func StartConsumers(ctx context.Context, workers int, cacheBytes int64) {
 	processTrackedJourneyCache.maxBytes = cacheBytes
 	telemetry.ConfigureConsumers(workers)
-	// Create Cache
-	CreateIdentificationCache()
+	identifiers.WatchPublications(ctx)
 
 	// Run the background consumers
 	log.Info().Msg("Starting realtime consumers")
@@ -175,7 +185,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			hasActualUpdates := vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip &&
 				len(vehicleUpdateEvent.VehicleLocationUpdate.ActualStopUpdates) > 0
 			actualOnly := vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip &&
-				hasActualUpdates &&
+				hasActualUpdates && vehicleUpdateEvent.VehicleLocationUpdate.TripDelaySeconds == nil &&
 				len(vehicleUpdateEvent.VehicleLocationUpdate.StopUpdates) == 0 &&
 				vehicleUpdateEvent.VehicleLocationUpdate.Location.Type == "" &&
 				!vehicleUpdateEvent.VehicleLocationUpdate.Occupancy.OccupancyAvailable &&
@@ -213,27 +223,32 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 				// into historical evidence for a guessed journey.
 				liveEvent = copyWithoutActualStopUpdates(vehicleUpdateEvent)
 			}
-			identifiedJourneyID := consumer.identifyVehicle(liveEvent, liveEvent.SourceType, liveEvent.VehicleLocationUpdate.IdentifyingInformation)
+			if liveEvent.MessageType == VehicleUpdateEventTypeTrip && !hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
+				recordDatasetProcessing(liveEvent, telemetry.DatasetEventNoUsableUpdate)
+				telemetry.HandledEvent(liveEvent.RecordedAt)
+				continue
+			}
+			if version := identifiers.Publication(liveEvent.VehicleLocationUpdate.IdentifyingInformation["LinkedDataset"]); version != "" {
+				liveEvent.LocalID += "@" + version
+			}
+			identifiedJourneyID, outcome := consumer.identifyVehicle(liveEvent, liveEvent.SourceType, liveEvent.VehicleLocationUpdate.IdentifyingInformation)
 
+			recordDatasetProcessing(vehicleUpdateEvent, outcome)
 			if identifiedJourneyID != "" {
-				recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventMatched)
 				updateStarted := time.Now()
-				consumer.recordVehicleArrival(identifiedJourneyID, liveEvent)
 				if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip {
-					if !hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
-						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoUsableUpdate)
-					}
 					err := consumer.updateRealtimeJourney(identifiedJourneyID, liveEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdateFailed)
 						log.Error().Err(err).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).
 							Str("local_id", vehicleUpdateEvent.LocalID).Msg("Failed to update realtime journey")
-					} else if hasRealtimeUpdateData(liveEvent.VehicleLocationUpdate) {
+					} else {
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventHandlerSucceeded)
 					}
 				} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeLocationOnly {
-					err := consumer.updateRealtimeJourneyLocationOnly(identifiedJourneyID, vehicleUpdateEvent)
+					consumer.recordVehicleArrival(identifiedJourneyID, liveEvent, nil)
+					err := consumer.updateRealtimeJourneyLocationOnly(identifiedJourneyID, liveEvent)
 					if err != nil {
 						telemetry.Add(telemetry.UpdateFailed, 1)
 						recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUpdateFailed)
@@ -248,8 +263,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 				case "GTFS-RT":
 					telemetry.Observe(telemetry.GTFSTripUpdate, time.Since(updateStarted))
 				}
-			} else {
-				recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventUnmatched)
+			} else if outcome == telemetry.DatasetEventUnmatched {
 				log.Debug().Interface("event", vehicleUpdateEvent.VehicleLocationUpdate.IdentifyingInformation).Msg("Couldnt identify journey")
 			}
 		} else if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeServiceAlert {
@@ -295,7 +309,7 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 				if stopID := consumer.identifyStop(vehicleUpdateEvent.SourceType, identifyingInformation); stopID != "" {
 					matchedIdentifiers = append(matchedIdentifiers, stopID)
 				}
-				if serviceID := consumer.identifyService(vehicleUpdateEvent.SourceType, identifyingInformation); serviceID != "" {
+				if serviceID, _ := identifyService(vehicleUpdateEvent.SourceType, identifyingInformation); serviceID != "" {
 					matchedIdentifiers = append(matchedIdentifiers, serviceID)
 				}
 			}
@@ -366,7 +380,7 @@ func identifyActualJourney(event *VehicleUpdateEvent) (string, error) {
 	case "siri-lite":
 		journeyID, identifyErr = (&identifiers.SiriLite{IdentifyingInformation: info}).IdentifyJourney()
 	case "GTFS-RT":
-		journeyID, identifyErr = (&identifiers.GTFSRT{IdentifyingInformation: info}).IdentifyJourney()
+		journeyID, identifyErr = identifyGTFS(event, info, nil)
 	case "siri-vm":
 		currentTime := event.RecordedAt
 		if currentTime.IsZero() {
@@ -460,42 +474,20 @@ func (consumer *BatchConsumer) identifyStop(sourceType string, identifyingInform
 	}
 }
 
-func (consumer *BatchConsumer) identifyService(sourceType string, identifyingInformation map[string]string) string {
-	if sourceType == "GTFS-RT" {
-		serviceIdentifier := identifiers.GTFSRT{
-			IdentifyingInformation: identifyingInformation,
-		}
-		service, err := serviceIdentifier.IdentifyService()
-
-		if err != nil {
-			return ""
-		}
-
-		return service
-	} else if sourceType == "siri-sx" {
-		serviceIdentifier := identifiers.SiriSX{
-			IdentifyingInformation: identifyingInformation,
-		}
-		service, err := serviceIdentifier.IdentifyService()
-
-		if err != nil {
-			return ""
-		}
-
-		return service
-	} else if sourceType == "siri-lite" {
-		service, err := (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyService()
-		if err != nil {
-			return ""
-		}
-		return service
-	} else {
-		log.Error().Str("sourcetype", sourceType).Msg("Unknown sourcetype")
-		return ""
+func identifyService(sourceType string, info map[string]string) (string, error) {
+	switch sourceType {
+	case "GTFS-RT":
+		return (&identifiers.GTFSRT{IdentifyingInformation: info}).IdentifyService()
+	case "siri-sx":
+		return (&identifiers.SiriSX{IdentifyingInformation: info}).IdentifyService()
+	case "siri-lite":
+		return (&identifiers.SiriLite{IdentifyingInformation: info}).IdentifyService()
+	default:
+		return "", fmt.Errorf("unsupported service source %q", sourceType)
 	}
 }
 
-func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdateEvent, sourceType string, identifyingInformation map[string]string) string {
+func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdateEvent, sourceType string, identifyingInformation map[string]string) (string, telemetry.DatasetProcessingOutcome) {
 	started := time.Now()
 	defer func() {
 		elapsed := time.Since(started)
@@ -520,18 +512,33 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 	// serialize by canonical journey/run or use a commit version check spanning state,
 	// location, history and emitted events. Keep independent location/prediction streams
 	// distinct where their timestamps differ.
-	journeyID, mappingFound, err := touchExistingIdentificationMapping(context.Background(), vehicleUpdateEvent.LocalID, vehicleUpdateEvent.RecordedAt)
+	ownershipKey := ""
+	update := vehicleUpdateEvent.VehicleLocationUpdate
+	if sourceType == "siri-vm" && update.VehicleIdentifier != "" {
+		ownershipKey = gtfsJourneyOwnershipKey(identifyingInformation["LinkedDataset"], update.VehicleIdentifier, update.Timeframe)
+	}
+	mapping := admissionFor(vehicleUpdateEvent, identifyingInformation)
+	journeyID, status, err := mapping.touch(context.Background(), ownershipKey)
+	if mapping.date != "" {
+		update.Timeframe = mapping.date
+	}
 	if err != nil {
 		log.Warn().Err(err).Str("local_id", vehicleUpdateEvent.LocalID).Msg("Failed to read realtime identification mapping")
 	}
-	if mappingFound {
-		if sourceType == "siri-vm" && journeyID != "" && consumer.gtfsOwnsJourney(vehicleUpdateEvent, identifyingInformation, journeyID) {
+	if status != "" && status != "missing" {
+		if status == "owned" {
 			telemetry.Add(telemetry.SiriGTFSSuppressedCached, 1)
 			consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, false, "suppressed_by_gtfs_same_journey")
-			return ""
+			return "", telemetry.DatasetEventSuppressed
 		}
-		consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, journeyID != "" && journeyID != "N/A", "cached")
-		return journeyID
+		if status == "stale" {
+			return "", telemetry.DatasetEventSuperseded
+		}
+		if status == "suppressed" {
+			return "", telemetry.DatasetEventCachedMiss
+		}
+		consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, true, "cached")
+		return journeyID, telemetry.DatasetEventMatched
 	}
 
 	{
@@ -555,38 +562,46 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				publishTfLBusFallback(consumer.TfLBusQueue, vehicleUpdateEvent, identifyingInformation)
 			}
 		} else if sourceType == "GTFS-RT" {
-			journeyIdentifier := identifiers.GTFSRT{
-				IdentifyingInformation: identifyingInformation,
-			}
-			journey, err = journeyIdentifier.IdentifyJourney()
+			journey, err = identifyGTFS(vehicleUpdateEvent, identifyingInformation, &mapping)
 		} else if sourceType == "siri-lite" {
 			journey, err = (&identifiers.SiriLite{IdentifyingInformation: identifyingInformation}).IdentifyJourney()
 		} else if sourceType == "siri-sx" {
-			return "" // TODO not now
+			return "", telemetry.DatasetEventUnmatched // TODO not now
 		} else {
 			log.Error().Str("sourcetype", sourceType).Msg("Unknown sourcetype")
-			return ""
+			return "", telemetry.DatasetEventUnmatched
 		}
 
 		if err != nil {
-			if locationJourneyID := consumer.identifyJourneyFromLocation(vehicleUpdateEvent, sourceType, identifyingInformation); locationJourneyID != "" {
-				storeIdentificationMapping(context.Background(), vehicleUpdateEvent.LocalID, locationJourneyID, vehicleUpdateEvent.RecordedAt, identificationCacheTTL)
+			if !identifiers.IsJourneyMiss(err) {
+				log.Warn().Err(err).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).Msg("Journey lookup failed without caching")
+				return "", telemetry.DatasetEventLookupFailed
+			}
+			var locationJourneyID string
+			if err != identifiers.ErrInactiveTrip {
+				var lookupErr error
+				locationJourneyID, lookupErr = consumer.identifyJourneyFromLocation(vehicleUpdateEvent, sourceType, identifyingInformation)
+				if lookupErr != nil {
+					log.Warn().Err(lookupErr).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).Msg("Location lookup failed without caching")
+					return "", telemetry.DatasetEventLookupFailed
+				}
+			}
+			if locationJourneyID != "" {
+				// Reassess inferred identities periodically even on a busy feed.
+				if mapping.undated {
+					mapping.date = update.Timeframe
+				}
+				mapping.store(context.Background(), locationJourneyID, 2*time.Minute, true, mapping.stops)
+				if sourceType == "siri-vm" && consumer.gtfsOwnsJourney(vehicleUpdateEvent, identifyingInformation, locationJourneyID) {
+					telemetry.Add(telemetry.SiriGTFSSuppressedFresh, 1)
+					consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, false, "suppressed_by_gtfs_same_journey")
+					return "", telemetry.DatasetEventSuppressed
+				}
 				consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, true, "location_matched")
-				return locationJourneyID
+				return locationJourneyID, telemetry.DatasetEventMatched
 			}
 
-			// The Redis miss marker limits retries for this vehicle run. SIRI
-			// uses a shorter window so GPS can recover as the vehicle moves.
-			ttl := identificationCacheTTL
-			if sourceType == "siri-vm" {
-				ttl = siriLocationRetryTTL
-			}
-			storeIdentificationMapping(context.Background(), vehicleUpdateEvent.LocalID, "N/A", vehicleUpdateEvent.RecordedAt, ttl)
-
-			// Set cross dataset ID
-			if vehicleUpdateEvent.VehicleLocationUpdate != nil && vehicleUpdateEvent.VehicleLocationUpdate.VehicleIdentifier != "" {
-				identificationCache.Set(context.Background(), fmt.Sprintf("failedvehicleid/%s/%s", identifyingInformation["LinkedDataset"], vehicleUpdateEvent.VehicleLocationUpdate.VehicleIdentifier), sourceType)
-			}
+			mapping.store(context.Background(), "N/A", identificationMissTTL, false, mapping.evidence)
 
 			// Temporary https://github.com/travigo/travigo/issues/43
 			// TODO dont just compare the string value here!!
@@ -602,6 +617,10 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				errorCode = "JOURNEYNARROW_ZERO"
 			case "Could not narrow down to single Journey by time. Still many remaining":
 				errorCode = "JOURNEYNARROW_MANY"
+			case identifiers.ErrAmbiguousTrip.Error():
+				errorCode = "AMBIGUOUS_TRIP"
+			case identifiers.ErrInactiveTrip.Error():
+				errorCode = "INACTIVE_TRIP"
 			case "Could not find referenced trip":
 				errorCode = "NONREF_TRIP"
 			}
@@ -637,22 +656,22 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				}
 			})
 
-			return ""
+			return "", telemetry.DatasetEventUnmatched
 		}
 		journeyID = journey
 		if sourceType == "siri-vm" && consumer.gtfsOwnsJourney(vehicleUpdateEvent, identifyingInformation, journeyID) {
 			// Reuse the match while continuing to check current GTFS ownership.
-			storeIdentificationMappingWithFixedExpiry(context.Background(), vehicleUpdateEvent.LocalID, journeyID, vehicleUpdateEvent.RecordedAt, suppressedSiriMatchTTL)
+			mapping.store(context.Background(), journeyID, suppressedSiriMatchTTL, true, "")
 			telemetry.Add(telemetry.SiriGTFSSuppressedFresh, 1)
 			consumer.recordSiriIdentificationOutcome(vehicleUpdateEvent, identifyingInformation, false, "suppressed_by_gtfs_same_journey")
-			return ""
+			return "", telemetry.DatasetEventSuppressed
 		}
 
-		storeIdentificationMapping(context.Background(), vehicleUpdateEvent.LocalID, journeyID, vehicleUpdateEvent.RecordedAt, identificationCacheTTL)
-
-		if sourceType == "GTFS-RT" {
-			storeGTFSJourneyOwnership(context.Background(), vehicleUpdateEvent, identifyingInformation, journeyID)
+		ttl := identificationCacheTTL
+		if mapping.undated {
+			ttl = 5 * time.Minute
 		}
+		mapping.store(context.Background(), journeyID, ttl, false, mapping.requiredStops)
 
 		// Record the successful identification event
 		diagnostics.Identification(identifyEventsIndexName, true, func() any {
@@ -685,7 +704,7 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 		})
 	}
 
-	return journeyID
+	return journeyID, telemetry.DatasetEventMatched
 }
 
 func publishTfLBusFallback(queue rmq.Queue, event *VehicleUpdateEvent, identifyingInformation map[string]string) {
@@ -739,7 +758,14 @@ func publishTfLBusFallback(queue rmq.Queue, event *VehicleUpdateEvent, identifyi
 }
 
 func gtfsJourneyOwnershipKey(linkedDataset, vehicleID, timeframe string) string {
-	return fmt.Sprintf("realtime-gtfs-journey:%s:%s:%s", linkedDataset, vehicleID, timeframe)
+	return fmt.Sprintf("realtime-gtfs-position:%s:%s:%s", linkedDataset, vehicleID, timeframe)
+}
+
+func positionTime(event *VehicleUpdateEvent) time.Time {
+	if at := event.VehicleLocationUpdate.PositionRecordedAt; at != nil && !at.IsZero() {
+		return *at
+	}
+	return event.RecordedAt
 }
 
 func storeGTFSJourneyOwnership(ctx context.Context, event *VehicleUpdateEvent, information map[string]string, journeyID string) {
@@ -751,7 +777,12 @@ func storeGTFSJourneyOwnership(ctx context.Context, event *VehicleUpdateEvent, i
 		return
 	}
 	key := gtfsJourneyOwnershipKey(information["LinkedDataset"], vehicleID, event.VehicleLocationUpdate.Timeframe)
-	if err := redis_client.Client.Set(ctx, key, journeyID, gtfsJourneyOwnershipTTL).Err(); err != nil {
+	observed := positionTime(event)
+	ttl := gtfsJourneyOwnershipTTL - time.Since(observed)
+	if ttl <= 0 || ttl > gtfsJourneyOwnershipTTL || event.VehicleLocationUpdate.Location.Type != "Point" || len(event.VehicleLocationUpdate.Location.Coordinates) < 2 {
+		return
+	}
+	if err := redis_client.Client.Set(ctx, key, journeyID, ttl).Err(); err != nil {
 		log.Warn().Err(err).Str("vehicle_id", vehicleID).Str("journey_id", journeyID).Msg("Failed to store GTFS journey ownership")
 	}
 }
@@ -771,10 +802,6 @@ func (consumer *BatchConsumer) gtfsOwnsJourney(event *VehicleUpdateEvent, inform
 		return false
 	}
 	return gtfsJourneyID == journeyID
-}
-
-func realtimeIdentificationMappingKey(localID string) string {
-	return fmt.Sprintf("realtime-identification:%s", localID)
 }
 
 func (consumer *BatchConsumer) recordSiriIdentificationOutcome(event *VehicleUpdateEvent, information map[string]string, success bool, outcome string) {
@@ -799,37 +826,118 @@ func (consumer *BatchConsumer) recordSiriIdentificationOutcome(event *VehicleUpd
 	})
 }
 
-func touchExistingIdentificationMapping(ctx context.Context, localID string, recordedAt time.Time) (string, bool, error) {
-	result, err := touchIdentificationMapping.Run(
-		ctx,
-		redis_client.Client,
-		[]string{realtimeIdentificationMappingKey(localID)},
-		recordedAt.UnixNano(),
-		identificationCacheTTL.Milliseconds(),
-	).StringSlice()
-	if err != nil {
-		return "", false, err
+type identificationAdmission struct {
+	id, stream           string
+	evidence             string // change detector for cached misses
+	stops, requiredStops string // ordered stop fingerprint, enforced only for ambiguous trips
+	date                 string
+	at                   time.Time
+	undated              bool
+}
+
+func observationStream(event *VehicleUpdateEvent) string {
+	if event.SourceType != "GTFS-RT" {
+		return "last_updated"
 	}
-	if len(result) != 2 {
-		return "", false, nil
+	u := event.VehicleLocationUpdate
+	if u.TripDelaySeconds != nil {
+		return "prediction"
 	}
-
-	return result[0], result[1] != "missing", nil
+	for _, stop := range u.StopUpdates {
+		if stopUpdateHasTimePrediction(stop) {
+			return "prediction"
+		}
+	}
+	return "position"
 }
 
-func storeIdentificationMapping(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration) {
-	storeIdentificationMappingWithExpiry(ctx, localID, journeyID, recordedAt, ttl, false)
+func admissionFor(event *VehicleUpdateEvent, info map[string]string) identificationAdmission {
+	u := event.VehicleLocationUpdate
+	m := identificationAdmission{id: event.LocalID, at: event.RecordedAt, stream: observationStream(event), evidence: identificationEvidence(u)}
+	if event.SourceType == "GTFS-RT" {
+		m.undated = info["TripStartDate"] == "" && info["LinkedDataset"] != nyct.SubwayDataset
+		m.id = identifiers.GTFSMappingID(m.id, info["RouteID"], info["DirectionID"], m.undated)
+		if len(u.StopUpdates) > 0 || u.AtStop != nil {
+			h := xxhash.New()
+			for _, stop := range u.StopUpdates {
+				if stop.StopID != "" {
+					h.WriteString(stop.StopID)
+					h.WriteString("\x00")
+				}
+			}
+			if u.AtStop != nil {
+				h.WriteString(u.AtStop.StopID)
+			}
+			m.stops = strconv.FormatUint(h.Sum64(), 16)
+			m.evidence += ":" + m.stops
+		}
+	}
+	return m
 }
 
-func storeIdentificationMappingWithFixedExpiry(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration) {
-	storeIdentificationMappingWithExpiry(ctx, localID, journeyID, recordedAt, ttl, true)
+func (m *identificationAdmission) touch(ctx context.Context, ownershipKey string) (string, string, error) {
+	keys := []string{identifiers.MappingKey(m.id)}
+	if ownershipKey != "" {
+		keys = append(keys, ownershipKey)
+	}
+	result, err := touchIdentificationMapping.Run(ctx, redis_client.Client, keys, m.at.UnixNano(), identificationCacheTTL.Milliseconds(), m.evidence, m.stream, m.stops).StringSlice()
+	if err != nil || len(result) < 2 {
+		return "", "", err
+	}
+	if len(result) == 3 {
+		m.date = result[2]
+	}
+	return result[0], result[1], nil
 }
 
-func storeIdentificationMappingWithExpiry(ctx context.Context, localID string, journeyID string, recordedAt time.Time, ttl time.Duration, fixedExpiry bool) {
-	err := writeIdentificationMapping.Run(ctx, redis_client.Client, []string{realtimeIdentificationMappingKey(localID)},
-		journeyID, recordedAt.UnixNano(), ttl.Milliseconds(), fixedExpiry,
+func identificationEvidence(u *VehicleLocationUpdate) string {
+	if u.Location.Type == "Point" && len(u.Location.Coordinates) >= 2 {
+		return fmt.Sprintf("%.2f/%.2f", u.Location.Coordinates[0], u.Location.Coordinates[1])
+	}
+	if len(u.StopUpdates) > 0 {
+		return u.StopUpdates[0].StopID + "/" + u.StopUpdates[len(u.StopUpdates)-1].StopID
+	}
+	return ""
+}
+
+func gtfsStopIDs(u *VehicleLocationUpdate) []string {
+	var ids []string
+	for _, stop := range u.StopUpdates {
+		if stop.StopID != "" {
+			ids = append(ids, stop.StopID)
+		}
+	}
+	if len(ids) == 0 && u.AtStop != nil && u.AtStop.StopID != "" {
+		return []string{u.AtStop.StopID}
+	}
+	return ids
+}
+
+func identifyGTFS(event *VehicleUpdateEvent, info map[string]string, m *identificationAdmission) (string, error) {
+	u := event.VehicleLocationUpdate
+	r := identifiers.GTFSRT{IdentifyingInformation: info, StopIDs: gtfsStopIDs(u), ObservedAt: event.RecordedAt}
+	id, err := r.IdentifyJourney()
+	if err == nil {
+		if !r.ServiceDate.IsZero() {
+			u.Timeframe = r.ServiceDate.Format(ctdf.YearMonthDayFormat)
+		}
+		if m != nil {
+			if m.undated {
+				m.date = u.Timeframe
+			}
+			if r.StopDependent {
+				m.requiredStops = m.stops
+			}
+		}
+	}
+	return id, err
+}
+
+func (m identificationAdmission) store(ctx context.Context, journeyID string, ttl time.Duration, fixedExpiry bool, evidence string) {
+	err := writeIdentificationMapping.Run(ctx, redis_client.Client, []string{identifiers.MappingKey(m.id)},
+		journeyID, m.at.UnixNano(), ttl.Milliseconds(), fixedExpiry, evidence, m.stream, m.date,
 	).Err()
 	if err != nil {
-		log.Warn().Err(err).Str("local_id", localID).Msg("Failed to store realtime identification mapping")
+		log.Warn().Err(err).Str("local_id", m.id).Msg("Failed to store realtime identification mapping")
 	}
 }

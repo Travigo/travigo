@@ -1,7 +1,6 @@
 package gtfs
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -11,32 +10,24 @@ import (
 
 	"github.com/MobilityData/gtfs-realtime-bindings/golang/gtfs"
 	"github.com/adjust/rmq/v5"
-	"github.com/eko/gocache/lib/v4/cache"
-	"github.com/eko/gocache/lib/v4/store"
-	redisstore "github.com/eko/gocache/store/redis/v4"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
-	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker"
-	"github.com/travigo/travigo/pkg/redis_client"
+	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
+
 	"google.golang.org/protobuf/proto"
 )
 
 type Realtime struct {
 	reader io.Reader
 	queue  rmq.Queue
-
-	redisCache *cache.Cache[string]
 }
 
 func (r *Realtime) SetupRealtimeQueue(queue rmq.Queue) {
 	r.queue = queue
 
-	redisStore := redisstore.NewRedis(redis_client.Client, store.WithExpiration(90*time.Minute))
-
-	r.redisCache = cache.New[string](redisStore)
 }
 
 func (r *Realtime) ParseFile(reader io.Reader) error {
@@ -221,8 +212,10 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 			var timeFrameDateTime time.Time
 
-			if trip.StartDate == nil {
-				timeFrameDateTime = time.Now()
+			if trip.GetStartDate() == "" {
+				// Temporary UTC partition only. The tracker resolves the run
+				// date from the observation and the matched timetable.
+				timeFrameDateTime = recordedAtTime.UTC()
 			} else {
 				timeFrameDateTime, err = time.Parse("20060102", *trip.StartDate)
 				if err != nil {
@@ -232,7 +225,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 			timeframe := timeFrameDateTime.Format("2006-01-02")
 
-			localID := realtimeTripLocalID(dataset.Identifier, dataset.LinkedDataset, timeframe, tripID)
+			localID := identifiers.GTFSLocalID(dataset.Identifier, dataset.LinkedDataset, timeframe, tripID)
 			if tripStartTime != "" {
 				localID += "-" + tripStartTime
 			}
@@ -256,6 +249,9 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				RecordedAt: recordedAtTime,
 			}
 
+			if trip.DirectionId != nil {
+				locationEvent.VehicleLocationUpdate.IdentifyingInformation["DirectionID"] = fmt.Sprint(trip.GetDirectionId())
+			}
 			if vehiclePosition != nil {
 				if vehiclePosition.OccupancyPercentage == nil && vehiclePosition.OccupancyStatus != nil &&
 					vehiclePosition.GetOccupancyStatus() == gtfs.VehiclePosition_NO_DATA_AVAILABLE {
@@ -463,15 +459,6 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				unchanged++
 			}
 
-		} else {
-			if entity.Vehicle != nil && entity.Vehicle.Vehicle != nil && entity.Vehicle.Vehicle.GetId() != "" {
-				vehicleID := entity.Vehicle.Vehicle.GetId()
-
-				// Set cross dataset ID
-				if vehicleID != "" {
-					r.redisCache.Set(context.Background(), fmt.Sprintf("failedvehicleid/%s/%s", dataset.LinkedDataset, vehicleID), "GTFS-RT")
-				}
-			}
 		}
 	}
 
@@ -501,15 +488,4 @@ func firstAlertTranslation(value *gtfs.TranslatedString) string {
 		}
 	}
 	return ""
-}
-
-func realtimeTripLocalID(dataset, linkedDataset, timeframe, tripID string) string {
-	if linkedDataset == nyct.SubwayDataset {
-		if key := nyct.TripID(tripID); key != "" {
-			// Keep paths distinct in the identification cache. Pathless updates
-			// resolve separately and are accepted only when unambiguous.
-			return fmt.Sprintf("%s-realtime-%s-%s", linkedDataset, timeframe, key)
-		}
-	}
-	return fmt.Sprintf("%s-realtime-%s-%s", dataset, timeframe, tripID)
 }

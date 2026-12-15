@@ -63,7 +63,7 @@ func TestLocationFallbackFiltersServiceDateAndBatchesTracks(t *testing.T) {
 
 		date := time.Date(2026, time.November, 16, 12, 0, 0, 0, time.UTC)
 		for _, attempt := range []string{"cold", "warm"} {
-			if got := matchLocationJourney([]string{"service"}, date, point(0.005, 51), nil, "", nil); got != "winner" {
+			if got, err := matchLocationJourney([]string{"service"}, &date, point(0.005, 51), nil, "", nil, time.Time{}); err != nil || got != "winner" {
 				mt.Fatalf("%s geometry: matched %q, want winner", attempt, got)
 			}
 		}
@@ -130,7 +130,7 @@ func TestLocationCandidateLimitAppliesAfterAvailabilityFiltering(t *testing.T) {
 		)
 
 		date := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-		journeys, err := loadLocationCandidates([]string{"service"}, date, "", nil)
+		journeys, err := loadLocationCandidates([]string{"service"}, date, "", nil, time.Time{})
 		if err != nil || len(journeys) != 1 || journeys[0].PrimaryIdentifier != "active-after-prefix" {
 			mt.Fatalf("active journeys = %v, %v; want active candidate after inactive prefix", journeys, err)
 		}

@@ -23,7 +23,7 @@ func TestPerformanceEvidence(t *testing.T) {
 	consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"trip": cached}}}
 	u := &VehicleLocationUpdate{Timeframe: "2026-07-01"}
 	event := &VehicleUpdateEvent{SourceType: "GTFS-RT", RecordedAt: now, VehicleLocationUpdate: u}
-	record := func() { consumer.recordVehicleArrival("trip", event) }
+	record := func() { consumer.recordVehicleArrival("trip", event, nil) }
 	u.StopUpdates = []VehicleLocationEventStopUpdate{{StopID: "b"}}
 	record()
 	u.StopUpdates[0].ArrivalTime = now.Add(-time.Minute)

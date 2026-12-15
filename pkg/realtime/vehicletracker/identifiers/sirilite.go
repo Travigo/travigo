@@ -42,11 +42,14 @@ func (r *SiriLite) IdentifyService() (string, error) {
 		query := ctdf.ServiceLineNameFilter(name)
 		query["datasource.datasetid"] = linkedDataset
 		services, err := findPrimaryIdentifiers(database.GetCollection("services"), query, 2)
-		if err == nil && len(services) == 1 {
+		if err != nil {
+			return "", err
+		}
+		if len(services) == 1 {
 			return services[0], nil
 		}
 	}
-	return "", errors.New("Could not find uniquely referenced service")
+	return "", errSiriService
 }
 
 func (r *SiriLite) identify(collectionName, kind, value string) (string, error) {
@@ -109,7 +112,7 @@ func (r *SiriLite) IdentifyJourney() (string, error) {
 		}
 	}
 	if len(candidates) == 0 {
-		return "", errors.New("Missing SIRI Lite journey reference")
+		return "", errSiriMissing
 	}
 
 	journeys, err := findPrimaryIdentifiers(database.GetCollection("journeys"), bson.M{
@@ -123,7 +126,7 @@ func (r *SiriLite) IdentifyJourney() (string, error) {
 		return journeys[0], nil
 	}
 	if len(journeys) > 1 {
-		return "", errors.New("Could not find referenced trip")
+		return "", errGTFSJourneyNotFound
 	}
 	return r.identifyJourneyByServiceAndDeparture()
 }
@@ -133,7 +136,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 	linkedDataset := info["LinkedDataset"]
 	departure, err := time.Parse(time.RFC3339Nano, info["OriginAimedDepartureTime"])
 	if err != nil {
-		return "", errors.New("Could not find referenced trip")
+		return "", errGTFSJourneyNotFound
 	}
 	serviceID, err := r.IdentifyService()
 	if err != nil {
@@ -166,7 +169,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 	for cursor.Next(context.Background()) {
 		count++
 		if count > candidateLimit {
-			return "", errors.New("Could not narrow down to a single SIRI Lite journey")
+			return "", errSiriMany
 		}
 		var journey ctdf.Journey
 		if err := cursor.Decode(&journey); err != nil {
@@ -209,7 +212,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 		return "", err
 	}
 	if bestID == "" || ambiguous {
-		return "", errors.New("Could not find referenced trip")
+		return "", errGTFSJourneyNotFound
 	}
 	return bestID, nil
 }

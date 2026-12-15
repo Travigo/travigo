@@ -172,6 +172,7 @@ type RealtimeJourneyStopOccupancy struct {
 type RealtimeJourneyReliabilityType string
 
 const (
+	RealtimeJourneyReliabilityTripDelay            RealtimeJourneyReliabilityType = "TripDelay"
 	RealtimeJourneyReliabilityExternalProvided     RealtimeJourneyReliabilityType = "ExternalProvided"
 	RealtimeJourneyReliabilityLocationWithTrack    RealtimeJourneyReliabilityType = "LocationWithTrack"
 	RealtimeJourneyReliabilityLocationWithoutTrack RealtimeJourneyReliabilityType = "LocationWithoutTrack"

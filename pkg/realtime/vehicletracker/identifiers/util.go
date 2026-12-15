@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"go.mongodb.org/mongo-driver/bson"
@@ -56,6 +55,10 @@ var siriCandidateProjection = options.Find().SetProjection(bson.D{
 	{Key: "_id", Value: 0},
 	{Key: "primaryidentifier", Value: 1},
 	{Key: "serviceref", Value: 1},
+	{Key: "operatorref", Value: 1},
+	{Key: "otheridentifiers.GTFS-TripID", Value: 1},
+	{Key: "otheridentifiers.GTFS-RouteID", Value: 1},
+	{Key: "calls.activity", Value: 1},
 	{Key: "direction", Value: 1},
 	{Key: "departuretime", Value: 1},
 	{Key: "departuretimezone", Value: 1},
@@ -81,8 +84,7 @@ func scanSiriCandidates(collection *mongo.Collection, query bson.M, documents te
 	return scanSiriCandidateDocuments(collection, query, documents, func(cursor *mongo.Cursor) error {
 		var decoded ctdf.Journey
 		if err := cursor.Decode(&decoded); err != nil {
-			log.Error().Err(err).Msg("Failed to decode journey")
-			return nil
+			return fmt.Errorf("decode SIRI journey: %w", err)
 		}
 		if includePath {
 			if err := decoded.ValidatePath(); err != nil {
@@ -99,7 +101,8 @@ func scanSiriCandidateDocuments(collection *mongo.Collection, query bson.M, docu
 	defer func() { telemetry.Observe(telemetry.SiriCandidateQuery, time.Since(started)) }()
 	count := 0
 	defer func() { telemetry.Add(documents, int64(count)) }()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	cursor, err := collection.Find(ctx, query, opts...)
 	if err != nil {
 		return 0, err

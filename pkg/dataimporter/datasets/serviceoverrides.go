@@ -32,12 +32,6 @@ func NewServiceOverrides(sources []DataSource) ServiceOverrides {
 func (rules ServiceOverrides) Apply(service *ctdf.Service) bool {
 	selector := *service
 	selector.ServiceName = service.LineName()
-	if selector.DataSource != nil && selector.DataSource.DatasetID == "gb-dft-gb-dft-bods-gtfs-schedule-north-west" {
-		// Keep the registered dataset and record IDs while matching the rule scope.
-		source := *selector.DataSource
-		source.DatasetID = "gb-dft-bods-gtfs-schedule-north-west"
-		selector.DataSource = &source
-	}
 
 	matched := false
 	for _, rule := range rules.branding[selector.OperatorRef] {

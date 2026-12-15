@@ -2,6 +2,8 @@ package vehicletracker
 
 import (
 	"context"
+	"errors"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
+	"github.com/travigo/travigo/pkg/departuregraph"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
 	"go.mongodb.org/mongo-driver/bson"
@@ -26,73 +29,135 @@ type locationJourneyCandidate struct {
 	journeyID string
 	distance  float64
 	score     float64
+	penalty   float64
+	timed     bool
 }
 
-func (consumer *BatchConsumer) identifyJourneyFromLocation(event *VehicleUpdateEvent, sourceType string, information map[string]string) string {
+func (consumer *BatchConsumer) identifyJourneyFromLocation(event *VehicleUpdateEvent, sourceType string, information map[string]string) (string, error) {
 	// NYC explicitly permits realtime trips without a static counterpart. A
 	// nearby train must not be substituted when the trip key cannot be resolved.
 	if sourceType == "GTFS-RT" && information["LinkedDataset"] == nyct.SubwayDataset {
-		return ""
+		return "", nil
 	}
 	if event == nil || event.VehicleLocationUpdate == nil || event.VehicleLocationUpdate.Location.Type != "Point" || len(event.VehicleLocationUpdate.Location.Coordinates) < 2 {
-		return ""
+		return "", nil
 	}
-	serviceIDs := consumer.locationCandidateServiceIDs(sourceType, information, event.RecordedAt)
+	serviceIDs, err := consumer.locationCandidateServiceIDs(sourceType, information, event.RecordedAt)
+	if err != nil {
+		return "", err
+	}
 	if len(serviceIDs) == 0 {
-		return ""
+		return "", nil
 	}
 	serviceDate, err := time.Parse("2006-01-02", event.VehicleLocationUpdate.Timeframe)
 	if err != nil {
-		serviceDate = event.RecordedAt
+		return "", nil
 	}
 
+	if sourceType == "GTFS-RT" && information["TripStartDate"] == "" {
+		serviceDate = time.Time{}
+	}
 	history := loadVehicleJourneyHistory(context.Background(), event)
-	return matchLocationJourney(serviceIDs, serviceDate, event.VehicleLocationUpdate.Location, history, sourceType, information)
+	id, err := matchLocationJourney(serviceIDs, &serviceDate, event.VehicleLocationUpdate.Location, history, sourceType, information, positionTime(event))
+	if id != "" {
+		event.VehicleLocationUpdate.Timeframe = serviceDate.Format(ctdf.YearMonthDayFormat)
+	}
+	return id, err
 }
 
-func matchLocationJourney(serviceIDs []string, serviceDate time.Time, location ctdf.Location, history *vehicleJourneyHistory, sourceType string, information map[string]string) string {
-	journeys, err := loadLocationCandidates(serviceIDs, serviceDate, sourceType, information)
+func matchLocationJourney(serviceIDs []string, serviceDate *time.Time, location ctdf.Location, history *vehicleJourneyHistory, sourceType string, information map[string]string, observed time.Time) (string, error) {
+	journeys, err := loadLocationCandidates(serviceIDs, *serviceDate, sourceType, information, observed)
 	if err != nil {
-		return ""
+		return "", err
 	}
 
+	if sourceType == "siri-vm" {
+		if preferred := identifiers.PreferredSiriDirection(journeys, information["DirectionRef"]); len(preferred) > 0 {
+			journeys = preferred
+		}
+	}
+	if history != nil && history.RecordedAt.After(observed) {
+		history = nil
+	}
+	// Share the projection, never the stop mapping, between repeated runs.
+	shapes := make(map[string]journeyPositionMatch)
 	const geometryBatchSize = 16
 	candidates := make([]locationJourneyCandidate, 0, 8)
 	for batch := range slices.Chunk(journeys, geometryBatchSize) {
 		ok, _ := hydrateJourneyTracksWithCache(batch...)
 		if !ok {
 			// An incomplete database read can hide another plausible match.
-			return ""
+			return "", errors.New("incomplete journey track lookup")
 		}
 		for _, journey := range batch {
-			match, ok := matchJourneyProgress(journey, location)
-			if ok && match.DistanceMetres <= locationCandidateDistanceMetres {
-				candidates = append(candidates, locationJourneyCandidate{
-					journeyID: journey.PrimaryIdentifier,
-					distance:  match.DistanceMetres,
-					score:     scoreLocationCandidate(match.DistanceMetres, match.JourneyProgress, journey.PrimaryIdentifier, history),
-				})
+			match, ok := shapes[journey.TrackRef]
+			if !ok || hasLegShape(journey) {
+				match, ok = matchJourneyProgress(journey, location)
+				if ok && match.UsedGlobalTrack && journey.TrackRef != "" {
+					shapes[journey.TrackRef] = match
+				}
+			}
+			if !ok || match.DistanceMetres > locationCandidateDistanceMetres {
+				continue
+			}
+			if match.UsedGlobalTrack && !observed.IsZero() {
+				complete, err := hydrateDestinationStops(journey)
+				if err != nil {
+					return "", err
+				}
+				match.PathIndex = -1
+				if complete {
+					match.PathIndex, match.LegProgress = pathForGlobalProgress(journey, match.JourneyProgress)
+				}
+			}
+			score := scoreLocationCandidate(match.DistanceMetres, match.JourneyProgress, journey.PrimaryIdentifier, history)
+			if history != nil && history.Block != "" && history.Block == journey.OtherIdentifiers["BlockNumber"] && history.JourneyID != journey.PrimaryIdentifier && history.Progress >= 0.9 && match.JourneyProgress <= 0.15 {
+				score -= 15
+			}
+			day := *serviceDate
+			if day.IsZero() {
+				day = identifiers.GTFSServiceDate(journey, observed)
+			}
+			penalty, timed := schedulePenalty(journey, day, observed, match)
+			candidates = append(candidates, locationJourneyCandidate{journeyID: journey.PrimaryIdentifier, distance: match.DistanceMetres, score: score, penalty: penalty, timed: timed})
+		}
+	}
+	winner := selectLocationCandidate(candidates)
+	if winner != "" && serviceDate.IsZero() {
+		for _, j := range journeys {
+			if j.PrimaryIdentifier == winner {
+				*serviceDate = identifiers.GTFSServiceDate(j, observed)
+				break
 			}
 		}
 	}
-	return selectLocationCandidate(candidates)
+	return winner, nil
 }
 
-func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceType string, information map[string]string) ([]*ctdf.Journey, error) {
+func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceType string, information map[string]string, observed time.Time) ([]*ctdf.Journey, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.LocationCandidateQuery, time.Since(started)) }()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	// Screen broad results without decoding every call's track reference. Those
 	// references are loaded in a second, narrower query after date and journey
 	// structure checks leave at most maxLocationCandidates rows.
 	projection := bson.M{
 		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
-		"departuretime": 1, "departuretimezone": 1,
+		"departuretime": 1, "departuretimezone": 1, "datasource.originalformat": 1, "direction": 1, "otheridentifiers.BlockNumber": 1,
 		"calls.stopref": 1, "calls.start": 1, "calls.end": 1,
 		"calls.arrival": 1, "calls.departure": 1,
 	}
 	query := bson.M{
 		"serviceref": bson.M{"$in": serviceIDs},
+	}
+	if !observed.IsZero() {
+		dates := []time.Time{serviceDate}
+		if serviceDate.IsZero() {
+			utc := observed.UTC().Truncate(24 * time.Hour)
+			dates = []time.Time{utc.AddDate(0, 0, -2), utc.AddDate(0, 0, -1), utc, utc.AddDate(0, 0, 1), utc.AddDate(0, 0, 2)}
+		}
+		query["$or"] = bson.A{bson.M{"availability": nil}, departuregraph.ServiceDateMongoFilter(dates)}
 	}
 	if sourceType == "siri-vm" {
 		if origin := locationSIRIStopRef(information["OriginRef"]); origin != "" {
@@ -118,10 +183,14 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 			return nil, nil
 		}
 		var journey ctdf.Journey
-		if err := cursor.Decode(&journey); err != nil || journey.PrimaryIdentifier == "" {
-			continue
+		if err := cursor.Decode(&journey); err != nil {
+			return nil, err
 		}
-		if !locationJourneyIsCandidate(&journey, serviceDate, sourceType, information) {
+		day := serviceDate
+		if day.IsZero() {
+			day = identifiers.GTFSServiceDate(&journey, observed)
+		}
+		if day.IsZero() || !locationJourneyIsCandidate(&journey, day, sourceType, information) || !plausibleRun(&journey, day, observed) {
 			continue
 		}
 		journeys = append(journeys, &journey)
@@ -137,10 +206,10 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 	if len(journeys) == 0 {
 		return journeys, nil
 	}
-	return loadLocationCandidatePaths(ctx, query, journeys, serviceDate, sourceType, information)
+	return loadLocationCandidatePaths(ctx, query, journeys, serviceDate, observed, sourceType, information)
 }
 
-func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []*ctdf.Journey, serviceDate time.Time, sourceType string, information map[string]string) ([]*ctdf.Journey, error) {
+func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []*ctdf.Journey, serviceDate, observed time.Time, sourceType string, information map[string]string) ([]*ctdf.Journey, error) {
 	candidateIDs := make(map[string]struct{}, len(candidates))
 	ids := make([]string, 0, len(candidates))
 	for _, journey := range candidates {
@@ -160,7 +229,7 @@ func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []
 	// checks so a concurrent import cannot pair old calls with new track refs.
 	projection := bson.M{
 		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
-		"departuretime": 1, "departuretimezone": 1,
+		"departuretime": 1, "departuretimezone": 1, "datasource.originalformat": 1, "direction": 1, "otheridentifiers.BlockNumber": 1,
 		"calls.stopref": 1, "calls.start": 1, "calls.end": 1, "calls.outgoing.trackref": 1,
 		"calls.arrival": 1, "calls.departure": 1,
 	}
@@ -179,7 +248,11 @@ func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []
 		if err := cursor.Decode(&journey); err != nil {
 			return nil, err
 		}
-		if _, found := candidateIDs[journey.PrimaryIdentifier]; !found || !locationJourneyIsCandidate(&journey, serviceDate, sourceType, information) {
+		day := serviceDate
+		if day.IsZero() {
+			day = identifiers.GTFSServiceDate(&journey, observed)
+		}
+		if _, found := candidateIDs[journey.PrimaryIdentifier]; !found || day.IsZero() || !locationJourneyIsCandidate(&journey, day, sourceType, information) || !plausibleRun(&journey, day, observed) {
 			continue
 		}
 		journeys = append(journeys, &journey)
@@ -193,6 +266,9 @@ func loadLocationCandidatePaths(ctx context.Context, query bson.M, candidates []
 func locationJourneyIsCandidate(journey *ctdf.Journey, serviceDate time.Time, sourceType string, information map[string]string) bool {
 	if journey == nil || journey.PrimaryIdentifier == "" || (journey.Availability != nil && !journey.Availability.MatchDate(serviceDate)) ||
 		len(journey.Calls) == 0 || journey.ValidatePath() != nil {
+		return false
+	}
+	if sourceType == "GTFS-RT" && information["DirectionID"] != "" && journey.Direction != "" && information["DirectionID"] != journey.Direction {
 		return false
 	}
 	if sourceType == "siri-vm" && !locationJourneyMatchesSiriEndpoints(journey, locationSIRIStopRef(information["OriginRef"]), locationSIRIStopRef(information["DestinationRef"])) {
@@ -300,7 +376,7 @@ func parseLocationClock(value string) (int, bool) {
 
 func clockMinutes(value time.Time, timezone string) int {
 	if timezone != "" {
-		if location, err := time.LoadLocation(timezone); err == nil {
+		if location, err := identifiers.ScheduleLocation(timezone); err == nil {
 			value = value.In(location)
 		}
 	}
@@ -365,26 +441,89 @@ func locationJourneyMatchesSiriEndpoints(journey *ctdf.Journey, origin, destinat
 	return false
 }
 
-func (consumer *BatchConsumer) locationCandidateServiceIDs(sourceType string, information map[string]string, observedAt time.Time) []string {
+func (consumer *BatchConsumer) locationCandidateServiceIDs(sourceType string, information map[string]string, observedAt time.Time) ([]string, error) {
 	if sourceType == "siri-vm" {
 		identifier := identifiers.SiriVM{IdentifyingInformation: information, CurrentTime: observedAt}
-		services, _ := identifier.IdentifyServices()
-		return services
+		services, err := identifier.IdentifyServices()
+		if identifiers.IsJourneyMiss(err) {
+			return nil, nil
+		}
+		return services, err
 	}
-	serviceID := consumer.identifyService(sourceType, information)
-	if serviceID == "" {
-		return nil
+	serviceID, err := identifyService(sourceType, information)
+	if identifiers.IsJourneyMiss(err) {
+		return nil, nil
 	}
-	return []string{serviceID}
+	if err != nil {
+		return nil, err
+	}
+	return []string{serviceID}, nil
 }
 
 func selectLocationCandidate(candidates []locationJourneyCandidate) string {
 	if len(candidates) == 0 {
 		return ""
 	}
+	// Missing clock or leg data is not evidence of being on time.
+	if !slices.ContainsFunc(candidates, func(c locationJourneyCandidate) bool { return !c.timed }) {
+		for i := range candidates {
+			candidates[i].score += candidates[i].penalty
+		}
+	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].score < candidates[j].score })
 	if len(candidates) > 1 && candidates[1].score-candidates[0].score < locationCandidateMarginMetres {
 		return ""
 	}
 	return candidates[0].journeyID
+}
+
+func hasLegShape(j *ctdf.Journey) bool {
+	for origin := range j.LegCalls() {
+		if origin.Outgoing != nil && len(origin.Outgoing.Track) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func scheduledClock(j *ctdf.Journey, date, clock time.Time) time.Time {
+	if clock.IsZero() || clock.Year() > 1 {
+		return clock
+	}
+	loc, err := identifiers.ScheduleLocation(j.DepartureTimezone)
+	if err != nil {
+		return time.Time{}
+	}
+	return serviceTimeOnDate(date, clock, loc)
+}
+
+func plausibleRun(j *ctdf.Journey, date, observed time.Time) bool {
+	if observed.IsZero() || len(j.Calls) == 0 {
+		return true
+	}
+	start := scheduledClock(j, date, j.Calls[0].Departure)
+	end := scheduledClock(j, date, j.Calls[len(j.Calls)-1].Arrival)
+	if start.IsZero() || end.IsZero() || end.Before(start) {
+		return true
+	}
+	return !observed.Before(start.Add(-10*time.Minute)) && !observed.After(end.Add(time.Hour))
+}
+
+// Timetable proximity can separate repeated trips on the same geometry.
+// Keep a neutral window for normal delays and require the usual score margin.
+func schedulePenalty(j *ctdf.Journey, date, observed time.Time, match journeyPositionMatch) (float64, bool) {
+	if observed.IsZero() || match.PathIndex < 0 {
+		return 0, false
+	}
+	from, to := j.LegEndpoints(match.PathIndex)
+	if from == nil || to == nil {
+		return 0, false
+	}
+	start, end := scheduledClock(j, date, from.Departure), scheduledClock(j, date, to.Arrival)
+	if start.IsZero() || end.IsZero() || end.Before(start) {
+		return 0, false
+	}
+	expected := start.Add(time.Duration(float64(end.Sub(start)) * match.LegProgress))
+	minutes := observed.Sub(expected).Minutes()
+	return math.Min(100, math.Max(0, math.Max(-minutes-3, minutes-10))*3), true
 }

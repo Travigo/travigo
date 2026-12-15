@@ -333,7 +333,7 @@ func TestSiriDirectionRefMapsToGTFSBooleanDirection(t *testing.T) {
 		siri, gtfs string
 	}{{"1", "0"}, {"1", "false"}, {"2", "1"}, {"2", "true"}} {
 		journey := &ctdf.Journey{PrimaryIdentifier: "mapped", Direction: test.gtfs}
-		got := preferredSiriDirection([]*ctdf.Journey{journey}, test.siri)
+		got := PreferredSiriDirection([]*ctdf.Journey{journey}, test.siri)
 		if len(got) != 1 || got[0] != journey {
 			t.Errorf("SIRI direction %q did not map to GTFS direction_id %q: %v", test.siri, test.gtfs, got)
 		}

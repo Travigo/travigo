@@ -36,6 +36,7 @@ return false
 `)
 
 type vehicleJourneyHistory struct {
+	Block      string    `json:"block,omitempty"`
 	JourneyID  string    `json:"journey_id"`
 	Progress   float64   `json:"progress"`
 	RecordedAt time.Time `json:"recorded_at"`
@@ -69,12 +70,14 @@ func loadVehicleJourneyHistory(ctx context.Context, event *VehicleUpdateEvent) *
 	return &history
 }
 
-func storeVehicleJourneyHistory(ctx context.Context, key string, recordedAt time.Time, journeyID string, progress float64) {
+func storeVehicleJourneyHistory(ctx context.Context, key string, recordedAt time.Time, journeyID string, progress float64, block string) {
 	if journeyID == "" {
 		return
 	}
 	recordedAt = recordedAt.UTC()
-	value, err := json.Marshal(vehicleJourneyHistory{JourneyID: journeyID, Progress: progress, RecordedAt: recordedAt})
+	history := vehicleJourneyHistory{JourneyID: journeyID, Progress: progress, RecordedAt: recordedAt}
+	history.Block = block
+	value, err := json.Marshal(history)
 	if err != nil {
 		return
 	}

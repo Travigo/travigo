@@ -12,13 +12,15 @@ import (
 
 const (
 	siriPositiveCacheTTL = 90 * time.Minute
-	siriNegativeCacheTTL = 10 * time.Minute
+	siriNegativeCacheTTL = 5 * time.Minute
 )
 
 var (
-	siriOperators = lookupCache[*ctdf.Operator]{limit: 512, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
-	siriServices  = lookupCache[[]string]{limit: 2048, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
-	siriJourneys  = lookupCache[string]{limit: 8192, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+	scheduleZones        = lookupCache[*time.Location]{limit: 128, ttl: 24 * time.Hour}
+	siriOperatorServices = lookupCache[[]*ctdf.Service]{limit: 64, ttl: 5 * time.Minute}
+	siriOperators        = lookupCache[*ctdf.Operator]{limit: 512, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+	siriServices         = lookupCache[[]string]{limit: 2048, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+	siriJourneys         = lookupCache[string]{limit: 8192, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
 	// Cache empty reference lookups, without retaining candidate journey paths.
 	siriReferenceMisses = lookupCache[struct{}]{limit: 8192, ttl: siriNegativeCacheTTL}
 )
@@ -116,4 +118,9 @@ func (c *lookupCache[T]) remove(key string) {
 		delete(c.entries, key)
 		c.recent.Remove(element)
 	}
+}
+
+// ScheduleLocation shares immutable IANA location data across candidate scans.
+func ScheduleLocation(name string) (*time.Location, error) {
+	return scheduleZones.get(name, func() (*time.Location, error) { return time.LoadLocation(name) })
 }

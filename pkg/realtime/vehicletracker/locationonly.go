@@ -17,7 +17,7 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 	if currentTime.IsZero() {
 		currentTime = time.Now()
 	}
-	if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, currentTime) {
+	if realtimeEventSuperseded(vehicleUpdateEvent, currentTime) {
 		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
 		return nil
 	}
@@ -26,7 +26,7 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 	if crowdingErr != nil {
 		return crowdingErr
 	}
-	if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, currentTime) {
+	if realtimeEventSuperseded(vehicleUpdateEvent, currentTime) {
 		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
 		return nil
 	}
@@ -38,13 +38,16 @@ func (consumer *BatchConsumer) updateRealtimeJourneyLocationOnly(journeyID strin
 			fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, update.Timeframe, journeyID),
 			update.Location,
 			update.Bearing,
-			currentTime,
+			positionTime(vehicleUpdateEvent),
 		)
 		telemetry.Observe(telemetry.Persistence, time.Since(start))
 		if err != nil {
 			return err
 		}
 		persisted = true
+		if vehicleUpdateEvent.SourceType == "GTFS-RT" {
+			storeGTFSJourneyOwnership(context.Background(), vehicleUpdateEvent, update.IdentifyingInformation, journeyID)
+		}
 	}
 	if persisted {
 		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventPersisted)
@@ -66,7 +69,7 @@ func (consumer *BatchConsumer) updateRealtimeJourneyCrowdingOnly(journeyID strin
 }
 
 func (consumer *BatchConsumer) tryUpdateRealtimeJourneyCrowdingOnly(journeyID string, event *VehicleUpdateEvent, currentTime time.Time) (bool, error) {
-	if realtimeEventSuperseded(event.LocalID, currentTime) {
+	if realtimeEventSuperseded(event, currentTime) {
 		return false, nil
 	}
 	update := event.VehicleLocationUpdate

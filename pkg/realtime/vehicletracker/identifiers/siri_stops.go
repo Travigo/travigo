@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
@@ -21,8 +20,7 @@ import (
 // endpoint sets the original cursor can stream results without an ID list.
 const siriStopIDLimit = 1024
 
-// Only retain small projected candidate sets. Dates, direction and aimed
-// departure are applied after lookup so different observations can share them.
+// Share projected candidates across directions and departure times on one service day.
 var siriStopCandidates = lookupCache[siriCandidateRows]{limit: 128, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
 
 const siriStopCandidateCacheMaxBytes = 512 << 10
@@ -32,6 +30,8 @@ const siriStopCandidateCacheMaxBytes = 512 << 10
 type siriStopCandidate struct {
 	PrimaryIdentifier  string
 	ServiceRef         string
+	OperatorRef        string
+	OtherIdentifiers   map[string]string
 	Direction          string
 	DepartureTime      time.Time
 	DepartureTimezone  string
@@ -39,6 +39,7 @@ type siriStopCandidate struct {
 	Availability       *ctdf.Availability
 	Calls              bson.RawValue
 
+	size       int
 	pathOnce   sync.Once
 	pathMutex  sync.RWMutex
 	pathLoaded bool
@@ -65,25 +66,50 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 	if err != nil {
 		return siriJourneyCandidates{}, err
 	}
-	key := collection.Database().Name() + "\x00" + collection.Name() + "\x00" + string(keyFields)
+	key := Publication("gb-dft-bods-gtfs-schedule-*") + "\x00" + collection.Database().Name() + "\x00" + collection.Name() + "\x00" + string(keyFields)
 	if entry, ok := siriStopCandidates.lookup(key); ok {
 		telemetry.Add(telemetry.SiriStopCandidateCacheHit, 1)
 		return entry.value.forStopEvent(key, date, exactDeparture, direction, originString(origin), originString(destination))
 	}
-	value, err, _ := siriStopCandidates.loads.Do(key, func() (any, error) {
+	dayKey := key + "\x00" + date.Format(ctdf.YearMonthDayFormat)
+	if entry, ok := siriStopCandidates.lookup(dayKey); ok {
+		telemetry.Add(telemetry.SiriStopCandidateCacheHit, 1)
+		return entry.value.forStopEvent(dayKey, date, exactDeparture, direction, originString(origin), originString(destination))
+	}
+	value, err, _ := siriStopCandidates.loads.Do(dayKey, func() (any, error) {
 		if entry, ok := siriStopCandidates.lookup(key); ok {
 			telemetry.Add(telemetry.SiriStopCandidateCacheHit, 1)
 			return entry.value, nil
 		}
 
+		if entry, ok := siriStopCandidates.lookup(dayKey); ok {
+			return entry.value, nil
+		}
 		rows, err := loadSiriStopRows(collection, query["serviceref"], origin, destination)
 		if err != nil {
 			return nil, err
 		}
+		storeKey := key
+		// Large endpoint sets commonly span several weekday calendars. Discard
+		// inactive paths before charging the date-specific cache budget.
+		if rows.bytes > siriStopCandidateCacheMaxBytes && rows.count == len(rows.rows) && !rows.missingCallArrays {
+			storeKey = dayKey
+			active := rows.rows[:0]
+			for _, row := range rows.rows {
+				if row.Availability != nil && row.Availability.MatchDate(date) {
+					active = append(active, row)
+				} else {
+					rows.bytes -= row.size
+				}
+			}
+			clear(rows.rows[len(active):])
+			rows.rows = active
+			rows.count = len(active)
+		}
 		if rows.count == 0 {
-			siriStopCandidates.store(key, rows, errSiriJourney)
+			siriStopCandidates.store(storeKey, rows, errSiriJourney)
 		} else if !rows.missingCallArrays && rows.count == len(rows.rows) && rows.bytes <= siriStopCandidateCacheMaxBytes {
-			siriStopCandidates.store(key, rows, nil)
+			siriStopCandidates.store(storeKey, rows, nil)
 		} else if rows.bytes > siriStopCandidateCacheMaxBytes {
 			telemetry.Add(telemetry.SiriStopCandidateCacheOversize, 1)
 		}
@@ -95,7 +121,11 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 	if err != nil {
 		return siriJourneyCandidates{}, err
 	}
-	return value.(siriCandidateRows).forStopEvent(key, date, exactDeparture, direction, originString(origin), originString(destination))
+	result, err := value.(siriCandidateRows).forStopEvent(key, date, exactDeparture, direction, originString(origin), originString(destination))
+	if err != nil {
+		siriStopCandidates.remove(dayKey)
+	}
+	return result, err
 }
 
 func originString(value any) string {
@@ -154,12 +184,12 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 	count, err := scanSiriCandidateDocuments(collection, fetch, telemetry.SiriCandidateDocuments, func(cursor *mongo.Cursor) error {
 		row := new(siriStopCandidate)
 		if err := cursor.Decode(row); err != nil {
-			log.Error().Err(err).Msg("Failed to decode SIRI stop candidate")
-			return nil
+			return fmt.Errorf("decode SIRI stop candidate: %w", err)
 		}
 		rows.missingCallArrays = rows.missingCallArrays || row.Calls.Type != bson.TypeArray
 		rows.rows = append(rows.rows, row)
-		rows.bytes += len(cursor.Current)
+		row.size = len(cursor.Current)
+		rows.bytes += row.size
 		return nil
 	}, options.Find().SetHint("_id_"), siriCandidateProjection)
 	rows.count = count
@@ -175,7 +205,7 @@ func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, di
 		}
 		activeByID[row.PrimaryIdentifier] = row
 		candidates.available = append(candidates.available, &ctdf.Journey{
-			PrimaryIdentifier: row.PrimaryIdentifier, ServiceRef: row.ServiceRef, Direction: row.Direction,
+			PrimaryIdentifier: row.PrimaryIdentifier, ServiceRef: row.ServiceRef, Direction: row.Direction, OperatorRef: row.OperatorRef, OtherIdentifiers: row.OtherIdentifiers,
 			DepartureTime: row.DepartureTime, DepartureTimezone: row.DepartureTimezone,
 			DestinationDisplay: row.DestinationDisplay, Availability: row.Availability,
 		})
@@ -255,7 +285,7 @@ func (row *siriStopCandidate) hasCalls() bool {
 }
 
 func (rows siriCandidateRows) exactStopDeparture(candidates siriJourneyCandidates, activeByID map[string]*siriStopCandidate, aimed time.Time, direction, origin, destination string) (*ctdf.Journey, error) {
-	preferred := preferredSiriDirection(candidates.available, direction)
+	preferred := PreferredSiriDirection(candidates.available, direction)
 	if len(preferred) == 0 {
 		preferred = candidates.available
 	}
@@ -367,7 +397,8 @@ func siriStopTimeCallsConnect(calls []siriStopTimeCall, originIndex int, destina
 func findSiriStopIDs(collection *mongo.Collection, query bson.M, index string) ([]primitive.ObjectID, bool, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.SiriStopIndexQuery, time.Since(started)) }()
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	opts := options.Find().SetHint(index).SetProjection(bson.D{{Key: "_id", Value: 1}}).SetLimit(siriStopIDLimit + 1)
 	cursor, err := collection.Find(ctx, query, opts)
 	if err != nil {

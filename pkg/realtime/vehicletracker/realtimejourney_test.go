@@ -72,7 +72,7 @@ func TestTrackerUpdatePersistsLocationAndUsesTrackForHistory(t *testing.T) {
 				t.Fatal("unchanged GPS predictions would be rebuilt after date normalization")
 			}
 
-			// A handoff may select a feed with an older observation timestamp.
+			// A feed handoff must not rewind the vehicle to an older position.
 			handoffAt := recordedAt.Add(-time.Minute)
 			event.RecordedAt = handoffAt
 			event.DataSource = &ctdf.DataSourceReference{DatasetID: "gtfs"}
@@ -86,10 +86,10 @@ func TestTrackerUpdatePersistsLocationAndUsesTrackForHistory(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load journey: %v", err)
 			}
-			if !saved.ModificationDateTime.Equal(handoffAt) || saved.NextStopRef != "destination" || saved.DataSource.DatasetID != "gtfs" {
+			if !saved.ModificationDateTime.Equal(recordedAt) || saved.NextStopRef != "destination" || saved.DataSource.DatasetID != "siri" {
 				t.Fatalf("unexpected saved journey timestamp %v and next stop %q", saved.ModificationDateTime, saved.NextStopRef)
 			}
-			if saved.VehicleLocationObservedAt == nil || !saved.VehicleLocationObservedAt.Equal(handoffAt) || saved.VehicleLocation.Coordinates[0] != 0 {
+			if saved.VehicleLocationObservedAt == nil || !saved.VehicleLocationObservedAt.Equal(recordedAt) || saved.VehicleLocation.Coordinates[0] != 0.002 {
 				t.Fatalf("unexpected saved position %+v at %v", saved.VehicleLocation, saved.VehicleLocationObservedAt)
 			}
 			history := loadVehicleJourneyHistory(ctx, event)
@@ -112,13 +112,13 @@ func TestVehicleHistoryOrdersLegacyAndUTCObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	storeVehicleJourneyHistory(ctx, key, at.Add(-time.Second), "older", 0)
+	storeVehicleJourneyHistory(ctx, key, at.Add(-time.Second), "older", 0, "")
 	legacy, err := redis_client.Client.Get(ctx, key).Result()
 	if err != nil || legacy != `{"journey_id":"legacy","recorded_at":"2026-11-10T13:00:00+01:00"}` {
 		t.Fatalf("older observation replaced offset timestamp: %s (%v)", legacy, err)
 	}
-	storeVehicleJourneyHistory(ctx, key, at.Add(time.Nanosecond), "newer", 0)
-	storeVehicleJourneyHistory(ctx, key, at, "older", 0)
+	storeVehicleJourneyHistory(ctx, key, at.Add(time.Nanosecond), "newer", 0, "")
+	storeVehicleJourneyHistory(ctx, key, at, "older", 0, "")
 	var history vehicleJourneyHistory
 	value, err := redis_client.Client.Get(ctx, key).Bytes()
 	if err != nil || json.Unmarshal(value, &history) != nil || history.JourneyID != "newer" {
@@ -197,9 +197,10 @@ func TestTrackerSavesPredictionsWithoutRequiringPastStops(t *testing.T) {
 			if tc.gps {
 				event.VehicleLocationUpdate.Location = ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
 			}
-			for _, ref := range []string{"a", "b", "a", "c"} {
+			for index, ref := range []string{"a", "b", "a", "c"} {
 				event.VehicleLocationUpdate.StopUpdates = append(event.VehicleLocationUpdate.StopUpdates, VehicleLocationEventStopUpdate{
-					StopID: ref, ArrivalTime: time.Unix(0, 0), DepartureTime: time.Unix(0, 0),
+					StopID: ref, JourneyStopIndex: index, HasJourneyStopIndex: true,
+					HasArrivalOffset: true, HasDepartureOffset: tc.arrivalExtra == 0,
 					ArrivalOffset: tc.delay + tc.arrivalExtra, DepartureOffset: tc.delay,
 				})
 			}
@@ -289,5 +290,82 @@ func TestStopPredictionTimeUsesServiceDateAndTimezone(t *testing.T) {
 	absolute := time.Date(2026, 3, 29, 4, 0, 0, 0, time.UTC)
 	if got := stopPredictionTime(absolute, clock, 300, day, location); !got.Equal(absolute) {
 		t.Fatalf("absolute prediction changed to %v", got)
+	}
+}
+
+func TestTripDelayPersistsAndYieldsToProvider(t *testing.T) {
+	setupIdentificationTestRedis(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	date := now.Truncate(24 * time.Hour)
+	clock := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Add(now.Sub(date))
+	j := &ctdf.Journey{PrimaryIdentifier: "run", ServiceRef: "route", DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{
+		{StopRef: "A", Start: true, Departure: clock},
+		{StopRef: "B", Arrival: clock.Add(10 * time.Minute), Departure: clock.Add(11 * time.Minute)},
+		{End: true, StopRef: "C", Arrival: clock.Add(20 * time.Minute)},
+	}}
+	cached := &cachedTrackedJourney{Journey: j, journeyID: "run", StopOccurrences: journeyStopOccurrences(j), StopKeys: journeyDestinationKeys(j), matching: journeyView{journey: j, expires: now.Add(time.Hour)}}
+	consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"run": cached}}}
+	delay := int32(120)
+	u := &VehicleLocationUpdate{Timeframe: date.Format(ctdf.YearMonthDayFormat), TripDelaySeconds: &delay}
+	event := &VehicleUpdateEvent{SourceType: "GTFS-RT", DataSource: &ctdf.DataSourceReference{DatasetID: "feed"}, VehicleLocationUpdate: u, RecordedAt: now}
+	id := fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, u.Timeframe, "run")
+	check := func(want time.Time, reliability ctdf.RealtimeJourneyReliabilityType) {
+		t.Helper()
+		if err := consumer.updateRealtimeJourney("run", event); err != nil {
+			t.Fatal(err)
+		}
+		runs, err := realtimestore.TrackerCoverage(ctx, []string{id})
+		if err != nil || runs[id] == nil {
+			t.Fatal("missing snapshot", err)
+		}
+		stop := runs[id].RealtimeStop("B", 1)
+		if stop == nil || !stop.ArrivalTime.Equal(want) || runs[id].Reliability != reliability {
+			t.Fatalf("got %+v (%s), want %v (%s)", stop, runs[id].Reliability, want, reliability)
+		}
+		if c := runs[id].RealtimeStop("C", 2); reliability == ctdf.RealtimeJourneyReliabilityTripDelay {
+			if c == nil || c.ArrivalTime.IsZero() {
+				t.Fatal("missing initial forecast for C")
+			}
+		} else if c != nil && !c.ArrivalTime.IsZero() {
+			t.Fatal("partial provider update promoted the older forecast for C")
+		}
+		event.RecordedAt = event.RecordedAt.Add(time.Second)
+	}
+	check(now.Add(12*time.Minute), ctdf.RealtimeJourneyReliabilityTripDelay)
+	delay = 0
+	check(now.Add(10*time.Minute), ctdf.RealtimeJourneyReliabilityTripDelay)
+	u.TripDelaySeconds = nil
+	provider := now.Add(13 * time.Minute)
+	u.StopUpdates = []VehicleLocationEventStopUpdate{{StopID: "B", ArrivalTime: provider}}
+	check(provider, ctdf.RealtimeJourneyReliabilityExternalProvided)
+	u.StopUpdates = nil
+	u.TripDelaySeconds = &delay
+	check(provider, ctdf.RealtimeJourneyReliabilityExternalProvided)
+	u.TripDelaySeconds = nil
+	u.Location = ctdf.Location{Type: "Point", Coordinates: []float64{0, 51}}
+	check(provider, ctdf.RealtimeJourneyReliabilityExternalProvided)
+
+	// A fresh forecast and an out-of-order position can share a message.
+	older := now.Add(-time.Minute)
+	u.PositionRecordedAt = &older
+	u.Location.Coordinates = []float64{1, 51}
+	provider = now.Add(14 * time.Minute)
+	u.StopUpdates = []VehicleLocationEventStopUpdate{{StopID: "B", ArrivalTime: provider}}
+	forecastAt := event.RecordedAt
+	check(provider, ctdf.RealtimeJourneyReliabilityExternalProvided)
+	saved, err := realtimestore.FindByIdentifier(ctx, id)
+	if err != nil || saved.VehicleLocationObservedAt == nil || !saved.VehicleLocationObservedAt.Equal(forecastAt.Add(-time.Second)) || saved.VehicleLocation.Coordinates[0] != 0 {
+		t.Fatalf("mixed update rewound GPS: %+v, %v", saved, err)
+	}
+
+	// A point without a matching track or stops cannot make an old forecast fresh.
+	event.RecordedAt = now.Add(6 * time.Minute)
+	u.PositionRecordedAt = nil
+	u.StopUpdates = nil
+	check(provider, ctdf.RealtimeJourneyReliabilityExternalProvided)
+	saved, err = realtimestore.FindByIdentifier(ctx, id)
+	if err != nil || !saved.ModificationDateTime.Equal(forecastAt) {
+		t.Fatalf("unmatched fix refreshed provider forecast: %+v, %v", saved, err)
 	}
 }

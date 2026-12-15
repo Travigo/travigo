@@ -24,7 +24,7 @@ func TestVehicleEnrichmentRunsOnlyAfterJourneyCreation(t *testing.T) {
 	consumer := &BatchConsumer{
 		vehicleEnrichmentEnabled: true,
 		trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{
-			schedule.PrimaryIdentifier: {Journey: schedule, journeyID: schedule.PrimaryIdentifier},
+			schedule.PrimaryIdentifier: {Journey: schedule, journeyID: schedule.PrimaryIdentifier, StopOccurrences: journeyStopOccurrences(schedule)},
 		}},
 	}
 	event := &VehicleUpdateEvent{
@@ -33,7 +33,7 @@ func TestVehicleEnrichmentRunsOnlyAfterJourneyCreation(t *testing.T) {
 		RecordedAt: time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC),
 		VehicleLocationUpdate: &VehicleLocationUpdate{
 			Timeframe: "2026-11-21", VehicleRegistration: "AA19AAA", VehicleDataProvider: dvlaves.ProviderID, VehicleIdentifier: "15327",
-			StopUpdates: []VehicleLocationEventStopUpdate{{StopID: "destination"}},
+			StopUpdates: []VehicleLocationEventStopUpdate{{StopID: "destination", ArrivalTime: time.Date(2026, 11, 21, 12, 10, 0, 0, time.UTC)}},
 		},
 	}
 	update := func() {

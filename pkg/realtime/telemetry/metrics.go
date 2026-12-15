@@ -163,6 +163,9 @@ const (
 	DatasetEventUpdateFailed
 	DatasetEventPersisted
 	DatasetEventNoResolvedPrediction
+	DatasetEventSuppressed
+	DatasetEventCachedMiss
+	DatasetEventLookupFailed
 	DatasetEventSuperseded
 )
 
@@ -170,6 +173,9 @@ const (
 // by the source dataset ID. It lets operators distinguish queue delivery,
 // matching, and persistence outcomes without storing trip-level identifiers.
 type DatasetProcessing struct {
+	LookupFailed         int64 `json:"lookup_failed"`
+	CachedMiss           int64 `json:"cached_miss"`
+	Suppressed           int64 `json:"suppressed"`
 	Received             int64 `json:"received"`
 	Stale                int64 `json:"stale"`
 	Matched              int64 `json:"matched"`
@@ -183,6 +189,9 @@ type DatasetProcessing struct {
 }
 
 type datasetProcessingCounters struct {
+	lookupFailed                                   atomic.Int64
+	cachedMiss                                     atomic.Int64
+	suppressed                                     atomic.Int64
 	received, stale, matched, unmatched            atomic.Int64
 	noUsableUpdate, handlerSucceeded, updateFailed atomic.Int64
 	persisted, noResolvedPrediction, superseded    atomic.Int64
@@ -238,6 +247,12 @@ func RecordDatasetProcessing(datasetID string, outcome DatasetProcessingOutcome)
 		counters.persisted.Add(1)
 	case DatasetEventNoResolvedPrediction:
 		counters.noResolvedPrediction.Add(1)
+	case DatasetEventSuppressed:
+		counters.suppressed.Add(1)
+	case DatasetEventCachedMiss:
+		counters.cachedMiss.Add(1)
+	case DatasetEventLookupFailed:
+		counters.lookupFailed.Add(1)
 	case DatasetEventSuperseded:
 		counters.superseded.Add(1)
 	}
@@ -250,7 +265,10 @@ func datasetProcessingSnapshot() map[string]DatasetProcessing {
 	result := make(map[string]DatasetProcessing, len(datasetProcessingCountersByID.entries))
 	for datasetID, counters := range datasetProcessingCountersByID.entries {
 		result[datasetID] = DatasetProcessing{
-			Received: counters.received.Load(), Stale: counters.stale.Load(),
+			LookupFailed: counters.lookupFailed.Load(),
+			CachedMiss:   counters.cachedMiss.Load(),
+			Suppressed:   counters.suppressed.Load(),
+			Received:     counters.received.Load(), Stale: counters.stale.Load(),
 			Matched: counters.matched.Load(), Unmatched: counters.unmatched.Load(),
 			NoUsableUpdate: counters.noUsableUpdate.Load(), HandlerSucceeded: counters.handlerSucceeded.Load(),
 			UpdateFailed: counters.updateFailed.Load(), Persisted: counters.persisted.Load(),

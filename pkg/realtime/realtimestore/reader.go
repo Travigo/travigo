@@ -1248,3 +1248,43 @@ func (bounds realtimeJourneyBounds) contains(location ctdf.Location) bool {
 func removeRealtimeJourneyFromLocationIndex(ctx context.Context, identifier string) {
 	redis_client.Client.ZRem(ctx, realtimeJourneyLocationGeoIndexKey(), identifier)
 }
+
+// TrackerCoverage reads the exact service-day keys, including location-only
+// updates which can arrive before the first prediction snapshot.
+func TrackerCoverage(ctx context.Context, ids []string) (map[string]*ctdf.RealtimeJourney, error) {
+	runs := make(map[string]*ctdf.RealtimeJourney)
+	for start := 0; start < len(ids); start += realtimeJourneyReadBatchSize {
+		batch := ids[start:min(start+realtimeJourneyReadBatchSize, len(ids))]
+		keys := make([]string, 0, len(batch)*2)
+		for _, id := range batch {
+			keys = append(keys, realtimeJourneyDetailsKey(id), realtimeJourneyLocationKey(id))
+		}
+		values, err := redis_client.Client.MGet(ctx, keys...).Result()
+		if err != nil {
+			return nil, err
+		}
+		for n, id := range batch {
+			var run *ctdf.RealtimeJourney
+			if raw, ok := redisString(values[2*n]); ok && raw != "" {
+				run, err = decodeStoredRealtimeJourney(ctx, []byte(raw), false)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if raw, ok := redisString(values[2*n+1]); ok && raw != "" {
+				var loc storedVehicleLocation
+				if err := json.Unmarshal([]byte(raw), &loc); err != nil {
+					return nil, err
+				}
+				if run == nil {
+					run = &ctdf.RealtimeJourney{PrimaryIdentifier: id}
+				}
+				applyStoredLocation(run, loc)
+			}
+			if run != nil {
+				runs[id] = run
+			}
+		}
+	}
+	return runs, nil
+}

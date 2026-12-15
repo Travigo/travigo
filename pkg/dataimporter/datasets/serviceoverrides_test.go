@@ -19,7 +19,7 @@ func TestDatasourceOverrides(t *testing.T) {
 		for _, dataset := range source.Datasets {
 			got := source.Overrides.AliasesFor(dataset.Identifier)["gb-noc-ABLO"]
 			want := ""
-			if dataset.Format == DataSetFormatGTFSSchedule && dataset.Identifier != "gb-dft-bods-gtfs-schedule-north-west" {
+			if dataset.Format == DataSetFormatGTFSSchedule {
 				want = "gb-noc-TFLO"
 			}
 			if got != want {
@@ -82,7 +82,7 @@ func TestServiceOverridesKeepPublisherIdentityAndMergeRoutes(t *testing.T) {
 	rules := NewServiceOverrides([]DataSource{{Overrides: Overrides{ServiceMetadata: []ServiceMetadata{rename, details}}}})
 	service := ctdf.Service{
 		PrimaryIdentifier: "linked-id", OperatorRef: "operator", ServiceName: "42",
-		DataSource: &ctdf.DataSourceReference{DatasetID: "gb-dft-gb-dft-bods-gtfs-schedule-north-west"},
+		DataSource: &ctdf.DataSourceReference{DatasetID: "gb-dft-bods-gtfs-schedule-north-west"},
 		Routes:     []ctdf.Route{{Origin: "A", Destination: "B"}, {Origin: "A", Destination: "C"}},
 	}
 	var before, after strings.Builder
@@ -99,7 +99,7 @@ func TestServiceOverridesKeepPublisherIdentityAndMergeRoutes(t *testing.T) {
 	}
 	service.GenerateDeterministicID(&after)
 	if before.String() != after.String() || service.PrimaryIdentifier != "linked-id" ||
-		service.DataSource.DatasetID != "gb-dft-gb-dft-bods-gtfs-schedule-north-west" {
+		service.DataSource.DatasetID != "gb-dft-bods-gtfs-schedule-north-west" {
 		t.Fatal("publishing changed the service identity")
 	}
 }

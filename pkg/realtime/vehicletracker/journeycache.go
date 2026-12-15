@@ -13,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
+	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/options"
 	"golang.org/x/sync/singleflight"
@@ -93,8 +94,9 @@ func (consumer *BatchConsumer) getCachedTrackedJourney(journeyID string, now tim
 func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now time.Time) (*cachedTrackedJourney, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.Cache, time.Since(started)) }()
+	cacheKey := identifiers.JourneyCacheKey(journeyID)
 	cache.journeyCacheMu.Lock()
-	cachedJourney := cache.journeyCache[journeyID]
+	cachedJourney := cache.journeyCache[cacheKey]
 	if cachedJourney != nil {
 		telemetry.Add(telemetry.CacheHit, 1)
 		cache.touchJourneyCacheLocked(cachedJourney)
@@ -104,10 +106,10 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 	cache.journeyCacheMu.Unlock()
 
 	telemetry.Add(telemetry.CacheMiss, 1)
-	value, err, _ := cache.loads.Do(journeyID, func() (interface{}, error) {
+	value, err, _ := cache.loads.Do(cacheKey, func() (interface{}, error) {
 		// A previous load may have completed between the first lookup and Do.
 		cache.journeyCacheMu.Lock()
-		existing := cache.journeyCache[journeyID]
+		existing := cache.journeyCache[cacheKey]
 		if existing != nil {
 			cache.touchJourneyCacheLocked(existing)
 		}
@@ -136,7 +138,7 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 			GTFSStopSequences: journeyGTFSStopSequences(journey),
 			StopKeys:          journeyDestinationKeys(journey),
 			LastUsed:          now,
-			journeyID:         journeyID,
+			journeyID:         cacheKey,
 			// Include decoded calls, occurrence maps, and the optional matching
 			// view's copied calls. Shared stop and track caches have separate limits.
 			bytes: int64(bsonBytes)*2 + int64(len(journey.Calls))*512 + int64(schedule.EncodedSize()) + 1024,
@@ -150,7 +152,7 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		if cache.journeyCache == nil {
 			cache.journeyCache = map[string]*cachedTrackedJourney{}
 		}
-		cache.journeyCache[journeyID] = entry
+		cache.journeyCache[cacheKey] = entry
 		cache.bytes += entry.bytes
 		cache.touchJourneyCacheLocked(entry)
 		cache.pruneJourneyCacheLocked()
@@ -194,7 +196,7 @@ func loadTrackedJourney(journeyID string) (*ctdf.Journey, int, error) {
 	// Geometry and stops are hydrated lazily from their shared collections.
 	projection := options.FindOne().SetProjection(bson.M{
 		"_id": 0, "primaryidentifier": 1, "modificationdatetime": 1,
-		"availability": 1, "scheduleamendmentref": 1,
+		"availability": 1, "scheduleamendmentref": 1, "otheridentifiers.BlockNumber": 1,
 		"serviceref": 1, "operatorref": 1, "departuretime": 1, "departuretimezone": 1,
 		"destinationdisplay": 1, "replacesjourneyrefs": 1, "calls": 1,
 		"trackref": 1,

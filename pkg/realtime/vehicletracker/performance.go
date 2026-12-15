@@ -10,7 +10,7 @@ import (
 )
 
 // Process once per matched trip or location-only event, outside live-write retries.
-func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpdateEvent) {
+func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpdateEvent, cached *cachedTrackedJourney) {
 	u := event.VehicleLocationUpdate
 	if u == nil {
 		return
@@ -23,7 +23,9 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 	if err != nil {
 		return
 	}
-	cached, err := consumer.getCachedTrackedJourney(id, event.RecordedAt)
+	if cached == nil {
+		cached, err = consumer.getCachedTrackedJourney(id, event.RecordedAt)
+	}
 	if err != nil || cached == nil || cached.Journey == nil {
 		return
 	}

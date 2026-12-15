@@ -23,9 +23,11 @@ func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 	date, period := c.Query("date"), c.Query("period")
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
-	var coverage stats.RealtimeJourneyCoverage
+	var coverage any
 	var err error
 	switch {
+	case period == "live" && date == "":
+		coverage, err = stats.LiveJourneyCoverage(ctx, time.Now(), serviceID, operatorID)
 	case period == "previous3days" && date == "":
 		coverage, err = stats.PreviousJourneyCoverage(ctx, time.Now(), serviceID, operatorID)
 	case period == "":
@@ -37,7 +39,7 @@ func RealtimeJourneyCoverageRoute(c *fiber.Ctx) error {
 		}
 		coverage, err = stats.GetRealtimeJourneyCoverage(ctx, date, serviceID, operatorID)
 	default:
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "use either date or period=previous3days"})
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "use date, period=live or period=previous3days"})
 	}
 	if errors.Is(err, stats.ErrRealtimeJourneyCoverageNotFound) {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": err.Error()})

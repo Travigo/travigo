@@ -3,7 +3,9 @@ package identifiers
 import (
 	"regexp"
 	"testing"
+	"time"
 
+	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
 	"go.mongodb.org/mongo-driver/bson"
@@ -101,4 +103,98 @@ func TestSubwayDoesNotReturnPartialResultAfterCursorError(t *testing.T) {
 
 func subwayPathJourney(id, trip string) bson.D {
 	return append(subwayJourney(id, "2026-11-04", false), bson.E{Key: "otheridentifiers", Value: bson.M{"GTFS-TripID": trip}})
+}
+
+func TestRegionalTripResolution(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	trip := func(id, via, day string, delay int) bson.D {
+		clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+		return append(subwayJourney(id, day, false), bson.E{Key: "calls", Value: bson.A{
+			bson.M{"start": true, "stopref": "A", "departure": clock},
+			bson.M{"stopref": via, "arrival": clock.Add(time.Duration(10+delay) * time.Minute)},
+			bson.M{"end": true, "stopref": "C", "arrival": clock.Add(20 * time.Minute)},
+		}})
+	}
+	const date = "2026-12-15"
+	first := trip("east", "B", date, 0)
+	for _, tc := range []struct {
+		name  string
+		other bson.D
+		stops []string
+		want  string
+	}{
+		{"same calls and times", trip("west", "B", date, 0), nil, "east"},
+		{"different time", trip("west", "B", date, 2), nil, ""},
+		{"different route", trip("west", "D", date, 0), nil, ""},
+		{"ordered evidence", trip("west", "D", date, 0), []string{"A", "D", "C"}, "west"},
+		{"reversed evidence", trip("west", "D", date, 0), []string{"C", "D", "A"}, ""},
+		{"inactive alternative", trip("west", "D", "2026-12-14", 0), nil, "east"},
+	} {
+		mt.Run(tc.name, func(mt *mtest.T) {
+			old := database.Instance
+			database.Instance = &database.MongoInstance{Database: mt.DB, Client: mt.Client}
+			defer func() { database.Instance = old }()
+			for range 2 {
+				mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, tc.other, first))
+			}
+			r := GTFSRT{IdentifyingInformation: map[string]string{"TripID": "123", "TripStartDate": "20261215", "LinkedDataset": "gb-dft-bods-gtfs-schedule-*"}, StopIDs: tc.stops}
+			id, err := r.IdentifyJourney()
+			if id != tc.want || (err != nil) != (tc.want == "") {
+				mt.Fatalf("got %q, %v", id, err)
+			}
+		})
+	}
+}
+
+func TestTripCalendarAndFrequency(t *testing.T) {
+	date := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	r := GTFSRT{IdentifyingInformation: map[string]string{"TripStartTime": "25:15:00"}}
+	rows := []ctdf.Journey{
+		{PrimaryIdentifier: "inactive", Availability: &ctdf.Availability{}},
+		{PrimaryIdentifier: "other", OtherIdentifiers: map[string]string{"GTFS-TripStartTime": "25:20:00"}},
+		{PrimaryIdentifier: "wanted", OtherIdentifiers: map[string]string{"GTFS-TripStartTime": "25:15:00"}},
+	}
+	if got := r.activeTrips(rows, date); len(got) != 1 || got[0].PrimaryIdentifier != "wanted" {
+		t.Fatalf("wrong candidates %+v", got)
+	}
+}
+
+func TestRegionalSiriAndGTFSAgree(t *testing.T) {
+	clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	row := func(id string) *ctdf.Journey {
+		return &ctdf.Journey{
+			PrimaryIdentifier: id, ServiceRef: id + "-route", OperatorRef: "op",
+			OtherIdentifiers: map[string]string{"GTFS-TripID": "T", "GTFS-RouteID": "R"},
+			Calls:            []ctdf.JourneyCall{{StopRef: "A", Start: true, Departure: clock}, {StopRef: "B", End: true, Arrival: clock.Add(time.Hour)}},
+		}
+	}
+	s := SiriVM{SourceDataset: "gb-dft-bods-sirivm-all", IdentifyingInformation: map[string]string{"OriginAimedDepartureTime": "2026-12-15T10:00:00Z", "OriginRef": "A", "DestinationRef": "B"}}
+	rows := []*ctdf.Journey{row("west"), row("east")}
+	gtfs, err := (&GTFSRT{}).resolveTrips(rows)
+	if err != nil || gtfs != "east" {
+		t.Fatal(gtfs, err)
+	}
+	got, err := s.narrowJourneys(rows, true)
+	if err != nil || got.PrimaryIdentifier != gtfs {
+		t.Fatal(got, err)
+	}
+	rows[0].Calls[1].Arrival = clock.Add(45 * time.Minute)
+	if _, err := s.narrowJourneys(rows, true); err == nil {
+		t.Fatal("accepted conflicting arrival times")
+	}
+}
+
+func TestPublicationInvalidatesRegionalMappings(t *testing.T) {
+	now := time.Now()
+	versions := []ctdf.DatasetVersion{
+		{Dataset: "gb-dft-bods-gtfs-schedule-east", PublishedJourneysVersion: now},
+		{Dataset: "gb-dft-bods-gtfs-schedule-west", PublishedJourneysVersion: now.Add(-time.Hour)},
+	}
+	before := publicationKeys(versions)
+	versions[1].PublishedJourneysVersion = now.Add(-time.Minute)
+	after := publicationKeys(versions)
+	const linked = "gb-dft-bods-gtfs-schedule-*"
+	if before[linked] == after[linked] || before[versions[0].Dataset] != after[versions[0].Dataset] {
+		t.Fatal(before, after)
+	}
 }

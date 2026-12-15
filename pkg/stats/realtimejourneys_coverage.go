@@ -69,33 +69,7 @@ func journeyCoverage(ctx context.Context, end time.Time, days int, serviceID, op
 		return coverage, err
 	}
 
-	// A primary identifier takes precedence over any aliases. Ignore shared
-	// aliases that cannot be safely attributed to one service.
-	serviceByRef := make(map[string]string, len(services))
-	for _, service := range services {
-		for _, alias := range service.OtherIdentifiers {
-			if alias == "" {
-				continue
-			}
-			if current, present := serviceByRef[alias]; present && current != service.PrimaryIdentifier {
-				serviceByRef[alias] = ""
-			} else {
-				serviceByRef[alias] = service.PrimaryIdentifier
-			}
-		}
-	}
-	for _, service := range services {
-		if service.PrimaryIdentifier != "" {
-			serviceByRef[service.PrimaryIdentifier] = service.PrimaryIdentifier
-		}
-	}
-	references := make([]string, 0, len(serviceByRef))
-	for ref, service := range serviceByRef {
-		if service != "" {
-			references = append(references, ref)
-		}
-	}
-
+	serviceByRef, references := coverageServiceRefs(services)
 	return aggregateCoverage(end, days, func(date time.Time) (int64, int64, bool, error) {
 		scheduled, err := scheduledCoverageRuns(ctx, date, serviceByRef, references)
 		if err != nil {
@@ -312,4 +286,35 @@ func findCoverageIdentifier(ctx context.Context, collection *mongo.Collection, i
 		return ErrRealtimeJourneyCoverageNotFound
 	}
 	return err
+}
+
+func coverageServiceRefs(services []coverageService) (map[string]string, []string) {
+	// A primary identifier takes precedence over any aliases. Ignore shared
+	// aliases that cannot be safely attributed to one service.
+	serviceByRef := make(map[string]string, len(services))
+	for _, service := range services {
+		for _, alias := range service.OtherIdentifiers {
+			if alias == "" {
+				continue
+			}
+			if current, present := serviceByRef[alias]; present && current != service.PrimaryIdentifier {
+				serviceByRef[alias] = ""
+			} else {
+				serviceByRef[alias] = service.PrimaryIdentifier
+			}
+		}
+	}
+	for _, service := range services {
+		if service.PrimaryIdentifier != "" {
+			serviceByRef[service.PrimaryIdentifier] = service.PrimaryIdentifier
+		}
+	}
+	references := make([]string, 0, len(serviceByRef))
+	for ref, service := range serviceByRef {
+		if service != "" {
+			references = append(references, ref)
+		}
+	}
+
+	return serviceByRef, references
 }

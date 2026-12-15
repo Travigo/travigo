@@ -132,8 +132,7 @@ func resolveAlertTripChunk(dataset string, trips []alertTrip, resolved map[alert
 			"LinkedDataset": trip.dataset, "TripID": trip.id, "TripStartDate": trip.date, "TripStartTime": trip.clock,
 		}}
 		id, err := matcher.identifyJourney(telemetry.AlertJourneyQuery)
-		if err == nil || errors.Is(err, errGTFSJourneyNotFound) || errors.Is(err, nyct.ErrTripNotFound) ||
-			errors.Is(err, nyct.ErrInvalidTrip) || errors.Is(err, nyct.ErrAmbiguousTrip) {
+		if err == nil || IsJourneyMiss(err) {
 			resolved[trip] = id
 			alertTrips.store(trip.key(), id, err)
 		} else if lookupErr == nil {

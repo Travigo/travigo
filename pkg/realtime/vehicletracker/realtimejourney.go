@@ -13,36 +13,11 @@ import (
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
+	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
 
 func (consumer *BatchConsumer) updateRealtimeJourney(journeyID string, vehicleUpdateEvent *VehicleUpdateEvent) error {
-	err := consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent)
-	if errors.Is(err, realtimestore.ErrRealtimeJourneyConflict) {
-		// Only compare against the watermark of this feed's admitted stream.
-		if realtimeEventSuperseded(vehicleUpdateEvent.LocalID, vehicleUpdateEvent.RecordedAt) {
-			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
-			return nil
-		}
-		// Recompute against the winning write while this delivery is still held.
-		return consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent)
-	}
-	return err
-}
-
-func realtimeEventSuperseded(localID string, observedAt time.Time) bool {
-	if localID == "" {
-		return false
-	}
-	if observedAt.IsZero() {
-		observedAt = time.Now()
-	}
-	latest, err := redis_client.Client.HGet(context.Background(), realtimeIdentificationMappingKey(localID), "last_updated").Int64()
-	return err == nil && latest > observedAt.UnixNano()
-}
-
-func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicleUpdateEvent *VehicleUpdateEvent) error {
-	ctx := context.Background()
 	currentTime := vehicleUpdateEvent.RecordedAt
 	if currentTime.IsZero() {
 		currentTime = time.Now()
@@ -55,14 +30,47 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if err != nil {
 		return fmt.Errorf("invalid realtime timeframe %q: %w", update.Timeframe, err)
 	}
-	realtimeJourneyIdentifier := fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, update.Timeframe, journeyID)
+
 	cachedJourney, err := consumer.getCachedTrackedJourney(journeyID, currentTime)
 	if err != nil {
 		return err
 	}
-	if cachedJourney.Journey == nil {
+	if cachedJourney.Journey == nil || len(cachedJourney.Journey.Calls) == 0 {
 		return errors.New("tracked journey could not be loaded")
 	}
+	// Count a cache hit once per observation. Reusing a journey for the
+	// performance record or a write retry is not a second feed observation.
+	consumer.recordVehicleArrival(journeyID, vehicleUpdateEvent, cachedJourney)
+	err = consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent, cachedJourney, currentTime, serviceDate)
+	if errors.Is(err, realtimestore.ErrRealtimeJourneyConflict) {
+		// Only compare against the watermark of this feed's admitted stream.
+		if realtimeEventSuperseded(vehicleUpdateEvent, vehicleUpdateEvent.RecordedAt) {
+			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
+			return nil
+		}
+		// Recompute against the winning write while this delivery is still held.
+		return consumer.tryUpdateRealtimeJourney(journeyID, vehicleUpdateEvent, cachedJourney, currentTime, serviceDate)
+	}
+	return err
+}
+
+func realtimeEventSuperseded(event *VehicleUpdateEvent, observedAt time.Time) bool {
+	localID := event.LocalID
+	if localID == "" {
+		return false
+	}
+	if observedAt.IsZero() {
+		observedAt = time.Now()
+	}
+	m := admissionFor(event, event.VehicleLocationUpdate.IdentifyingInformation)
+	latest, err := redis_client.Client.HGet(context.Background(), identifiers.MappingKey(m.id), m.stream).Int64()
+	return err == nil && latest > observedAt.UnixNano()
+}
+
+func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicleUpdateEvent *VehicleUpdateEvent, cachedJourney *cachedTrackedJourney, currentTime, serviceDate time.Time) error {
+	ctx := context.Background()
+	update := vehicleUpdateEvent.VehicleLocationUpdate
+	realtimeJourneyIdentifier := fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, update.Timeframe, journeyID)
 	resolvedStopUpdates := make([]resolvedStopUpdate, 0, len(update.StopUpdates))
 	for _, stopUpdate := range update.StopUpdates {
 		resolvedStopUpdates = append(resolvedStopUpdates, resolvedStopUpdate{
@@ -114,7 +122,30 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if realtimeJourney != nil {
 		realtimestore.ApplyRailDetailed(ctx, realtimeJourney)
 	}
-	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !hasPositiveCrowdingData(cachedJourney, update) {
+	// A new feed message may include an older position alongside fresh
+	// predictions. Ignore only the stale fix, including for progress and history.
+	positionAt := positionTime(vehicleUpdateEvent)
+	if positionAt.IsZero() {
+		positionAt = currentTime
+	}
+	if update.Location.Type != "" && realtimeJourney != nil && realtimeJourney.VehicleLocationObservedAt != nil && positionAt.Before(*realtimeJourney.VehicleLocationObservedAt) {
+		withoutPosition := *update
+		withoutPosition.Location = ctdf.Location{}
+		update = &withoutPosition
+		if !hasRealtimeUpdateData(update) {
+			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventSuperseded)
+			return nil
+		}
+	}
+	tripForecast := update.TripDelaySeconds != nil && !hasTimingPredictions && update.Location.Type == "" && performanceDateValid
+	if tripForecast && realtimeJourney != nil {
+		stronger := realtimeJourney.Reliability != ctdf.RealtimeJourneyReliabilityTripDelay && len(realtimeJourney.Stops) > 0
+		if currentTime.Before(realtimeJourney.ModificationDateTime) || (stronger && currentTime.Sub(realtimeJourney.ModificationDateTime) < 5*time.Minute) {
+			// A trip-wide delay must never refresh or overwrite fresh stop predictions.
+			return nil
+		}
+	}
+	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !tripForecast && !hasPositiveCrowdingData(cachedJourney, update) {
 		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoResolvedPrediction)
 		return nil
 	}
@@ -220,7 +251,10 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	journeyStopUpdates := map[string]*ctdf.RealtimeJourneyStops{}
 	nextStopIndex := -1
 	// GPS can generate estimates when the feed supplies no stop predictions.
-	if !hasTimingPredictions && positionMatched {
+	preservePredictions := !hasTimingPredictions && realtimeJourney.Reliability == ctdf.RealtimeJourneyReliabilityExternalProvided && currentTime.Sub(realtimeJourney.ModificationDateTime) < 5*time.Minute && len(realtimeJourney.Stops) > 0
+	if preservePredictions && positionMatched {
+		nextStopIndex = historyPosition.PathIndex + 1
+	} else if !hasTimingPredictions && positionMatched {
 		pathIndex := historyPosition.PathIndex
 		origin, destination := cachedJourney.legEndpoints(journey, pathIndex)
 		nextStopIndex = pathIndex + 1
@@ -244,7 +278,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			time.Duration(int(currentPathPercentageComplete * float64(currentPathTraversalTime.Nanoseconds()))))
 
 		// Offset is how far behind or ahead the vehicle is from its positions expected time
-		offset = currentTime.Sub(currentPathPositionExpectedTime).Round(10 * time.Second)
+		offset = positionAt.Sub(currentPathPositionExpectedTime).Round(10 * time.Second)
 
 		// If the offset is too small then just turn it to zero so we can mark buses as on time
 		if absDuration(offset) <= 45*time.Second {
@@ -260,6 +294,13 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 				stopUpdate.DepartureTime = stopPredictionTime(stopUpdate.DepartureTime, time.Time{}, 0, serviceDate, journeyTimezone)
 				journeyStopUpdates[ctdf.RealtimeJourneyStopKey(stopUpdate.StopRef, stopUpdate.JourneyStopIndex)] = stopUpdate
 			}
+		}
+	} else if tripForecast {
+		realtimeJourneyReliability = ctdf.RealtimeJourneyReliabilityTripDelay
+		offset = time.Duration(*update.TripDelaySeconds) * time.Second
+		journeyStopUpdates = tripDelayForecast(journey, serviceDate, currentTime, offset)
+		if len(journeyStopUpdates) == 0 {
+			return nil
 		}
 	} else if hasTimingPredictions {
 		for _, resolved := range resolvedStopUpdates {
@@ -310,6 +351,22 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 
 		if positionMatched {
 			nextStopIndex = historyPosition.PathIndex + 1
+		}
+	}
+	// Forecast origin and freshness live on the journey. Do not let a
+	// partial replacement promote older estimates from a different source.
+	if len(journeyStopUpdates) > 0 && (realtimeJourneyReliability != realtimeJourney.Reliability || currentTime.Sub(realtimeJourney.ModificationDateTime) >= 5*time.Minute) {
+		for key, previous := range realtimeJourney.Stops {
+			if previous == nil || previous.TimeType != ctdf.RealtimeJourneyStopTimeEstimatedFuture {
+				continue
+			}
+			if previous.Occupancy == nil && previous.Platform == "" && !previous.Cancelled {
+				delete(realtimeJourney.Stops, key)
+			} else {
+				retained := *previous
+				retained.ArrivalTime, retained.DepartureTime = time.Time{}, time.Time{}
+				realtimeJourney.Stops[key] = &retained
+			}
 		}
 	}
 	clearedStopOccupancy := make(map[string]struct{})
@@ -382,7 +439,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		}
 		realtimeJourney.Stops[key] = stop
 	}
-	if nextStopIndex < 0 && (hasTimingPredictions || positionMatched) && len(journeyStopUpdates) > 0 {
+	if nextStopIndex < 0 && (hasTimingPredictions || positionMatched || tripForecast) && len(journeyStopUpdates) > 0 {
 		inferred := nextStopAt(realtimeJourney, cachedJourney.StopOccurrences, serviceDate, journeyTimezone, currentTime)
 		// Time estimates alone must not move a tracked run backwards.
 		if realtimeJourney.NextStopRef == "" || inferred >= realtimeJourney.NextStopIndex {
@@ -401,7 +458,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		}
 	}
 
-	if realtimeJourney.ModificationDateTime.IsZero() || currentTime.After(realtimeJourney.ModificationDateTime) {
+	// An unmatched GPS fix or occupancy change cannot refresh old forecasts.
+	refreshTiming := newRealtimeJourney || hasTimingPredictions || tripForecast || (positionMatched && !preservePredictions)
+	if refreshTiming && (realtimeJourney.ModificationDateTime.IsZero() || currentTime.After(realtimeJourney.ModificationDateTime)) {
 		realtimeJourney.ModificationDateTime = currentTime
 	}
 	if crowdingFresh {
@@ -425,7 +484,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 
 	snapshot.Journey = realtimeJourney
 	if update.Location.Type != "" {
-		_ = snapshot.SetLocation(update.Location, update.Bearing, currentTime)
+		if err := snapshot.SetLocation(update.Location, update.Bearing, positionAt); err != nil {
+			return err
+		}
 	}
 	persistenceStarted := time.Now()
 	saveErr := realtimestore.SaveVehicleTrackerSnapshot(ctx, snapshot, cachedJourney.schedule)
@@ -437,6 +498,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		return saveErr
 	}
 	recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventPersisted)
+	if vehicleUpdateEvent.SourceType == "GTFS-RT" && update.Location.Type == "Point" {
+		storeGTFSJourneyOwnership(ctx, vehicleUpdateEvent, update.IdentifyingInformation, journeyID)
+	}
 	if railOccupancyChanged {
 		if update.ClearRailCarriageOccupancy || vehicleChanged {
 			if err := realtimestore.ClearRailDetailedLoadingSourceAt(ctx, realtimeJourneyIdentifier, sourceID, currentTime); err != nil {
@@ -452,13 +516,34 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	telemetry.CommittedEvent(currentTime)
 
 	if historyKey != "" && historyPosition.HasTrackMatch {
-		storeVehicleJourneyHistory(ctx, historyKey, currentTime, journeyID, historyPosition.JourneyProgress)
+		storeVehicleJourneyHistory(ctx, historyKey, positionAt, journeyID, historyPosition.JourneyProgress, journey.OtherIdentifiers["BlockNumber"])
 	}
 	return nil
 }
 
+func tripDelayForecast(j *ctdf.Journey, date, now time.Time, delay time.Duration) map[string]*ctdf.RealtimeJourneyStops {
+	result := make(map[string]*ctdf.RealtimeJourneyStops)
+	loc, err := identifiers.ScheduleLocation(j.DepartureTimezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	for index, call := range j.StopCalls() {
+		arrival := stopPredictionTime(time.Time{}, call.Arrival, int(delay/time.Second), date, loc)
+		departure := stopPredictionTime(time.Time{}, call.Departure, int(delay/time.Second), date, loc)
+		if call.End {
+			departure = arrival
+		}
+		if arrival.Before(now) && departure.Before(now) {
+			continue
+		}
+		key := ctdf.RealtimeJourneyStopKey(call.StopRef, index)
+		result[key] = &ctdf.RealtimeJourneyStops{StopRef: call.StopRef, JourneyStopIndex: index, TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture, ArrivalTime: arrival, DepartureTime: departure}
+	}
+	return result
+}
+
 func hasRealtimeUpdateData(update *VehicleLocationUpdate) bool {
-	return update != nil && (len(update.StopUpdates) > 0 || len(update.ActualStopUpdates) > 0 || update.Location.Type != "" ||
+	return update != nil && (update.TripDelaySeconds != nil || len(update.StopUpdates) > 0 || len(update.ActualStopUpdates) > 0 || update.Location.Type != "" ||
 		hasRealtimeOccupancyData(update.Occupancy) || hasRailCarriageData(update) || update.ClearVehicleOccupancy)
 }
 
