@@ -9,6 +9,7 @@ import (
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/departuregraph"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -58,9 +59,6 @@ var errSiriStopScanRequired = errors.New("SIRI stop lookup requires a direct que
 func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bson.M, exactDeparture time.Time, direction string) (siriJourneyCandidates, error) {
 	origin, hasOrigin := query["originstoprefs"]
 	destination, hasDestination := query["destinationstoprefs"]
-	if !hasOrigin || !hasDestination {
-		return getAvailableJourneys(collection, date, query, exactDeparture)
-	}
 	// Callers supply a scalar service or a single $in clause with sorted IDs.
 	keyFields, err := bson.Marshal(bson.D{{Key: "service", Value: query["serviceref"]}, {Key: "origin", Value: origin}, {Key: "destination", Value: destination}})
 	if err != nil {
@@ -85,11 +83,26 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 		if entry, ok := siriStopCandidates.lookup(dayKey); ok {
 			return entry.value, nil
 		}
-		rows, err := loadSiriStopRows(collection, query["serviceref"], origin, destination)
+		storeKey := key
+		var rows siriCandidateRows
+		err := errSiriStopScanRequired
+		if hasOrigin && hasDestination {
+			rows, err = loadSiriStopRows(collection, query["serviceref"], origin, destination)
+		}
+		if errors.Is(err, errSiriStopScanRequired) {
+			// One-sided and very busy endpoints used to decode every timetable
+			// path on every miss. Share the same lazy, bounded cache, but scope
+			// this query to the requested service day.
+			storeKey = dayKey
+			filter := departuregraph.ServiceDateMongoFilter([]time.Time{date})
+			for k, v := range query {
+				filter[k] = v
+			}
+			rows, err = readSiriStopRows(collection, filter)
+		}
 		if err != nil {
 			return nil, err
 		}
-		storeKey := key
 		// Large endpoint sets commonly span several weekday calendars. Discard
 		// inactive paths before charging the date-specific cache budget.
 		if rows.bytes > siriStopCandidateCacheMaxBytes && rows.count == len(rows.rows) && !rows.missingCallArrays {
@@ -115,9 +128,6 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 		}
 		return rows, nil
 	})
-	if errors.Is(err, errSiriStopScanRequired) {
-		return getAvailableJourneys(collection, date, query, exactDeparture)
-	}
 	if err != nil {
 		return siriJourneyCandidates{}, err
 	}
@@ -180,8 +190,12 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 		"originstoprefs":      origin,
 		"destinationstoprefs": destination,
 	}
+	return readSiriStopRows(collection, fetch, options.Find().SetHint("_id_"))
+}
+
+func readSiriStopRows(collection *mongo.Collection, filter bson.M, opts ...*options.FindOptions) (siriCandidateRows, error) {
 	var rows siriCandidateRows
-	count, err := scanSiriCandidateDocuments(collection, fetch, telemetry.SiriCandidateDocuments, func(cursor *mongo.Cursor) error {
+	count, err := scanSiriCandidateDocuments(collection, filter, telemetry.SiriCandidateDocuments, func(cursor *mongo.Cursor) error {
 		row := new(siriStopCandidate)
 		if err := cursor.Decode(row); err != nil {
 			return fmt.Errorf("decode SIRI stop candidate: %w", err)
@@ -191,7 +205,7 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 		row.size = len(cursor.Current)
 		rows.bytes += row.size
 		return nil
-	}, options.Find().SetHint("_id_"), siriCandidateProjection)
+	}, append(opts, siriCandidateProjection)...)
 	rows.count = count
 	return rows, err
 }

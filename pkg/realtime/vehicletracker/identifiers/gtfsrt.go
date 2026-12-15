@@ -305,6 +305,8 @@ func datasetIDPattern(linkedDataset string) string {
 	return strings.ReplaceAll(regexp.QuoteMeta(linkedDataset), `\*`, `.*`)
 }
 
+func IsUnknownTrip(err error) bool { return errors.Is(err, errGTFSJourneyNotFound) }
+
 func IsJourneyMiss(err error) bool {
 	return err == ErrAmbiguousTrip || err == ErrInactiveTrip || isSiriNoMatch(err) || errors.Is(err, errGTFSJourneyNotFound) || errors.Is(err, nyct.ErrTripNotFound) || errors.Is(err, nyct.ErrAmbiguousTrip) || errors.Is(err, nyct.ErrInvalidTrip)
 }

@@ -187,7 +187,7 @@ func TestMissRetryAndOwnershipExpiry(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().Add(-time.Second)
 	storeIdentificationMappingWithExpiry(ctx, "run", "N/A", now, identificationMissTTL, false, "old")
-	for evidence, want := range map[string]string{"old": "suppressed", "new": "missing", "": "suppressed"} {
+	for evidence, want := range map[string]string{"old": "suppressed", "new": "suppressed", "": "suppressed"} {
 		if _, status, err := touchMapping(ctx, "run", now.Add(time.Second), "", evidence); err != nil || status != want {
 			t.Fatalf("%q: %s %v", evidence, status, err)
 		}
@@ -380,4 +380,50 @@ func TestGTFSUndatedRunThroughCache(t *testing.T) {
 			mt.Fatalf("got %d database reads", calls)
 		}
 	})
+}
+
+func TestOwnershipUsesObservationTimeThroughBacklog(t *testing.T) {
+	setupIdentificationTestRedis(t)
+	ctx := t.Context()
+	at := time.Now().Add(-4 * time.Minute)
+	info := map[string]string{"LinkedDataset": "schedule"}
+	event := &VehicleUpdateEvent{RecordedAt: at, VehicleLocationUpdate: &VehicleLocationUpdate{VehicleIdentifier: "bus", Timeframe: "2026-12-15", Location: ctdf.Location{Type: "Point", Coordinates: []float64{1, 51}}}}
+	storeGTFSJourneyOwnership(ctx, event, info, "same")
+	event.RecordedAt = at.Add(-time.Minute)
+	storeGTFSJourneyOwnership(ctx, event, info, "older")
+	storeIdentificationMapping(ctx, "siri", "same", at, identificationCacheTTL)
+	key := gtfsJourneyOwnershipKey("schedule", "bus", "2026-12-15")
+	for _, tc := range []struct {
+		age    time.Duration
+		status string
+	}{{time.Minute, "owned"}, {3 * time.Minute, "updated"}} {
+		event.RecordedAt = at.Add(tc.age)
+		if (&BatchConsumer{}).gtfsOwnsJourney(event, info, "same") != (tc.status == "owned") {
+			t.Fatal("fresh lookup", tc)
+		}
+		if _, status, err := touchMapping(ctx, "siri", event.RecordedAt, key, ""); err != nil || status != tc.status {
+			t.Fatal("cached lookup", tc, status, err)
+		}
+	}
+}
+
+func TestMissRetriesFirstPositionButNotRoutineMovement(t *testing.T) {
+	server := setupIdentificationTestRedis(t)
+	ctx := t.Context()
+	at := time.Now()
+	storeIdentificationMappingWithExpiry(ctx, "id", "N/A", at, identificationMissTTL, false, "")
+	if _, status, err := touchMapping(ctx, "id", at.Add(time.Second), "", "gps"); err != nil || status != "missing" {
+		t.Fatal(status, err)
+	}
+	storeIdentificationMappingWithExpiry(ctx, "id", "N/A", at.Add(time.Second), identificationMissTTL, false, "gps")
+	for _, lon := range []float64{1, 1.1, 1.2} {
+		e := identificationEvidence(&VehicleLocationUpdate{Location: ctdf.Location{Type: "Point", Coordinates: []float64{lon, 51}}})
+		if _, status, err := touchMapping(ctx, "id", at.Add(time.Minute), "", e); err != nil || status != "suppressed" {
+			t.Fatal(status, err)
+		}
+	}
+	server.FastForward(identificationMissTTL)
+	if _, status, err := touchMapping(ctx, "id", at.Add(identificationMissTTL), "", "gps"); err != nil || status != "missing" {
+		t.Fatal(status, err)
+	}
 }

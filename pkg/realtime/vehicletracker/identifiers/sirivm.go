@@ -198,24 +198,18 @@ func sameServiceName(left, right string) bool {
 	return len(match) == 2 && normalizeServiceName(left) == match[1]
 }
 
+func SiriServiceDate(frame string, observed time.Time) time.Time {
+	if day, err := time.Parse(ctdf.YearMonthDayFormat, frame); err == nil && day.Year() >= 2024 {
+		return day
+	}
+	if observed.IsZero() {
+		return time.Now()
+	}
+	return observed
+}
+
 func (i *SiriVM) IdentifyJourney() (string, error) {
-	if i.CurrentTime.IsZero() {
-		i.CurrentTime = time.Now()
-	}
-	currentTime := i.CurrentTime
-	// Get the relevant Journeys
-	var framedVehicleJourneyDate time.Time
-	if i.IdentifyingInformation["FramedVehicleJourneyDate"] == "" {
-		framedVehicleJourneyDate = currentTime
-	} else {
-		framedVehicleJourneyDate, _ = time.Parse(ctdf.YearMonthDayFormat, i.IdentifyingInformation["FramedVehicleJourneyDate"])
-
-		// Fallback for dodgy formatted frames
-		if framedVehicleJourneyDate.Year() < 2024 {
-			framedVehicleJourneyDate = currentTime
-		}
-	}
-
+	framedVehicleJourneyDate := SiriServiceDate(i.IdentifyingInformation["FramedVehicleJourneyDate"], i.CurrentTime)
 	info := i.IdentifyingInformation
 	var exactDeparture time.Time
 	if aimed, err := parseSiriDateTime(info["OriginAimedDepartureTime"]); err == nil {
