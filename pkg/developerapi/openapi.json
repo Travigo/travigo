@@ -343,6 +343,14 @@
           "PrimaryIdentifier": {
             "type": "string"
           },
+          "PreviousJourneyRef": {
+            "type": "string",
+            "description": "CTDF identifier of the journey that precedes this journey in the same vehicle working."
+          },
+          "NextJourneyRef": {
+            "type": "string",
+            "description": "CTDF identifier of the journey that follows this journey in the same vehicle working."
+          },
           "DepartureTime": {
             "type": "string",
             "format": "date-time"

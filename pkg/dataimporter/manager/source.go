@@ -18,6 +18,7 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/dataimporter/formats"
+	"github.com/travigo/travigo/pkg/dataimporter/formats/cif"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs"
 	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
@@ -32,6 +33,22 @@ func publisherHTTPStatusError(operation string, statusCode int, status string) e
 		return fmt.Errorf("%s: unexpected HTTP status %s: %w", operation, status, ErrDatasetSourceNotFound)
 	}
 	return fmt.Errorf("%s: unexpected HTTP status %s", operation, status)
+}
+
+// A refreshed Network Rail snapshot must bypass the main timetable's
+// refresh interval, conditional GET and hash checks in both import paths.
+func needsAssociationRefresh(ctx context.Context, dataset *datasets.DataSet, version *ctdf.DatasetVersion) (bool, error) {
+	if dataset.Format != datasets.DataSetFormatCIF || dataset.CustomConfig["networkrailassociationsource"] == "" {
+		return false, nil
+	}
+	if version == nil || version.DatasetProvidedVersion == "" {
+		return true, nil
+	}
+	current, err := cif.NetworkRailSnapshotVersion(ctx, *dataset)
+	if err != nil {
+		return false, err
+	}
+	return current == "" || current != version.DatasetProvidedVersion, nil
 }
 
 func hasPublisherGTFSVersion(dataset *datasets.DataSet) bool {
@@ -69,6 +86,12 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 		return false, "", fmt.Errorf("load dataset version: %w", err)
 	}
 	versionFound := err == nil
+	if versionFound && !forceImport {
+		forceImport, err = needsAssociationRefresh(ctx, dataset, &version)
+		if err != nil {
+			return false, "", err
+		}
+	}
 	if versionFound && shouldSkipFreshDataset(dataset, &version, forceImport, time.Now()) {
 		return false, version.ETag, nil
 	}

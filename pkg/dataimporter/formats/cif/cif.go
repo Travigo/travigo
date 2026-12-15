@@ -202,6 +202,18 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 	journeys := c.ConvertToCTDF()
 
 	log.Info().Msgf(" - %d Journeys", len(journeys))
+	var snapshotVersion string
+	if strings.TrimSpace(dataset.CustomConfig["networkrailassociationsource"]) != "" {
+		associationContext, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		defer cancel()
+		associations, version, err := readNetworkRailSnapshot(associationContext, dataset, false)
+		if err != nil {
+			return datasets.DataImportReport{}, err
+		}
+		snapshotVersion = version
+		linkedJourneys, ambiguousRefs := applyNetworkRailAssociations(journeys, associations)
+		logNetworkRailAssociationImport(len(associations), linkedJourneys, ambiguousRefs)
+	}
 
 	// Preserve enrichment from the live collection while writing the refreshed
 	// timetable into the lightly indexed raw collection.
@@ -272,7 +284,8 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 	log.Info().Int("track_refs", preservedTrackRefs).Msg("Preserved National Rail journey track references")
 
 	return datasets.DataImportReport{
-		ImportedJourneys: int(operationInsert),
+		DatasetProvidedVersion: snapshotVersion,
+		ImportedJourneys:       int(operationInsert),
 	}, nil
 }
 

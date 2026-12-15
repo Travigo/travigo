@@ -153,6 +153,10 @@ datasets:
   datasetsize: large
   sourceauthentication:
     custom: "gb-nationalrail-login"
+  customconfig:
+    networkrailassociationsource: "https://publicdatafeeds.networkrail.co.uk/ntrod/CifFileAuthenticate?type=CIF_ALL_FULL_DAILY&day=toc-full"
+    networkrailassociationusername: rail.networkRail.username
+    networkrailassociationpassword: rail.networkRail.password
   supportedobjects:
     journeys: true
 - identifier: fares

@@ -59,6 +59,12 @@ type Journey struct {
 	AmendmentStopRefs []string `json:"-" bson:",omitempty"`
 
 	Availability *Availability `groups:"internal,departureboard-cache" bson:",omitempty"`
+	// PreviousJourneyRef references the CTDF journey that precedes this one in
+	// the same vehicle working, when the source data identifies that continuation.
+	PreviousJourneyRef string `groups:"basic,detailed,web-journey" json:",omitempty" bson:",omitempty"`
+	// NextJourneyRef references the CTDF journey that follows this one in the
+	// same vehicle working, when the source data identifies that continuation.
+	NextJourneyRef string `groups:"basic,detailed,web-journey" json:",omitempty" bson:",omitempty"`
 
 	Calls               []JourneyCall `groups:"detailed,departureboard-cache,web-journey" bson:"calls"`
 	OriginStopRefs      []string      `bson:"originstoprefs,omitempty" json:"-"`

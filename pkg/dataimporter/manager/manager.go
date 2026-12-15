@@ -148,6 +148,13 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	var existingDatasetVersion *ctdf.DatasetVersion
 	datasetVersionCollection.FindOne(context.Background(), bson.M{"dataset": dataset.Identifier}).Decode(&existingDatasetVersion)
 
+	if existingDatasetVersion != nil && !forceImport {
+		refresh, err := needsAssociationRefresh(context.Background(), dataset, existingDatasetVersion)
+		if err != nil {
+			return err
+		}
+		forceImport = refresh
+	}
 	if shouldSkipFreshDataset(dataset, existingDatasetVersion, forceImport, importStartedAt) {
 		log.Info().
 			Str("dataset", dataset.Identifier).
@@ -441,6 +448,9 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		importReport, err := format.Import(*dataset, datasource)
 		if err != nil {
 			return err
+		}
+		if dataset.Format == datasets.DataSetFormatCIF {
+			datasetProvidedVersion = importReport.DatasetProvidedVersion
 		}
 		importReports = append(importReports, importReport)
 	}
