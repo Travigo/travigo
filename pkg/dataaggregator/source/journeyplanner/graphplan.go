@@ -2,6 +2,8 @@ package journeyplanner
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -14,7 +16,11 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
-const maximumRealtimePlanRecoveryAttempts = 3
+const (
+	maximumPlannerCandidates            = 20 // Also the graph service's request limit.
+	minimumPlannerRecoveryCandidates    = 8
+	maximumRealtimePlanRecoveryAttempts = 3
+)
 
 func coordinateOriginStop(location *ctdf.Location) *ctdf.Stop {
 	stop := &ctdf.Stop{PrimaryIdentifier: "coordinate-origin", PrimaryName: "Selected location", Active: true}
@@ -54,9 +60,7 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	if requestedCount <= 0 {
 		requestedCount = 5
 	}
-	if requestedCount > 20 {
-		requestedCount = 20
-	}
+	requestedCount = min(requestedCount, maximumPlannerCandidates)
 	ctx := q.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -67,9 +71,26 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	}
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
+	q.Context = ctx
+	result, err := s.planCandidates(q, requestedCount, requestedCount, 0, nil)
+	if err != nil {
+		return nil, err
+	}
+	if q.IncludeFares {
+		addFareQuotes(ctx, result.JourneyPlans, q.FareRider, q.FareMedia, q.FareAge, q.FareCards)
+	}
+	return result, nil
+}
+
+// Healthy searches keep the requested count. Only widen the graph search if
+// validation removes candidates. Retain candidate identities across passes,
+// but revalidate all of them on each pass so an invalid live leg can't survive
+// just because it was valid during the previous pass.
+func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCount, attempt int, previous []departuregraph.Plan) (*ctdf.JourneyPlanResults, error) {
+	ctx := q.Context
 	request := departuregraph.PlanRequest{
 		StartDateTime:             q.StartDateTime,
-		Count:                     requestedCount,
+		Count:                     candidateCount,
 		MaxChanges:                q.MaxChanges,
 		MaxJourneyDurationSeconds: int(q.MaxJourneyDuration / time.Second),
 		MaxTransferDistanceMetres: q.MaxTransferDistanceMetres,
@@ -101,7 +122,6 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 		if q.MaxJourneyDuration <= 0 {
 			request.StartDateTime = q.ArrivalByDateTime.Add(-12 * time.Hour)
 		}
-		request.Count = 1
 		arrivalPlan, arrivalErr := s.planArrivingBy(ctx, request, q.ArrivalByDateTime)
 		if arrivalErr != nil {
 			return nil, arrivalErr
@@ -114,6 +134,7 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	if err != nil {
 		return nil, err
 	}
+	graphResult.Plans = mergePlanCandidates(previous, graphResult.Plans)
 	journeys, err := hydrateGraphJourneys(ctx, graphResult)
 	if err != nil {
 		return nil, err
@@ -143,7 +164,6 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 		FirstPlanMillis:       graphResult.FirstPlanMillis,
 	}
 	invalidCandidates := false
-	invalidJourneyRefs := map[string]bool{}
 	for _, graphPlan := range graphResult.Plans {
 		plan := ctdf.JourneyPlan{
 			RouteItems:  make([]ctdf.JourneyPlanRouteItem, 0, len(graphPlan.Legs)),
@@ -172,29 +192,24 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 				item.Journey = journeys[leg.JourneyRef]
 				item.JourneyType = ctdf.DepartureBoardRecordTypeScheduled
 				if item.Journey == nil {
-					invalidJourneyRefs[leg.JourneyRef] = true
 					valid = false
 					break
 				}
 				if item.Journey.RealtimeJourney != nil && (item.Journey.RealtimeJourney.Cancelled || item.Journey.RealtimeJourney.SuppressesBoardAt(request.StartDateTime)) {
-					invalidJourneyRefs[leg.JourneyRef] = true
 					valid = false
 					break
 				}
 				if _, cancelled := cancelledJourneyIDs[leg.JourneyRef]; cancelled {
-					invalidJourneyRefs[leg.JourneyRef] = true
 					valid = false
 					break
 				}
 				item.ScheduledStartTime = item.StartTime
 				item.ScheduledArrivalTime = item.ArrivalTime
 				if !applyRealtimeLegTimes(&item, leg.JourneyOriginStopIndex, leg.JourneyDestinationStopIndex) {
-					invalidJourneyRefs[leg.JourneyRef] = true
 					valid = false
 					break
 				}
 				if !previousArrival.IsZero() && item.StartTime.Before(previousArrival) {
-					invalidJourneyRefs[leg.JourneyRef] = true
 					valid = false
 					break
 				}
@@ -211,10 +226,11 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 				plan.ArrivalTime = plan.RouteItems[len(plan.RouteItems)-1].ArrivalTime
 				plan.Duration = plan.ArrivalTime.Sub(plan.StartTime)
 			}
-			result.JourneyPlans = append(result.JourneyPlans, plan)
-			if len(result.JourneyPlans) >= requestedCount {
-				break
+			if !q.ArrivalByDateTime.IsZero() && plan.ArrivalTime.After(q.ArrivalByDateTime) {
+				invalidCandidates = true
+				continue
 			}
+			result.JourneyPlans = append(result.JourneyPlans, plan)
 		} else {
 			invalidCandidates = true
 		}
@@ -226,38 +242,55 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 		return result.JourneyPlans[i].ArrivalTime.Before(result.JourneyPlans[j].ArrivalTime)
 	})
 	if len(result.JourneyPlans) >= requestedCount {
-		result.SearchTruncated = false
-		result.SearchTruncatedReason = ""
-	} else if staleReferences {
-		if len(result.JourneyPlans) == 0 && len(graphResult.Plans) > 0 && q.RecoveryAttempt >= maximumRealtimePlanRecoveryAttempts {
-			return nil, fmt.Errorf("%w: every candidate plan references timetable journeys which no longer exist", departuregraph.ErrServiceUnavailable)
-		}
+		result.JourneyPlans = result.JourneyPlans[:requestedCount]
+		return result, nil
+	}
+	if staleReferences {
 		result.SearchTruncated = true
 		result.SearchTruncatedReason = "stale_graph_references"
 	} else if invalidCandidates {
 		result.SearchTruncated = true
 		result.SearchTruncatedReason = "post_hydration_filter"
 	}
-	if len(result.JourneyPlans) == 0 && len(invalidJourneyRefs) > 0 && q.RecoveryAttempt < maximumRealtimePlanRecoveryAttempts {
-		retry := q
-		retry.Context = ctx
-		retry.RecoveryAttempt++
-		seen := make(map[string]bool, len(q.ExcludedJourneyRefs)+len(invalidJourneyRefs))
-		retry.ExcludedJourneyRefs = append([]string(nil), q.ExcludedJourneyRefs...)
-		for _, ref := range retry.ExcludedJourneyRefs {
-			seen[ref] = true
+	nextCount := min(maximumPlannerCandidates, max(minimumPlannerRecoveryCandidates, candidateCount*2))
+	if invalidCandidates && nextCount > candidateCount && attempt < maximumRealtimePlanRecoveryAttempts && ctx.Err() == nil {
+		// A rejected itinerary does not prove that its journeys are unboardable.
+		// In particular, don't blacklist an onward train missed by one feeder.
+		recovered, recoveryErr := s.planCandidates(q, requestedCount, nextCount, attempt+1, graphResult.Plans)
+		if recoveryErr == nil {
+			return recovered, nil
 		}
-		for ref := range invalidJourneyRefs {
-			if !seen[ref] {
-				retry.ExcludedJourneyRefs = append(retry.ExcludedJourneyRefs, ref)
-			}
+		if len(result.JourneyPlans) == 0 && ctx.Err() == nil &&
+			!errors.Is(recoveryErr, context.Canceled) && !errors.Is(recoveryErr, context.DeadlineExceeded) {
+			return nil, recoveryErr
 		}
-		return s.JourneyPlanQuery(retry)
 	}
-	if q.IncludeFares {
-		addFareQuotes(ctx, result.JourneyPlans, q.FareRider, q.FareMedia, q.FareAge, q.FareCards)
+	if len(result.JourneyPlans) == 0 && staleReferences && len(journeys) == 0 && len(graphResult.Plans) > 0 {
+		return nil, fmt.Errorf("%w: every candidate plan references timetable journeys which no longer exist", departuregraph.ErrServiceUnavailable)
 	}
 	return result, nil
+}
+
+func mergePlanCandidates(previous, latest []departuregraph.Plan) []departuregraph.Plan {
+	if len(previous) == 0 {
+		return latest
+	}
+	combined := make([]departuregraph.Plan, 0, len(previous)+len(latest))
+	seen := make(map[string]struct{}, cap(combined))
+	for _, batch := range [][]departuregraph.Plan{latest, previous} {
+		for _, plan := range batch {
+			// The static graph payload is a small value-only struct. Dates, call
+			// indexes and walking legs matter, not just the list of journey IDs.
+			encoded, _ := json.Marshal(plan)
+			key := string(encoded)
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = struct{}{}
+			combined = append(combined, plan)
+		}
+	}
+	return combined
 }
 
 // planArrivingBy finds the latest usable departure by repeatedly asking the
@@ -310,7 +343,6 @@ func (s Source) planArrivingBy(ctx context.Context, request departuregraph.PlanR
 		return arrivalPlanResult{Request: request}, nil
 	}
 	request.StartDateTime = latest
-	request.Count = 1
 	response, err := s.JourneyGraph.Plan(ctx, request)
 	if err != nil {
 		return arrivalPlanResult{}, err

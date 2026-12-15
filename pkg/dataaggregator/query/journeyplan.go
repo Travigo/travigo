@@ -29,9 +29,6 @@ type JourneyPlan struct {
 	MaxExpandedLabels         int
 	MaxSearchDuration         time.Duration
 
-	// ExcludedJourneyRefs and RecoveryAttempt are internal planner controls used
-	// when realtime hydration invalidates a scheduled candidate. They are not
-	// exposed as public API query parameters.
+	// ExcludedJourneyRefs is the caller-supplied list of timetable journey exclusions.
 	ExcludedJourneyRefs []string
-	RecoveryAttempt     int
 }
