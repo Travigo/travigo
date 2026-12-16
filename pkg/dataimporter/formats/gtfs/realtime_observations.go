@@ -112,14 +112,14 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 	if sourceTime {
 		observedAt = event.RecordedAt.UnixNano()
 	}
-	var location []byte
 	var content [sha256.Size]byte
 	if deduplicate {
 		var typed bool
 		content, typed = typedObservationFingerprint(update, event.MessageType)
 		if !typed {
-			var err error
-			location, err = json.Marshal(update)
+			// The fallback fingerprint still uses the preexisting JSON bytes.
+			// Only the queue payload uses the wire codec.
+			location, err := json.Marshal(update)
 			if err != nil {
 				return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
 			}
@@ -143,19 +143,9 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 			return false, nil
 		}
 	}
-	if location == nil {
-		var err error
-		location, err = json.Marshal(update)
-		if err != nil {
-			return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
-		}
-	}
 	submission := *event
 	submission.SubmittedAt = now
-	payload, err := json.Marshal(struct {
-		*vehicletracker.VehicleUpdateEvent
-		VehicleLocationUpdate json.RawMessage
-	}{&submission, location})
+	payload, err := vehicletracker.EncodeRealtimeQueueEvent(&submission)
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
 	}

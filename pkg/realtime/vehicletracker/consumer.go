@@ -159,10 +159,9 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 	started := time.Now()
 	telemetry.BatchStarted(consumer.id)
 	defer func() { telemetry.Observe(telemetry.Batch, time.Since(started)); telemetry.BatchFinished(consumer.id) }()
-	payloads := batch.Payloads()
-	telemetry.Add(telemetry.Received, int64(len(payloads)))
+	telemetry.Add(telemetry.Received, int64(len(batch)))
 
-	serviceAlertOperations := make([]mongo.WriteModel, 0, len(payloads))
+	serviceAlertOperations := make([]mongo.WriteModel, 0, len(batch))
 
 	// Performance Review [Set M] [PR140] [P2] (tracker): A consumer handles up to 200 deliveries
 	// serially, including identification, cold-cache hydration, Redis, and telemetry.
@@ -171,9 +170,9 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 	// those stages, distinguish timeouts from genuine no-match results, and consider
 	// bounded work lanes keyed by journey before increasing prefetch or concurrency.
 	// Measure event age and slow-stage time, not just deliveries per batch.
-	for _, payload := range payloads {
-		var vehicleUpdateEvent *VehicleUpdateEvent
-		if err := json.Unmarshal([]byte(payload), &vehicleUpdateEvent); err != nil || vehicleUpdateEvent == nil {
+	for _, delivery := range batch {
+		vehicleUpdateEvent, err := DecodeRealtimeQueueEvent([]byte(delivery.Payload()))
+		if err != nil || vehicleUpdateEvent == nil {
 			// The whole batch is acknowledged below. A malformed payload cannot
 			// become processable through retry, so retaining it in rmq's
 			// non-expiring rejected list only leaks Redis memory.
@@ -185,8 +184,8 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventReceived)
 		}
 		telemetry.QueueWaitEvent(vehicleUpdateEvent.SubmittedAt)
-		// Legacy queue payloads have no submission time, so discard them with stale
-		// events to let pre-upgrade backlog drain promptly.
+		// Queue events without a submission time cannot safely be retained
+		// longer than the normal freshness window.
 		if vehicleUpdateEvent.SubmittedAt.IsZero() || time.Since(vehicleUpdateEvent.SubmittedAt) > maxSubmittedEventAge {
 			telemetry.Add(telemetry.Stale, 1)
 			recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventStale)

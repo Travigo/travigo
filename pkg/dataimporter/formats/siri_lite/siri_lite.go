@@ -353,7 +353,7 @@ func alertScope(references []map[string]string) string {
 }
 
 func publish(queue rmq.Queue, event *vehicletracker.VehicleUpdateEvent) error {
-	payload, err := json.Marshal(event)
+	payload, err := vehicletracker.EncodeRealtimeQueueEvent(event)
 	if err != nil {
 		return fmt.Errorf("encode SIRI Lite event: %w", err)
 	}

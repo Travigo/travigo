@@ -2,7 +2,6 @@ package gtfs
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -197,11 +196,11 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				}
 
 				updateEvent.SubmittedAt = time.Now()
-				updateEventJSON, err := json.Marshal(updateEvent)
+				payload, err := vehicletracker.EncodeRealtimeQueueEvent(&updateEvent)
 				if err != nil {
 					return datasets.DataImportReport{}, fmt.Errorf("encode GTFS-RT alert: %w", err)
 				}
-				if err := r.queue.PublishBytes(updateEventJSON); err != nil {
+				if err := r.queue.PublishBytes(payload); err != nil {
 					return datasets.DataImportReport{}, fmt.Errorf("publish GTFS-RT alert: %w", err)
 				}
 				serviceAlertCount += 1

@@ -1,7 +1,6 @@
 package vehicletracker
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -67,7 +66,7 @@ func TestServiceAlertsOnlyIdentifyJourneysForGTFSRefsWithTrips(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}))
 
 			now := time.Now()
-			payload, err := json.Marshal(VehicleUpdateEvent{
+			payload, err := EncodeRealtimeQueueEvent(&VehicleUpdateEvent{
 				LocalID: "alert", SourceType: tc.source, MessageType: VehicleUpdateEventTypeServiceAlert,
 				SubmittedAt: now, RecordedAt: now,
 				DataSource:         &ctdf.DataSourceReference{DatasetID: "realtime"},

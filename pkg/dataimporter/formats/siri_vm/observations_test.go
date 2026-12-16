@@ -1,7 +1,6 @@
 package siri_vm
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -102,8 +101,8 @@ func TestObservationBatchPreservesChangesAndPublishesLatestPosition(t *testing.T
 		t.Fatalf("published=%d repeated=%d replaced=%d, want 2, 1, 2", len(queue.LastDeliveries), batch.repeated, batch.replaced)
 	}
 	for i, payload := range queue.LastDeliveries {
-		var event vehicletracker.VehicleUpdateEvent
-		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+		event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(payload))
+		if err != nil {
 			t.Fatal(err)
 		}
 		wantLongitude := float64(i + 2)

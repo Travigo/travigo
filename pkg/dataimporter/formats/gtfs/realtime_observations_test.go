@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -32,8 +31,12 @@ func (q *observationTestQueue) PublishBytes(payloads ...[]byte) error {
 	if q.err != nil {
 		return q.err
 	}
-	q.published = vehicletracker.VehicleUpdateEvent{}
-	return json.Unmarshal(payloads[0], &q.published)
+	event, err := vehicletracker.DecodeRealtimeQueueEvent(payloads[0])
+	if err != nil {
+		return err
+	}
+	q.published = *event
+	return nil
 }
 
 func TestGTFSObservationDeduplication(t *testing.T) {
@@ -259,8 +262,8 @@ func TestBODSGTFSRealtimePublishesRegistrationForJourneyCreation(t *testing.T) {
 			if len(queue.LastDeliveries) == 0 {
 				t.Fatal("no realtime message was queued")
 			}
-			var event vehicletracker.VehicleUpdateEvent
-			if err := json.Unmarshal([]byte(queue.LastDeliveries[0]), &event); err != nil {
+			event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(queue.LastDeliveries[0]))
+			if err != nil {
 				t.Fatal(err)
 			}
 			if event.SourceType != "GTFS-RT" || event.MessageType != vehicletracker.VehicleUpdateEventTypeTrip ||
@@ -398,5 +401,78 @@ func TestGTFSObservationSnapshotReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("poll %d: published %d deliveries in %s", i+1, queue.published-before, time.Since(started))
+	}
+}
+
+func TestGTFSRealtimeQueueBinaryAlertsAndLifecycle(t *testing.T) {
+	now := time.Now()
+	dataset := datasets.DataSet{Identifier: t.Name(), LinkedDataset: "schedule"}
+	dataset.SupportedObjects.RealtimeJourneys = true
+	dataset.SupportedObjects.ServiceAlerts = true
+	datasource := &ctdf.DataSourceReference{DatasetID: dataset.Identifier}
+	trip := func(id string) *gtfsrt.TripDescriptor {
+		return &gtfsrt.TripDescriptor{TripId: proto.String(id), StartDate: proto.String(now.Format("20060102"))}
+	}
+	cancel := trip("cancelled")
+	cancel.ScheduleRelationship = gtfsrt.TripDescriptor_CANCELED.Enum()
+	position := &gtfsrt.VehiclePosition{
+		Trip: trip("occupancy"), Timestamp: proto.Uint64(uint64(now.Unix())), StopId: proto.String("clear"),
+		CurrentStopSequence: proto.Uint32(4), OccupancyStatus: gtfsrt.VehiclePosition_NO_DATA_AVAILABLE.Enum(),
+		CurrentStatus: gtfsrt.VehiclePosition_STOPPED_AT.Enum(),
+	}
+	text := func(value string) *gtfsrt.TranslatedString {
+		return &gtfsrt.TranslatedString{Translation: []*gtfsrt.TranslatedString_Translation{{Text: proto.String(value)}}}
+	}
+	feed := &gtfsrt.FeedMessage{Header: &gtfsrt.FeedHeader{GtfsRealtimeVersion: proto.String("2.0")}, Entity: []*gtfsrt.FeedEntity{
+		{Id: proto.String("notice"), Alert: &gtfsrt.Alert{
+			ActivePeriod:   []*gtfsrt.TimeRange{{Start: proto.Uint64(uint64(now.Add(-time.Minute).Unix())), End: proto.Uint64(uint64(now.Add(time.Hour).Unix()))}},
+			InformedEntity: []*gtfsrt.EntitySelector{{StopId: proto.String("clear")}},
+			HeaderText:     text("Cancellation"), DescriptionText: text("Replacement is running"),
+		}},
+		{Id: proto.String("cancelled"), TripUpdate: &gtfsrt.TripUpdate{Trip: cancel, StopTimeUpdate: []*gtfsrt.TripUpdate_StopTimeUpdate{{
+			StopId: proto.String("skipped"), ScheduleRelationship: gtfsrt.TripUpdate_StopTimeUpdate_SKIPPED.Enum(),
+			Arrival: &gtfsrt.TripUpdate_StopTimeEvent{Delay: proto.Int32(0)},
+		}}}},
+		{Id: proto.String("occupancy"), Vehicle: position},
+	}}
+	raw, err := proto.Marshal(feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := rmq.NewTestQueue("realtime-queue")
+	for range 2 {
+		if _, err := (&Realtime{reader: bytes.NewReader(raw), queue: queue}).Import(dataset, datasource); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(queue.LastDeliveries) != 6 {
+		t.Fatalf("binary switch dropped or deduplicated cancellation, alert or occupancy clear: %d deliveries", len(queue.LastDeliveries))
+	}
+	for i, wire := range queue.LastDeliveries {
+		event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(wire))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event.SubmittedAt.IsZero() || event.SourceType != "GTFS-RT" {
+			t.Fatalf("lost GTFS queue timestamp/source: %#v", event)
+		}
+		switch i % 3 {
+		case 0:
+			if a := event.ServiceAlertUpdate; event.MessageType != vehicletracker.VehicleUpdateEventTypeServiceAlert || a == nil || a.Title != "Cancellation" || len(a.IdentifyingInformation) != 1 {
+				t.Fatalf("alert lost payload or publish order: %+v", event)
+			}
+		case 1:
+			u := event.VehicleLocationUpdate
+			if u == nil || u.IdentifyingInformation["TripID"] != "cancelled" || len(u.StopUpdates) != 1 ||
+				!u.StopUpdates[0].ExcludeForecast || !u.StopUpdates[0].HasArrivalOffset || u.StopUpdates[0].ArrivalOffset != 0 {
+				t.Fatalf("cancellation/skipped-stop lifecycle payload changed: %+v", event)
+			}
+		case 2:
+			u := event.VehicleLocationUpdate
+			if u == nil || !u.ClearVehicleOccupancy || len(u.StopUpdates) != 1 || !u.StopUpdates[0].ClearOccupancy ||
+				u.StopUpdates[0].ClearOccupancyTiming != "AtStop" || !u.StopUpdates[0].HasStopSequence || u.StopUpdates[0].StopSequence != 4 {
+				t.Fatalf("stop/vehicle occupancy clear changed: %+v", event)
+			}
+		}
 	}
 }

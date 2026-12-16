@@ -168,12 +168,7 @@ func NewActualObservation(
 		}
 		transportType = string(realtimeJourney.Service.TransportType)
 	}
-	location := actualAt.Location()
-	if journey.DepartureTimezone != "" {
-		if loaded, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-			location = loaded
-		}
-	}
+	location := performanceLocation(journey.DepartureTimezone, actualAt.Location())
 	serviceDate := time.Date(realtimeJourney.JourneyRunDate.Year(), realtimeJourney.JourneyRunDate.Month(), realtimeJourney.JourneyRunDate.Day(), 0, 0, 0, 0, location)
 	boardType := ctdf.BoardTypeArrival
 	if eventType == EventDeparture {
@@ -466,15 +461,7 @@ func storeObservation(ctx context.Context, observation Observation) error {
 	stopKey := "call" + strconv.Itoa(observation.CallIndex) + "_" + observation.ScheduleFingerprint[:24]
 	basePath := "observedstops." + stopKey
 	eventPath := basePath + "." + observation.EventType
-	serviceDate, _ := time.Parse("2006-01-02", observation.ServiceDate)
-	serviceLocation := time.UTC
-	if observation.DepartureTimezone != "" {
-		if loaded, err := time.LoadLocation(observation.DepartureTimezone); err == nil {
-			serviceLocation = loaded
-		}
-	}
-	serviceMidnight := time.Date(serviceDate.Year(), serviceDate.Month(), serviceDate.Day(), 0, 0, 0, 0, serviceLocation)
-	expiresAt := serviceMidnight.AddDate(0, 0, performanceRetentionDays).UTC()
+	expiresAt := observationExpiry(observation.ServiceDate, observation.DepartureTimezone)
 	filter := bson.M{"_id": observation.RunID}
 	filter["$or"] = evidenceConditions(eventPath, event)
 	update := bson.M{

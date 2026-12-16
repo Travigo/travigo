@@ -1,7 +1,6 @@
 package siri_sx
 
 import (
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -68,7 +67,10 @@ func (s *SiriSX) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 				} else {
 					retrievedRecords += 1
 
-					successfullyPublished := SubmitToProcessQueue(s.queue, &situationElement, dataset, datasource)
+					successfullyPublished, err := SubmitToProcessQueue(s.queue, &situationElement, dataset, datasource)
+					if err != nil {
+						return datasets.DataImportReport{}, err
+					}
 
 					if successfullyPublished {
 						submittedRecords += 1
@@ -83,7 +85,7 @@ func (s *SiriSX) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 	return datasets.DataImportReport{}, nil
 }
 
-func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, dataset datasets.DataSet, datasource *ctdf.DataSourceReference) bool {
+func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (bool, error) {
 	datasource.OriginalFormat = "siri-sx"
 
 	currentTime := time.Now()
@@ -100,7 +102,7 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 	// "err == nil && validityPeriodEnd.Before(currentTime)" (drop genuinely expired alerts).
 	// Behaviour left unchanged pending user decision.
 	if err != nil && validityPeriodEnd.Before(currentTime) {
-		return false
+		return false, nil
 	}
 
 	var alertType ctdf.ServiceAlertType
@@ -170,19 +172,14 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 	}
 
 	updateEvent.SubmittedAt = time.Now()
-	updateEventJson, marshalErr := json.Marshal(updateEvent)
-	if marshalErr != nil {
-		log.Error().Err(marshalErr).Str("localID", updateEvent.LocalID).Msg("Failed to marshal SIRI-SX update event, skipping")
-		return false
+	payload, err := vehicletracker.EncodeRealtimeQueueEvent(&updateEvent)
+	if err != nil {
+		return false, fmt.Errorf("encode SIRI-SX alert %s: %w", updateEvent.LocalID, err)
 	}
-	// Performance Review [Set M] [PR051] [P1] (realtime): A failed publish still returns true, so
-	// the importer reports alerts submitted during Redis failure. Propagate enqueue
-	// errors and batch bounded groups in Import. A successfully-published version
-	// cache can also suppress unchanged snapshots before repeated downstream matching;
-	// include affected stops/services and validity changes, and never cache failures.
-	queue.PublishBytes(updateEventJson)
-
-	return true
+	if err := queue.PublishBytes(payload); err != nil {
+		return false, fmt.Errorf("publish SIRI-SX alert %s: %w", updateEvent.LocalID, err)
+	}
+	return true, nil
 }
 
 func siriSXServiceAlertHash(alertType ctdf.ServiceAlertType, title string, description string) string {

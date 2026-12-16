@@ -40,7 +40,6 @@ type pendingObservation struct {
 	event       *vehicletracker.VehicleUpdateEvent
 	run         observationRun
 	fingerprint observationFingerprint
-	location    json.RawMessage
 }
 
 type observationBatch struct {
@@ -58,7 +57,6 @@ func (b *observationBatch) add(event *vehicletracker.VehicleUpdateEvent) error {
 		event:       event,
 		run:         observationRun{event.DataSource.ProviderID, event.DataSource.DatasetID, event.LocalID},
 		fingerprint: observationFingerprint{event.RecordedAt.UTC(), sha256.Sum256(location)},
-		location:    location,
 	}
 	if index, ok := b.latest[observation.run]; ok {
 		previous := b.pending[index]
@@ -105,10 +103,7 @@ func (b *observationBatch) flush(queue rmq.Queue) error {
 	payloads := make([][]byte, 0, len(b.pending))
 	for _, observation := range b.pending {
 		observation.event.SubmittedAt = time.Now()
-		payload, err := json.Marshal(struct {
-			*vehicletracker.VehicleUpdateEvent
-			VehicleLocationUpdate json.RawMessage
-		}{observation.event, observation.location})
+		payload, err := vehicletracker.EncodeRealtimeQueueEvent(observation.event)
 		if err != nil {
 			return err
 		}
