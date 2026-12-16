@@ -301,7 +301,7 @@ datasets:
 # ODPT resource key: schedule:izuhakonebus:izhb
 - identifier: "schedule-izuhakonebus-izhb"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261201"
+  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261212"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -356,7 +356,7 @@ datasets:
 # ODPT resource key: schedule:kan-etsutransportation:alllines
 - identifier: "schedule-kan-etsutransportation-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/Kan_etsuTransportation/AllLines.zip?date=20261201"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/Kan_etsuTransportation/AllLines.zip?date=20261216"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -506,8 +506,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Kokubunji-city - Kokubunji city area bus "bun bus"
-# ODPT resource key: schedule:kokubunjicity:kokubunji-city-bunbus
 - identifier: "schedule-kokubunjicity-kokubunji-city-bunbus"
   format: "gtfs-schedule"
   source: "https://api-public.odpt.org/api/v4/files/odpt/KokubunjiCity/kokubunji_city_bunbus.zip?date=20260105"
@@ -620,7 +618,7 @@ datasets:
 # ODPT resource key: schedule:midoricity:alllines
 - identifier: "schedule-midoricity-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/MidoriCity/AllLines.zip?date=20260630"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/MidoriCity/AllLines.zip?date=20270215"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -686,7 +684,7 @@ datasets:
 # ODPT resource key: schedule:nishitokyobus:ntbus
 - identifier: "schedule-nishitokyobus-ntbus"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261216"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -979,7 +977,7 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Tosashi - 土佐市ドラゴンバス
+# Tosa City - 土佐市ドラゴンバス
 # ODPT resource key: schedule:tosacity:alllines
 - identifier: "schedule-tosacity-alllines"
   format: "gtfs-schedule"
@@ -1083,6 +1081,72 @@ datasets:
 - identifier: "schedule-kochitabi-myyubus"
   format: "gtfs-schedule"
   source: "https://api-public.odpt.org/api/v4/files/odpt/KochiTabi/myyubus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Motoyama Town Community Bus
+# ODPT resource key: schedule:kochipref:motoyamatownbus
+- identifier: "schedule-kochipref-motoyamatownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/motoyamatownbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Muroto City Community Bus
+# ODPT resource key: schedule:kochipref:murotocitybus
+- identifier: "schedule-kochipref-murotocitybus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/murotocitybus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Prefectural Ferry
+# ODPT resource key: schedule:kochipref:prefferry
+- identifier: "schedule-kochipref-prefferry"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/prefferry.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Tosashimizu City Demand Transport
+# ODPT resource key: schedule:kochipref:tosashimizucitybus
+- identifier: "schedule-kochipref-tosashimizucitybus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/tosashimizucitybus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Tsuno Town Community Bus
+# ODPT resource key: schedule:kochipref:tsunotownbus
+- identifier: "schedule-kochipref-tsunotownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/tsunotownbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Yasuda Town Community Bus
+# ODPT resource key: schedule:kochipref:yasudatownbus
+- identifier: "schedule-kochipref-yasudatownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/yasudatownbus.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -2110,7 +2174,7 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     realtimejourneys: true
-# Tosashi - 土佐市ドラゴンバス - Service alerts
+# Tosa City - 土佐市ドラゴンバス - Service alerts
 # ODPT resource key: realtime:tosacity:alllines:alert
 - identifier: "realtime-tosacity-alllines-alert"
   format: "gtfs-realtime"
@@ -2119,7 +2183,7 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     servicealerts: true
-# Tosashi - 土佐市ドラゴンバス - Trip updates
+# Tosa City - 土佐市ドラゴンバス - Trip updates
 # ODPT resource key: realtime:tosacity:alllines:trip_update
 - identifier: "realtime-tosacity-alllines-trip-update"
   format: "gtfs-realtime"
@@ -2128,7 +2192,7 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     realtimejourneys: true
-# Tosashi - 土佐市ドラゴンバス - Vehicle positions
+# Tosa City - 土佐市ドラゴンバス - Vehicle positions
 # ODPT resource key: realtime:tosacity:alllines:vehicle_position
 - identifier: "realtime-tosacity-alllines-vehicle-position"
   format: "gtfs-realtime"
