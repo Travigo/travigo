@@ -55,3 +55,52 @@ datasets:
   importdestination: realtime-queue
   supportedobjects:
     servicealerts: true
+- identifier: gtfs-realtime-trip-updates-vyg
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/trip-updates?datasource=VYG"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  refreshinterval: 2m
+  customconfig:
+    matchplatformchanges: "true"
+    servicewindowtimezone: "Europe/Oslo"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-vyg
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/vehicle-positions?datasource=VYG"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  refreshinterval: 2m
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-vyg
+  format: gtfs-realtime
+  source: "https://api.entur.io/realtime/v1/gtfs-rt/alerts?datasource=VYG"
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    alertsonly: "true"
+  supportedobjects:
+    servicealerts: true
+# Skyss Estimated Timetable stays disabled until the consumers have rolled
+# out cancellationlifecycle support. Vehicle Monitoring stays location-only.
+- identifier: siri-lite-vehicle-monitoring-sky
+  format: eu-siri-lite
+  source: "https://api.entur.io/realtime/v1/rest/vm?datasetId=SKY&maxSize=3000"
+  sourceauthentication:
+    headervalues:
+      ET-Client-Name: travigo-data-importer
+      Accept: application/json
+  refreshinterval: 2m
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    requirefullsnapshot: "true"
+    strictgtfstrip: "true"
+    maxeventage: "4m"
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true

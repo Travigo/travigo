@@ -232,7 +232,7 @@ func workingRealtime(summary *ctdf.JourneyWorkingSummary, working datedWorking, 
 		return
 	}
 	stop := live.RealtimeStop(working.originRef(), 0)
-	if stop == nil || stop.Cancelled || stop.DepartureTime.IsZero() {
+	if stop == nil || stop.IsDepartureCancelled() || stop.DepartureTime.IsZero() {
 		return
 	}
 	departure := ctdf.RealtimeTimeOnServiceDate(*summary.ScheduledDeparture, stop.DepartureTime)

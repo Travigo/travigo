@@ -202,7 +202,7 @@ func (s Source) realtimeLookup(journeys []*ctdf.Journey, serviceDate time.Time, 
 		journeyIDs = append(journeyIDs, journey.PrimaryIdentifier)
 	}
 
-	realtimeJourneysByJourneyID, err := realtimestore.FindBoardRealtimeForJourneyIDs(context.Background(), journeyIDs)
+	realtimeJourneysByJourneyID, err := realtimestore.FindBoardRealtimeForJourneyIDsOn(context.Background(), journeyIDs, serviceDate)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query realtime journeys")
 	}

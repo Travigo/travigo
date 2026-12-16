@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -255,7 +256,7 @@ func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney)
 		Reliability:                         realtimeJourney.Reliability,
 		VehicleRef:                          realtimeJourney.VehicleRef,
 		VehicleRefs:                         realtimeJourney.VehicleRefs,
-		VehicleRefObservedAt:                realtimeJourney.VehicleRefObservedAt,
+		VehicleRefObservedAt:                withDirectionalCancellationMetadata(realtimeJourney),
 		VehicleRegistration:                 realtimeJourney.VehicleRegistration,
 		Cancelled:                           realtimeJourney.Cancelled,
 		SuppressFromDepartures:              realtimeJourney.SuppressFromDepartures,
@@ -437,7 +438,7 @@ func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney 
 		Reliability:                         stored.Reliability,
 		VehicleRef:                          stored.VehicleRef,
 		VehicleRefs:                         stored.VehicleRefs,
-		VehicleRefObservedAt:                stored.VehicleRefObservedAt,
+		VehicleRefObservedAt:                withoutDirectionalCancellationMetadata(stored.VehicleRefObservedAt),
 		VehicleRegistration:                 stored.VehicleRegistration,
 		Cancelled:                           stored.Cancelled,
 		SuppressFromDepartures:              stored.SuppressFromDepartures,
@@ -554,6 +555,54 @@ func (stored *storedOperator) toCTDF() *ctdf.Operator {
 	}
 }
 
+// Preserve the existing fixed-shape details MessagePack tuple. The optional
+// internal timestamp map also carries exact per-call persisted side markers;
+// they are unpacked into typed fields and never returned as provider metadata.
+const storedArrivalCancelledPrefix = "\x00stop-arrival-cancelled:"
+const storedDepartureCancelledPrefix = "\x00stop-departure-cancelled:"
+
+func withDirectionalCancellationMetadata(realtime *ctdf.RealtimeJourney) map[string]time.Time {
+	observed := realtime.VehicleRefObservedAt
+	cloned := false
+	for key, stop := range realtime.Stops {
+		if stop == nil || (!stop.ArrivalCancelled && !stop.DepartureCancelled) {
+			continue
+		}
+		if !cloned {
+			observed = maps.Clone(observed)
+			if observed == nil {
+				observed = make(map[string]time.Time)
+			}
+			cloned = true
+		}
+		// Presence records the side state; the stored value is the snapshot
+		// revision. It is not used as a timing freshness input.
+		if stop.ArrivalCancelled {
+			observed[storedArrivalCancelledPrefix+key] = realtime.ModificationDateTime
+		}
+		if stop.DepartureCancelled {
+			observed[storedDepartureCancelledPrefix+key] = realtime.ModificationDateTime
+		}
+	}
+	return observed
+}
+
+func withoutDirectionalCancellationMetadata(observed map[string]time.Time) map[string]time.Time {
+	clean := observed
+	cloned := false
+	for key := range observed {
+		if !strings.HasPrefix(key, storedArrivalCancelledPrefix) && !strings.HasPrefix(key, storedDepartureCancelledPrefix) {
+			continue
+		}
+		if !cloned {
+			clean = maps.Clone(observed)
+			cloned = true
+		}
+		delete(clean, key)
+	}
+	return clean
+}
+
 func (stored *storedRealtimeJourney) realtimeStops() map[string]*ctdf.RealtimeJourneyStops {
 	if len(stored.Stops) == 0 {
 		return map[string]*ctdf.RealtimeJourneyStops{}
@@ -565,15 +614,20 @@ func (stored *storedRealtimeJourney) realtimeStops() map[string]*ctdf.RealtimeJo
 			continue
 		}
 
+		_, arrivalCancelled := stored.VehicleRefObservedAt[storedArrivalCancelledPrefix+key]
+		_, departureCancelled := stored.VehicleRefObservedAt[storedDepartureCancelledPrefix+key]
+
 		stops[key] = &ctdf.RealtimeJourneyStops{
-			StopRef:          stop.StopRef,
-			JourneyStopIndex: stop.JourneyStopIndex,
-			Occupancy:        stop.Occupancy,
-			Platform:         stop.Platform,
-			ArrivalTime:      stop.ArrivalTime,
-			DepartureTime:    stop.DepartureTime,
-			TimeType:         stop.TimeType,
-			Cancelled:        stop.Cancelled,
+			StopRef:            stop.StopRef,
+			JourneyStopIndex:   stop.JourneyStopIndex,
+			Occupancy:          stop.Occupancy,
+			Platform:           stop.Platform,
+			ArrivalTime:        stop.ArrivalTime,
+			DepartureTime:      stop.DepartureTime,
+			TimeType:           stop.TimeType,
+			Cancelled:          stop.Cancelled,
+			ArrivalCancelled:   arrivalCancelled,
+			DepartureCancelled: departureCancelled,
 		}
 		if stops[key].Occupancy != nil {
 			stops[key].Occupancy.ObservedAt = stop.OccupancyObservedAt

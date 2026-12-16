@@ -414,7 +414,7 @@ func boardDestinationDisplayWithRealtimeAndCalls(journey *Journey, realtimeJourn
 	terminalIndex := len(arrivalCalls) - 1
 	terminalCall := arrivalCalls[terminalIndex]
 	terminalStop := realtimeJourney.RealtimeStop(terminalCall.StopRef, terminalIndex)
-	if terminalStop == nil || !terminalStop.Cancelled {
+	if terminalStop == nil || !terminalStop.IsArrivalCancelled() {
 		return display
 	}
 
@@ -423,7 +423,7 @@ func boardDestinationDisplayWithRealtimeAndCalls(journey *Journey, realtimeJourn
 		stopRef := call.StopRef
 
 		realtimeStop := realtimeJourney.RealtimeStop(stopRef, journeyStopIndex)
-		if realtimeStop != nil && realtimeStop.Cancelled {
+		if realtimeStop.IsArrivalCancelled() {
 			continue
 		}
 
@@ -547,7 +547,7 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 						if !boardRealtimeMatchesServiceDate(journey.RealtimeJourney, dateTime) {
 							journey.RealtimeJourney = nil
 						}
-						if boardRealtimeMatchesServiceDate(prefetchedRealtimeJourney, dateTime) && (prefetchedRealtimeJourney.Cancelled || prefetchedRealtimeJourney.SuppressFromDepartures || prefetchedRealtimeJourney.IsActive()) {
+						if boardRealtimeMatchesServiceDate(prefetchedRealtimeJourney, dateTime) && (prefetchedRealtimeJourney.Cancelled || prefetchedRealtimeJourney.SuppressFromDepartures || prefetchedRealtimeJourney.HasDatedCancellationAt(time.Now()) || prefetchedRealtimeJourney.IsActive()) {
 							journey.RealtimeJourney = prefetchedRealtimeJourney
 							boardRealtime = prefetchedRealtimeJourney
 							prefetchedRealtimeAppliedCount.Add(1)
@@ -576,7 +576,8 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 
 							if realtimeJourneyStop != nil {
 								realtimeStopMatchedCount.Add(1)
-								if realtimeJourneyStop.Cancelled {
+								if (boardType.IsArrival() && realtimeJourneyStop.IsArrivalCancelled()) ||
+									(!boardType.IsArrival() && realtimeJourneyStop.IsDepartureCancelled()) {
 									departureBoardRecordType = DepartureBoardRecordTypeCancelled
 								}
 
@@ -943,13 +944,13 @@ func boardDisplayReferenceForCalls(journey *Journey, realtime *RealtimeJourney, 
 	terminalIndex := len(arrivalCalls) - 1
 	last := arrivalCalls[terminalIndex]
 	terminal := realtime.RealtimeStop(last.StopRef, terminalIndex)
-	if terminal == nil || !terminal.Cancelled {
+	if terminal == nil || !terminal.IsArrivalCancelled() {
 		return nil
 	}
 	for i := terminalIndex - 1; i >= 0; i-- {
 		call := arrivalCalls[i]
 		ref, stop := call.StopRef, call.Stop
-		if update := realtime.RealtimeStop(ref, i); update != nil && update.Cancelled {
+		if update := realtime.RealtimeStop(ref, i); update.IsArrivalCancelled() {
 			continue
 		}
 		return &BoardDisplayReference{ref, stop, false}

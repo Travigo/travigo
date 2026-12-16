@@ -138,7 +138,7 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 	var date time.Time
 	if raw := r.IdentifyingInformation["TripStartDate"]; raw != "" {
 		var err error
-		date, err = time.Parse("20060102", raw)
+		date, err = ParseGTFSServiceDate(raw)
 		if err != nil {
 			return "", ErrInactiveTrip
 		}
@@ -217,7 +217,8 @@ func (r *GTFSRT) activeTrips(rows []ctdf.Journey, date time.Time) []*ctdf.Journe
 		if date.IsZero() && !r.ObservedAt.IsZero() && GTFSServiceDate(j, r.ObservedAt).IsZero() {
 			continue
 		}
-		if j.PrimaryIdentifier == "" || (!date.IsZero() && j.Availability != nil && !j.Availability.MatchDate(date)) {
+		if j.PrimaryIdentifier == "" || (info["StrictGTFSTrip"] == "true" && j.Availability == nil) ||
+			(!date.IsZero() && j.Availability != nil && !j.Availability.MatchDate(date)) {
 			continue
 		}
 		if start := j.OtherIdentifiers["GTFS-TripStartTime"]; start != "" && info["TripStartTime"] != "" && start != info["TripStartTime"] {
@@ -376,4 +377,19 @@ func GTFSMappingID(base, route, direction string, undated bool) string {
 		return base
 	}
 	return fmt.Sprintf("%s|%d:%s|%s", base, len(route), route, direction)
+}
+
+// ParseGTFSServiceDate accepts the standard GTFS-RT YYYYMMDD date and the
+// dashed variant used by some producers. A supplied invalid date is not
+// interchangeable with an absent date.
+func ParseGTFSServiceDate(raw string) (time.Time, error) {
+	layout := "20060102"
+	if len(raw) == len("2006-01-02") {
+		layout = "2006-01-02"
+	}
+	date, err := time.Parse(layout, raw)
+	if err == nil && date.Year() < 2 {
+		return time.Time{}, fmt.Errorf("invalid GTFS service date %q", raw)
+	}
+	return date, err
 }

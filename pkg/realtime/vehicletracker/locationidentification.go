@@ -36,7 +36,8 @@ type locationJourneyCandidate struct {
 func (consumer *BatchConsumer) identifyJourneyFromLocation(event *VehicleUpdateEvent, sourceType string, information map[string]string) (string, error) {
 	// NYC explicitly permits realtime trips without a static counterpart. A
 	// nearby train must not be substituted when the trip key cannot be resolved.
-	if sourceType == "GTFS-RT" && information["LinkedDataset"] == nyct.SubwayDataset {
+	if (sourceType == "GTFS-RT" && information["LinkedDataset"] == nyct.SubwayDataset) ||
+		(sourceType == "siri-lite" && information["StrictGTFSTrip"] == "true") {
 		return "", nil
 	}
 	if event == nil || event.VehicleLocationUpdate == nil || event.VehicleLocationUpdate.Location.Type != "Point" || len(event.VehicleLocationUpdate.Location.Coordinates) < 2 {

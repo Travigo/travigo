@@ -142,6 +142,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 	}
 	identifiers := graphJourneyIdentifiers(graphResult)
 	staleReferences := len(journeys) != len(identifiers)
+	datedRealtime := graphDatedRealtime(ctx, graphResult, request.StartDateTime, realtimestore.FindBoardRealtimeForJourneyIDsOn)
 	cancelledJourneyIDs, err := graphCancelledJourneys(ctx, graphResult, request.StartDateTime, time.Now())
 	if err != nil {
 		return nil, err
@@ -193,7 +194,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 			if leg.JourneyRef != "" {
 				serviceDate := graphLegServiceDate(leg, request.StartDateTime)
 				item.ServiceDate = serviceDate
-				item.Journey = graphJourneyOnServiceDate(journeys[leg.JourneyRef], serviceDate)
+				item.Journey = graphJourneyWithDatedRealtime(journeys[leg.JourneyRef], serviceDate, datedRealtime[serviceDate][leg.JourneyRef])
 				item.JourneyType = ctdf.DepartureBoardRecordTypeScheduled
 				if item.Journey == nil {
 					valid = false
@@ -423,7 +424,13 @@ func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanRespons
 		return nil, err
 	}
 	_ = cursor.Close(ctx)
-	realtime, err := realtimestore.FindCurrentForJourneyIDs(ctx, identifiers)
+	currentIDs := make([]string, 0, len(identifiers))
+	for _, identifier := range identifiers {
+		if !realtimestore.UsesDatedSkyssRealtime(identifier) {
+			currentIDs = append(currentIDs, identifier)
+		}
+	}
+	realtime, err := realtimestore.FindCurrentForJourneyIDs(ctx, currentIDs)
 	if err == nil {
 		for identifier, realtimeJourney := range realtime {
 			if journeys[identifier] != nil {
@@ -477,6 +484,58 @@ func graphCancelledJourneys(ctx context.Context, result departuregraph.PlanRespo
 	return cancelled, nil
 }
 
+// Scope the extra dated lookup to candidates from Skyss so unrelated planner
+// searches keep their normal current-realtime lookup and Redis request budget.
+func graphDatedRealtime(ctx context.Context, result departuregraph.PlanResponse, fallback time.Time,
+	lookup func(context.Context, []string, time.Time) (map[string]*ctdf.RealtimeJourney, error),
+) map[string]map[string]*ctdf.RealtimeJourney {
+	var requested map[string]map[string]struct{}
+	for _, plan := range result.Plans {
+		for _, leg := range plan.Legs {
+			if !realtimestore.UsesDatedSkyssRealtime(leg.JourneyRef) {
+				continue
+			}
+			date := graphLegServiceDate(leg, fallback)
+			if requested == nil {
+				requested = make(map[string]map[string]struct{})
+			}
+			if requested[date] == nil {
+				requested[date] = make(map[string]struct{})
+			}
+			requested[date][leg.JourneyRef] = struct{}{}
+		}
+	}
+	if len(requested) == 0 {
+		return nil
+	}
+	resultByDate := make(map[string]map[string]*ctdf.RealtimeJourney, len(requested))
+	for date, refs := range requested {
+		ids := make([]string, 0, len(refs))
+		for id := range refs {
+			ids = append(ids, id)
+		}
+		live, err := lookup(ctx, ids, graphServiceDate(date, time.UTC))
+		if err == nil {
+			resultByDate[date] = live
+		}
+	}
+	return resultByDate
+}
+
+func graphJourneyWithDatedRealtime(journey *ctdf.Journey, serviceDate string, live *ctdf.RealtimeJourney) *ctdf.Journey {
+	if journey == nil || !realtimestore.UsesDatedSkyssRealtime(journey.PrimaryIdentifier) {
+		return graphJourneyOnServiceDate(journey, serviceDate)
+	}
+	// A retained cancellation must apply to the specific operating date;
+	// a reused timetable ID and the latest mapped realtime are not sufficient.
+	dated := *journey
+	dated.RealtimeJourney = nil
+	if live != nil && !live.JourneyRunDate.IsZero() && live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) == serviceDate {
+		dated.RealtimeJourney = live
+	}
+	return &dated
+}
+
 func graphJourneyOnServiceDate(journey *ctdf.Journey, serviceDate string) *ctdf.Journey {
 	if journey == nil || journey.RealtimeJourney == nil {
 		return journey
@@ -523,7 +582,7 @@ func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, desti
 		}
 	}
 	if stop := journey.RealtimeJourney.RealtimeStop(item.OriginStopRef, boardingIndex); stop != nil {
-		if stop.Cancelled {
+		if stop.IsDepartureCancelled() {
 			return false
 		}
 		if !stop.DepartureTime.IsZero() {
@@ -531,7 +590,7 @@ func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, desti
 		}
 	}
 	if stop := journey.RealtimeJourney.RealtimeStop(item.DestinationStopRef, destinationIndex); stop != nil {
-		if stop.Cancelled {
+		if stop.IsArrivalCancelled() {
 			return false
 		}
 		if !stop.ArrivalTime.IsZero() {

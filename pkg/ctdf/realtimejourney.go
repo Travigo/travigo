@@ -128,6 +128,41 @@ func (r *RealtimeJourney) RecordVehicleRefAt(ref string, source *DataSourceRefer
 	}
 }
 
+// This reserved key is internal to the tracker and preserves backward
+// compatibility with existing cached journey detail encodings.
+const datedCancellationDeadline = "\x00dated-cancellation-until"
+
+func (r *RealtimeJourney) SetDatedCancellationDeadline(until time.Time) {
+	observations := maps.Clone(r.VehicleRefObservedAt)
+	if observations == nil {
+		observations = make(map[string]time.Time)
+	}
+	observations[datedCancellationDeadline] = until
+	r.VehicleRefObservedAt = observations
+}
+
+func (r *RealtimeJourney) DatedCancellationDeadline() time.Time {
+	if r == nil {
+		return time.Time{}
+	}
+	return r.VehicleRefObservedAt[datedCancellationDeadline]
+}
+
+func (r *RealtimeJourney) HasDatedCancellationAt(now time.Time) bool {
+	if !now.Before(r.DatedCancellationDeadline()) {
+		return false
+	}
+	if r.Cancelled {
+		return true
+	}
+	for _, stop := range r.Stops {
+		if stop.IsArrivalCancelled() || stop.IsDepartureCancelled() {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *RealtimeJourney) SuppressesBoardAt(date time.Time) bool {
 	if r == nil || !r.SuppressFromDepartures {
 		return false
@@ -262,9 +297,21 @@ type RealtimeJourneyStops struct {
 
 	TimeType RealtimeJourneyStopTimeType `groups:"basic,web-journey,web-journey-realtime"`
 
-	Cancelled bool `groups:"basic,web-journey,web-journey-realtime"`
+	Cancelled          bool `groups:"basic,web-journey,web-journey-realtime"`
+	ArrivalCancelled   bool `json:",omitempty" groups:"basic,web-journey,web-journey-realtime"`
+	DepartureCancelled bool `json:",omitempty" groups:"basic,web-journey,web-journey-realtime"`
 
 	Occupancy *RealtimeJourneyStopOccupancy `groups:"basic,web-journey,web-journey-realtime" bson:",omitempty"`
+}
+
+// IsArrivalCancelled and IsDepartureCancelled also honour legacy whole-call
+// cancellations, including existing rail realtime snapshots.
+func (s *RealtimeJourneyStops) IsArrivalCancelled() bool {
+	return s != nil && (s.Cancelled || s.ArrivalCancelled)
+}
+
+func (s *RealtimeJourneyStops) IsDepartureCancelled() bool {
+	return s != nil && (s.Cancelled || s.DepartureCancelled)
 }
 
 func RealtimeJourneyStopKey(stopRef string, journeyStopIndex int) string {

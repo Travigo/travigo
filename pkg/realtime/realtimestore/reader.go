@@ -3,6 +3,7 @@ package realtimestore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"strconv"
@@ -54,17 +55,81 @@ func FindCurrentForJourney(ctx context.Context, journeyID string) (*ctdf.Realtim
 	return run, nil
 }
 
+// UsesDatedSkyssRealtime reports whether a timetable ID needs an exact
+// operating-day lookup instead of the latest mapping.
+func UsesDatedSkyssRealtime(journeyID string) bool {
+	return strings.HasPrefix(journeyID, "no-entur-gtfs-schedule-journey-SKY:ServiceJourney:")
+}
+
+func FindCurrentForJourneyOn(ctx context.Context, journeyID string, serviceDate time.Time) (*ctdf.RealtimeJourney, error) {
+	if id := skyssDatedJourneyID(journeyID, serviceDate); id != "" {
+		run, err := FindByIdentifier(ctx, id)
+		if err == redis.Nil {
+			return nil, nil
+		}
+		if err != nil || run == nil {
+			return run, err
+		}
+		if run.Journey == nil || run.Journey.PrimaryIdentifier != journeyID ||
+			run.JourneyRunDate.IsZero() || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate.Format(ctdf.YearMonthDayFormat) {
+			return nil, nil
+		}
+		return run, nil
+	}
+	return FindCurrentForJourney(ctx, journeyID)
+}
+
 func FindCurrentForJourneyIDs(ctx context.Context, journeyIDs []string) (map[string]*ctdf.RealtimeJourney, error) {
-	return findCurrentForJourneyIDs(ctx, journeyIDs, false)
+	return findCurrentForJourneyIDs(ctx, journeyIDs, false, time.Time{})
 }
 
 // FindBoardRealtimeForJourneyIDs retains unexpired VSTP cancellations for
 // board compatibility, even when the last feed update is older than four hours.
 func FindBoardRealtimeForJourneyIDs(ctx context.Context, journeyIDs []string) (map[string]*ctdf.RealtimeJourney, error) {
-	return findCurrentForJourneyIDs(ctx, journeyIDs, true)
+	return findCurrentForJourneyIDs(ctx, journeyIDs, true, time.Time{})
 }
 
-func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeVSTPCancellations bool) (map[string]*ctdf.RealtimeJourney, error) {
+// FindBoardRealtimeForJourneyIDsOn selects the dated Skyss record directly:
+// a latest-journey mapping can point to a different operating day.
+func FindBoardRealtimeForJourneyIDsOn(ctx context.Context, journeyIDs []string, serviceDate time.Time) (map[string]*ctdf.RealtimeJourney, error) {
+	return findCurrentForJourneyIDs(ctx, journeyIDs, true, serviceDate)
+}
+
+func skyssDatedJourneyID(journeyID string, serviceDate time.Time) string {
+	if serviceDate.IsZero() || !UsesDatedSkyssRealtime(journeyID) {
+		return ""
+	}
+	return fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, serviceDate.Format(ctdf.YearMonthDayFormat), journeyID)
+}
+
+func trimStaleDatedForecasts(realtime *ctdf.RealtimeJourney, now time.Time) {
+	deadline := realtime.DatedCancellationDeadline()
+	if deadline.IsZero() {
+		return
+	}
+	if !now.Before(deadline) {
+		realtime.Cancelled = false
+		for _, stop := range realtime.Stops {
+			if stop != nil {
+				stop.Cancelled, stop.ArrivalCancelled, stop.DepartureCancelled = false, false, false
+			}
+		}
+	}
+	if now.Sub(realtime.ModificationDateTime) < realtimeJourneyExpiration(realtime.TimeoutDurationMinutes) {
+		return
+	}
+	realtime.ActivelyTracked = false
+	realtime.NextStopRef, realtime.DepartedStopRef = "", ""
+	for key, stop := range realtime.Stops {
+		if !stop.IsArrivalCancelled() && !stop.IsDepartureCancelled() {
+			delete(realtime.Stops, key)
+		} else {
+			stop.ArrivalTime, stop.DepartureTime = time.Time{}, time.Time{}
+		}
+	}
+}
+
+func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeVSTPCancellations bool, serviceDate time.Time) (map[string]*ctdf.RealtimeJourney, error) {
 	start := time.Now()
 	realtimeJourneysByJourneyID := map[string]*ctdf.RealtimeJourney{}
 	if len(journeyIDs) == 0 {
@@ -112,6 +177,10 @@ func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeV
 	mappingMisses := 0
 	for i, mappingValue := range mappingValues {
 		realtimeJourneyID, ok := redisString(mappingValue)
+		if datedID := skyssDatedJourneyID(uniqueJourneyIDs[i], serviceDate); datedID != "" {
+			realtimeJourneyID, ok = datedID, true
+		}
+
 		if !ok || realtimeJourneyID == "" {
 			mappingMisses++
 			continue
@@ -151,6 +220,7 @@ func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeV
 	}
 
 	realtimeActiveCutoffDate := ctdf.GetActiveRealtimeJourneyCutOffDate()
+	now := time.Now()
 	decodeStart := time.Now()
 	detailHits := 0
 	detailMisses := 0
@@ -171,7 +241,8 @@ func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeV
 		}
 
 		vstpCancellation := includeVSTPCancellations && realtimeJourney.Cancelled && strings.HasPrefix(realtimeJourney.PrimaryIdentifier, "gb-nationalrail-vstp-cancellation-") && realtimeJourney.TimeoutDurationMinutes > 0 && time.Now().Before(realtimeJourney.ModificationDateTime.Add(time.Duration(realtimeJourney.TimeoutDurationMinutes)*time.Minute))
-		if !realtimeJourney.ModificationDateTime.After(realtimeActiveCutoffDate) && !vstpCancellation {
+		trimStaleDatedForecasts(realtimeJourney, now)
+		if !realtimeJourney.ModificationDateTime.After(realtimeActiveCutoffDate) && !vstpCancellation && !realtimeJourney.HasDatedCancellationAt(now) {
 			inactiveRealtimeJourneys++
 			continue
 		}
@@ -1077,6 +1148,7 @@ func FindByIdentifier(ctx context.Context, identifier string) (*ctdf.RealtimeJou
 		return nil, err
 	}
 
+	trimStaleDatedForecasts(realtimeJourney, time.Now())
 	ApplyRealtimeJourneyOverlays(ctx, realtimeJourney)
 	return realtimeJourney, nil
 }

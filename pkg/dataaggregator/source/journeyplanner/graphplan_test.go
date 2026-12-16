@@ -199,3 +199,32 @@ func TestRemapGraphStopOccurrenceAcrossInsertedCallsAndGaps(t *testing.T) {
 		t.Fatalf("arrival stop refs = %v, want %v", got, want)
 	}
 }
+
+func TestApplyRealtimeLegTimesDirectionalCancellationAllowsThroughRide(t *testing.T) {
+	serviceDate := time.Date(2026, time.August, 14, 0, 0, 0, 0, time.UTC)
+	journey := &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs(
+		&ctdf.JourneyPathItem{OriginStopRef: "a", DestinationStopRef: "b"},
+		&ctdf.JourneyPathItem{OriginStopRef: "b", DestinationStopRef: "c"},
+	)}
+	journey.RealtimeJourney = &ctdf.RealtimeJourney{Journey: journey, Stops: map[string]*ctdf.RealtimeJourneyStops{}}
+	for _, tc := range []struct{ cancelArrival, cancelDeparture bool }{
+		{true, false}, {false, true}, {true, true},
+	} {
+		journey.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalCancelled: tc.cancelArrival, DepartureCancelled: tc.cancelDeparture})
+		for _, leg := range []struct {
+			from, to   string
+			start, end int
+			want       bool
+		}{
+			{"a", "b", 0, 1, !tc.cancelArrival},
+			{"b", "c", 1, 2, !tc.cancelDeparture},
+			{"a", "c", 0, 2, true},
+		} {
+			item := &ctdf.JourneyPlanRouteItem{Journey: journey, OriginStopRef: leg.from, DestinationStopRef: leg.to, ServiceDate: serviceDate.Format(ctdf.YearMonthDayFormat),
+				StartTime: serviceDate.Add(10 * time.Hour), ArrivalTime: serviceDate.Add(11 * time.Hour)}
+			if got := applyRealtimeLegTimes(item, leg.start, leg.end); got != leg.want {
+				t.Errorf("arrivalCancelled=%v departureCancelled=%v: %s→%s accepted = %v, want %v", tc.cancelArrival, tc.cancelDeparture, leg.from, leg.to, got, leg.want)
+			}
+		}
+	}
+}

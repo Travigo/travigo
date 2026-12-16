@@ -64,15 +64,46 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	if service == "" {
 		service = detectService(s.payload)
 	}
+	if truthy(dataset.CustomConfig["locationonly"]) && (service != serviceVehicleMonitoring || !truthy(dataset.CustomConfig["strictgtfstrip"])) {
+		return datasets.DataImportReport{}, errors.New("SIRI Lite locationonly requires strictgtfstrip and vehicle-monitoring")
+	}
 	if !servicePayloadPresent(s.payload, service) {
 		return datasets.DataImportReport{}, fmt.Errorf("SIRI Lite response does not contain a %s payload", service)
 	}
-	responseTime := firstTime(s.payload, "ResponseTimestamp", "responseTimestamp", "RecordedAtTime", "recordedAtTime")
-	if responseTime.IsZero() {
-		responseTime = time.Now()
+	if truthy(dataset.CustomConfig["requirefullsnapshot"]) && truthy(findValue(s.payload, "MoreData")) {
+		return datasets.DataImportReport{}, errors.New("SIRI Lite response is partial")
 	}
-	if time.Since(responseTime) > 20*time.Minute {
-		return datasets.DataImportReport{}, fmt.Errorf("SIRI Lite response is stale (%s)", responseTime.Format(time.RFC3339))
+	var maxEventAge time.Duration
+	if raw := dataset.CustomConfig["maxeventage"]; raw != "" {
+		var err error
+		maxEventAge, err = time.ParseDuration(raw)
+		if err != nil || maxEventAge <= 0 {
+			return datasets.DataImportReport{}, fmt.Errorf("invalid SIRI Lite maxeventage %q", raw)
+		}
+	}
+	if truthy(dataset.CustomConfig["cancellationlifecycle"]) && (service != serviceEstimatedTimetable || !truthy(dataset.CustomConfig["strictgtfstrip"]) || maxEventAge == 0) {
+		return datasets.DataImportReport{}, errors.New("SIRI Lite cancellation lifecycle requires estimated-timetable, strictgtfstrip and maxeventage")
+	}
+	importedAt := time.Now()
+	var responseTime time.Time
+	if maxEventAge > 0 {
+		// A nested journey observation is not a substitute for the envelope.
+		delivery := mapValue(mapValue(s.payload, "Siri"), "ServiceDelivery")
+		if delivery == nil {
+			delivery = mapValue(s.payload, "ServiceDelivery")
+		}
+		responseTime = parseTime(get(delivery, "ResponseTimestamp"))
+		if !siriTimestampFresh(responseTime, importedAt, maxEventAge) {
+			return datasets.DataImportReport{}, fmt.Errorf("SIRI Lite response timestamp is missing, stale or too far in the future (%s)", responseTime.Format(time.RFC3339))
+		}
+	} else {
+		responseTime = firstTime(s.payload, "ResponseTimestamp", "responseTimestamp", "RecordedAtTime", "recordedAtTime")
+		if responseTime.IsZero() {
+			responseTime = importedAt
+		}
+		if importedAt.Sub(responseTime) > 20*time.Minute {
+			return datasets.DataImportReport{}, fmt.Errorf("SIRI Lite response is stale (%s)", responseTime.Format(time.RFC3339))
+		}
 	}
 
 	var imported int
@@ -82,7 +113,30 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			return datasets.DataImportReport{}, errors.New("estimated-timetable requires realtimejourneys to be enabled")
 		}
 		for _, journey := range findMaps(s.payload, "EstimatedVehicleJourney") {
-			if err := s.publishTrip(dataset, datasource, journey, responseTime, findMaps(journey, "EstimatedCall"), findMaps(journey, "RecordedCall")); err != nil {
+			observedAt := responseTime
+			statusOnly := false
+			if maxEventAge > 0 {
+				observedAt = freshObservationTime(journey, responseTime, importedAt, maxEventAge)
+				if observedAt.IsZero() {
+					if !truthy(dataset.CustomConfig["cancellationlifecycle"]) {
+						continue
+					}
+					// A fresh full snapshot may repeat an older cancellation.
+					// Keep the provider's original observation timestamp;
+					// never use this path for timings or reinstatements.
+					observedAt = freshObservationTime(journey, responseTime, importedAt, vehicletracker.SIRICancellationMaxAge)
+					if observedAt.IsZero() {
+						continue
+					}
+					statusOnly = true
+				}
+			}
+			calls := findMaps(journey, "EstimatedCall")
+			var recordedCalls []map[string]any
+			if !statusOnly {
+				recordedCalls = findMaps(journey, "RecordedCall")
+			}
+			if err := s.publishTrip(dataset, datasource, journey, observedAt, calls, recordedCalls, statusOnly); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -96,7 +150,14 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			if journey == nil {
 				journey = activity
 			}
-			if err := s.publishTrip(dataset, datasource, journey, eventTime(activity, responseTime), findMaps(journey, "MonitoredCall"), nil); err != nil {
+			observedAt := eventTime(activity, responseTime)
+			if maxEventAge > 0 {
+				observedAt = freshObservationTime(activity, responseTime, importedAt, maxEventAge)
+				if observedAt.IsZero() {
+					continue
+				}
+			}
+			if err := s.publishTrip(dataset, datasource, journey, observedAt, findMaps(journey, "MonitoredCall"), nil, false); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -114,7 +175,7 @@ func (s *SiriLite) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			if len(calls) == 0 {
 				calls = findMaps(visit, "MonitoredCall")
 			}
-			if err := s.publishTrip(dataset, datasource, journey, eventTime(visit, responseTime), calls, nil); err != nil {
+			if err := s.publishTrip(dataset, datasource, journey, eventTime(visit, responseTime), calls, nil, false); err != nil {
 				return datasets.DataImportReport{}, err
 			}
 			imported++
@@ -191,8 +252,115 @@ func detectService(payload any) string {
 	return ""
 }
 
-func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, journey map[string]any, observedAt time.Time, calls, recordedCalls []map[string]any) error {
+func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, journey map[string]any, observedAt time.Time, calls, recordedCalls []map[string]any, statusOnly bool) error {
 	info := journeyReferences(journey, dataset.LinkedDataset)
+	var statusUpdates []vehicletracker.VehicleLocationEventStopUpdate
+	if truthy(dataset.CustomConfig["strictgtfstrip"]) {
+		if truthy(dataset.CustomConfig["cancellationlifecycle"]) && !truthy(dataset.CustomConfig["locationonly"]) {
+			info[vehicletracker.SIRILifecycle] = "true"
+			if statusOnly {
+				info[vehicletracker.SIRICancellationOnly] = "true"
+			}
+			if state := siriCancellationState(journey); state != "" && (!statusOnly || state == vehicletracker.SIRICancelled) {
+				info[vehicletracker.SIRIJourneyCancellation] = state
+			}
+			for _, call := range calls {
+				whole := siriCancellationState(call)
+				arrival := siriDirectionCancellationState(get(call, "ArrivalStatus"))
+				departure := siriDirectionCancellationState(get(call, "DepartureStatus"))
+				if statusOnly {
+					if whole != vehicletracker.SIRICancelled {
+						whole = ""
+					}
+					if arrival != vehicletracker.SIRICancelled {
+						arrival = ""
+					}
+					if departure != vehicletracker.SIRICancelled {
+						departure = ""
+					}
+				}
+				if whole == "" && arrival == "" && departure == "" {
+					continue
+				}
+				ref := referenceText(get(call, "StopPointRef"))
+				if ref == "" {
+					ref = referenceText(get(call, "StopRef"))
+				}
+				order, _ := strconv.Atoi(text(get(call, "Order")))
+				if ref == "" || order < 1 {
+					continue
+				}
+				ref = dataset.LinkedDataset + "-stop-" + ref
+				for key, state := range map[string]string{
+					vehicletracker.SIRICallCancellationKey(ref, order-1):      whole,
+					vehicletracker.SIRIArrivalCancellationKey(ref, order-1):   arrival,
+					vehicletracker.SIRIDepartureCancellationKey(ref, order-1): departure,
+				} {
+					if state != "" {
+						info[key] = state
+					}
+				}
+				if statusOnly || whole == vehicletracker.SIRICancelled ||
+					(firstTime(call, "ExpectedArrivalTime", "ActualArrivalTime", "ArrivalTime").IsZero() &&
+						firstTime(call, "ExpectedDepartureTime", "ActualDepartureTime", "DepartureTime").IsZero()) {
+					statusUpdates = append(statusUpdates, vehicletracker.VehicleLocationEventStopUpdate{StopID: ref, JourneyStopIndex: order - 1, HasJourneyStopIndex: true})
+				}
+			}
+			if statusOnly && len(statusUpdates) == 0 && info[vehicletracker.SIRIJourneyCancellation] == "" {
+				return nil
+			}
+			// Only fully omitted calls are removed. Directional cancellations
+			// keep the valid side; their invalid side is stripped below.
+			valid := calls[:0]
+			for _, call := range calls {
+				if siriCancellationState(call) != vehicletracker.SIRICancelled {
+					valid = append(valid, call)
+				}
+			}
+			calls = valid
+		} else if siriCancelled(journey) {
+			return nil
+		}
+		if info[vehicletracker.SIRILifecycle] == "" {
+			calls = withoutCancelledCalls(calls)
+		}
+		recordedCalls = withoutCancelledCalls(recordedCalls)
+		if statusOnly || info[vehicletracker.SIRIJourneyCancellation] == vehicletracker.SIRICancelled {
+			calls = nil
+		}
+		framed := mapValue(journey, "FramedVehicleJourneyRef")
+		date := parseDate(referenceText(get(framed, "DataFrameRef")))
+		tripID := referenceText(get(framed, "DatedVehicleJourneyRef"))
+		if date.IsZero() || tripID == "" {
+			return nil
+		}
+		info["StrictGTFSTrip"] = "true"
+		info["TripID"] = tripID
+		info["TripStartDate"] = date.Format("20060102")
+		info["FramedVehicleJourneyDate"] = date.Format("2006-01-02")
+	}
+	if truthy(dataset.CustomConfig["locationonly"]) {
+		location := journeyLocation(journey)
+		if location.Type == "" || info["StrictGTFSTrip"] != "true" {
+			return nil
+		}
+		timeframe := journeyDate(journey, info, observedAt)
+		bearing := number(text(get(journey, "Bearing")))
+		if math.IsNaN(bearing) || math.IsInf(bearing, 0) || bearing < 0 || bearing >= 360 {
+			bearing = 0
+		}
+		event := &vehicletracker.VehicleUpdateEvent{
+			LocalID:     strings.Join([]string{"SIRI-LITE", dataset.Identifier, timeframe, info["LineRef"], info["TripID"]}, ":"),
+			MessageType: vehicletracker.VehicleUpdateEventTypeLocationOnly,
+			SourceType:  siriLiteSourceType,
+			VehicleLocationUpdate: &vehicletracker.VehicleLocationUpdate{
+				Location: location, Timeframe: timeframe, IdentifyingInformation: info,
+				Bearing: bearing,
+			},
+			DataSource: datasource, RecordedAt: observedAt, SubmittedAt: time.Now().UTC(),
+		}
+		return publish(s.queue, event)
+	}
 	if len(calls) > 0 {
 		if info["OriginRef"] == "" {
 			info["OriginRef"] = referenceText(get(calls[0], "StopPointRef"))
@@ -223,11 +391,40 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 	localID := strings.Join([]string{
 		"SIRI-LITE", dataset.Identifier, timeframe, info["LineRef"], vehicleJourneyRef,
 	}, ":")
-	stopUpdates := stopUpdates(calls, dataset.LinkedDataset)
+	stopUpdates := append(stopUpdates(calls, dataset.LinkedDataset), statusUpdates...)
+	if info[vehicletracker.SIRILifecycle] == "true" {
+		for index := range stopUpdates {
+			stop := &stopUpdates[index]
+			if info[vehicletracker.SIRIArrivalCancellationKey(stop.StopID, stop.JourneyStopIndex)] == vehicletracker.SIRICancelled {
+				stop.ArrivalTime = time.Time{}
+				stop.ExcludeForecast = true
+			}
+			if info[vehicletracker.SIRIDepartureCancellationKey(stop.StopID, stop.JourneyStopIndex)] == vehicletracker.SIRICancelled {
+				stop.DepartureTime = time.Time{}
+			}
+		}
+	}
 	actualCalls := make([]map[string]any, 0, len(calls)+len(recordedCalls))
 	actualCalls = append(actualCalls, calls...)
 	actualCalls = append(actualCalls, recordedCalls...)
 	actualUpdates := actualStopUpdates(actualCalls, dataset.LinkedDataset)
+	if info[vehicletracker.SIRILifecycle] == "true" {
+		kept := actualUpdates[:0]
+		for _, actual := range actualUpdates {
+			if actual.HasOrder {
+				if info[vehicletracker.SIRIArrivalCancellationKey(actual.StopID, actual.Order)] == vehicletracker.SIRICancelled {
+					actual.ArrivalTime = time.Time{}
+				}
+				if info[vehicletracker.SIRIDepartureCancellationKey(actual.StopID, actual.Order)] == vehicletracker.SIRICancelled {
+					actual.DepartureTime = time.Time{}
+				}
+			}
+			if !actual.ArrivalTime.IsZero() || !actual.DepartureTime.IsZero() {
+				kept = append(kept, actual)
+			}
+		}
+		actualUpdates = kept
+	}
 	journeyOccupancy, clearVehicleOccupancy := siriLiteJourneyOccupancy(journey)
 	if !hasExplicitServiceDate {
 		// Response time and the first upcoming call cannot safely date a
@@ -235,7 +432,14 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 		actualUpdates = nil
 	}
 	location := journeyLocation(journey)
-	if len(stopUpdates) == 0 && len(actualUpdates) == 0 && location.Type == "" &&
+	if statusOnly {
+		actualUpdates = nil
+		location = ctdf.Location{}
+		vehicleRef = ""
+		journeyOccupancy = ctdf.RealtimeJourneyOccupancy{}
+		clearVehicleOccupancy = false
+	}
+	if len(stopUpdates) == 0 && len(actualUpdates) == 0 && location.Type == "" && info[vehicletracker.SIRIJourneyCancellation] == "" &&
 		!journeyOccupancy.OccupancyAvailable && !journeyOccupancy.SeatedInformation && !journeyOccupancy.WheelchairInformation && !clearVehicleOccupancy {
 		return nil
 	}
@@ -250,23 +454,26 @@ func (s *SiriLite) publishTrip(dataset datasets.DataSet, datasource *ctdf.DataSo
 		Occupancy:              journeyOccupancy,
 		ClearVehicleOccupancy:  clearVehicleOccupancy,
 	}
-	if at := firstTime(journey, "RecordedAtTime", "RecordedAt"); !at.IsZero() {
-		update.PositionRecordedAt = &at
-		for _, call := range calls {
-			if !truthy(get(call, "VehicleAtStop")) {
-				continue
-			}
-			id := referenceText(get(call, "StopPointRef"))
-			if id == "" {
-				id = referenceText(get(call, "StopRef"))
-			}
-			if id != "" {
-				order, _ := strconv.Atoi(text(get(call, "Order")))
-				update.AtStop = &vehicletracker.VehicleLocationEventStopUpdate{StopID: dataset.LinkedDataset + "-stop-" + id, JourneyStopIndex: order - 1, HasJourneyStopIndex: order > 0}
-				break
+	if !statusOnly {
+		if at := firstTime(journey, "RecordedAtTime", "RecordedAt"); !at.IsZero() {
+			update.PositionRecordedAt = &at
+			for _, call := range calls {
+				if !truthy(get(call, "VehicleAtStop")) {
+					continue
+				}
+				id := referenceText(get(call, "StopPointRef"))
+				if id == "" {
+					id = referenceText(get(call, "StopRef"))
+				}
+				if id != "" {
+					order, _ := strconv.Atoi(text(get(call, "Order")))
+					update.AtStop = &vehicletracker.VehicleLocationEventStopUpdate{StopID: dataset.LinkedDataset + "-stop-" + id, JourneyStopIndex: order - 1, HasJourneyStopIndex: order > 0}
+					break
+				}
 			}
 		}
 	}
+
 	event := &vehicletracker.VehicleUpdateEvent{
 		LocalID:               localID,
 		MessageType:           vehicletracker.VehicleUpdateEventTypeTrip,
@@ -437,6 +644,76 @@ func eventTime(record map[string]any, fallback time.Time) time.Time {
 		firstTime(record, "RecordedAtTime", "RecordedAt", "ResponseTimestamp"),
 		fallback,
 	)
+}
+
+const siriFutureTimestampTolerance = time.Minute
+
+func siriTimestampFresh(at, reference time.Time, maxAge time.Duration) bool {
+	return !at.IsZero() && !at.Before(reference.Add(-maxAge)) && !at.After(reference.Add(siriFutureTimestampTolerance))
+}
+
+// Validate both timestamps against the importer clock. An outdated cached
+// response does not make its observations fresh.
+func freshObservationTime(record map[string]any, responseTime, importedAt time.Time, maxAge time.Duration) time.Time {
+	observed := parseTime(get(record, "RecordedAtTime"))
+	if !siriTimestampFresh(observed, importedAt, maxAge) || !siriTimestampFresh(observed, responseTime, maxAge) {
+		return time.Time{}
+	}
+	return observed
+}
+
+func siriCancellationState(record map[string]any) string {
+	switch value := get(record, "Cancellation").(type) {
+	case bool:
+		if value {
+			return vehicletracker.SIRICancelled
+		}
+		return vehicletracker.SIRIReinstated
+	case string:
+		switch strings.TrimSpace(strings.ToLower(value)) {
+		case "true", "1":
+			return vehicletracker.SIRICancelled
+		case "false", "0":
+			return vehicletracker.SIRIReinstated
+		}
+	}
+	return ""
+}
+
+func siriDirectionCancellationState(value any) string {
+	switch normalize(text(value)) {
+	case "cancelled", "canceled":
+		return vehicletracker.SIRICancelled
+	case "ontime", "early", "delayed", "arrived", "departed":
+		return vehicletracker.SIRIReinstated
+	default:
+		return ""
+	}
+}
+
+func siriCancelled(record map[string]any) bool {
+	if truthy(get(record, "Cancellation")) {
+		return true
+	}
+	for _, field := range []string{"ArrivalStatus", "DepartureStatus"} {
+		switch strings.ToLower(text(get(record, field))) {
+		case "cancelled", "canceled":
+			return true
+		}
+	}
+	return false
+}
+
+func withoutCancelledCalls(calls []map[string]any) []map[string]any {
+	// findMaps produces the slice for this journey; filtering its elements
+	// does not mutate the feed document.
+	kept := calls[:0]
+	for _, call := range calls {
+		if !siriCancelled(call) {
+			kept = append(kept, call)
+		}
+	}
+	return kept
 }
 
 func journeyLocation(journey map[string]any) ctdf.Location {
@@ -1032,6 +1309,10 @@ func unique(values []string) []string {
 	return result
 }
 
+// Reuse the character table across recursive key lookups. A Replacer is
+// safe for concurrent use.
+var keySeparatorReplacer = strings.NewReplacer("-", "", "_", "", " ", "")
+
 func normalize(value string) string {
-	return strings.ToLower(strings.NewReplacer("-", "", "_", "", " ", "").Replace(value))
+	return strings.ToLower(keySeparatorReplacer.Replace(value))
 }

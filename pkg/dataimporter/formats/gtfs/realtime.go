@@ -59,6 +59,14 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	}
 
 	alertsOnly := dataset.CustomConfig["alertsonly"] == "true"
+	matchPlatformChanges := dataset.CustomConfig["matchplatformchanges"] == "true"
+	var serviceTimezone *time.Location
+	if zone := dataset.CustomConfig["servicewindowtimezone"]; zone != "" {
+		serviceTimezone, err = time.LoadLocation(zone)
+		if err != nil {
+			return datasets.DataImportReport{}, fmt.Errorf("invalid GTFS-RT service window timezone: %w", err)
+		}
+	}
 	var registrationPositions map[realtimeRegistrationRun]*gtfs.VehicleDescriptor
 	if !alertsOnly && dataset.VehicleDataProvider == dvlaves.ProviderID {
 		registrationPositions = indexRegistrationPositions(feed.Entity, time.Now())
@@ -219,16 +227,25 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			withTripID += 1
 			tripStartTime := trip.GetStartTime()
 
-			var timeFrameDateTime time.Time
-
-			if trip.GetStartDate() == "" {
-				// Temporary UTC partition only. The tracker resolves the run
-				// date from the observation and the matched timetable.
-				timeFrameDateTime = recordedAtTime.UTC()
-			} else {
-				timeFrameDateTime, err = time.Parse("20060102", *trip.StartDate)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to parse start date")
+			rawStartDate := trip.GetStartDate()
+			startDate := ""
+			// Undated observations use a temporary UTC partition until the
+			// tracker resolves the service date from the timetable.
+			timeFrameDateTime := recordedAtTime.UTC()
+			if rawStartDate != "" {
+				serviceDate, dateErr := identifiers.ParseGTFSServiceDate(rawStartDate)
+				if dateErr != nil {
+					if malformed == 0 {
+						log.Warn().Err(dateErr).Str("dataset", dataset.Identifier).Str("entity", entity.GetId()).Msg("Skipping GTFS-RT trip with invalid start date")
+					}
+					malformed++
+					continue
+				}
+				timeFrameDateTime = serviceDate
+				startDate = serviceDate.Format("20060102")
+				if serviceTimezone != nil && tripUpdate != nil && trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED &&
+					!gtfsTripDateInLiveWindow(serviceDate, recordedAtTime.In(serviceTimezone)) {
+					continue
 				}
 			}
 
@@ -248,7 +265,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 					IdentifyingInformation: map[string]string{
 						"TripID":        tripID,
-						"TripStartDate": trip.GetStartDate(),
+						"TripStartDate": startDate,
 						"TripStartTime": tripStartTime,
 						"RouteID":       trip.GetRouteId(),
 						"LinkedDataset": dataset.LinkedDataset,
@@ -258,6 +275,9 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				RecordedAt: recordedAtTime,
 			}
 
+			if matchPlatformChanges {
+				locationEvent.VehicleLocationUpdate.IdentifyingInformation["MatchPlatformChanges"] = "true"
+			}
 			if trip.DirectionId != nil {
 				locationEvent.VehicleLocationUpdate.IdentifyingInformation["DirectionID"] = fmt.Sprint(trip.GetDirectionId())
 			}
@@ -385,10 +405,20 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 					locationEvent.VehicleLocationUpdate.TripDelaySeconds = tripUpdate.Delay
 				}
 				for _, stopTimeUpdate := range tripUpdate.GetStopTimeUpdate() {
+					if matchPlatformChanges && (trip.GetScheduleRelationship() != gtfs.TripDescriptor_SCHEDULED ||
+						stopTimeUpdate.GetScheduleRelationship() != gtfs.TripUpdate_StopTimeUpdate_SCHEDULED) {
+						continue
+					}
 					deduplicate = deduplicate && stopTimeUpdate.GetScheduleRelationship() == gtfs.TripUpdate_StopTimeUpdate_SCHEDULED
 					stopID := ""
-					if stopTimeUpdate.GetStopId() != "" {
-						stopID = gtfsRealtimeStopRef(dataset.LinkedDataset, stopTimeUpdate.GetStopId())
+					rawStopID := stopTimeUpdate.GetStopId()
+					assigned := stopTimeUpdate.GetStopTimeProperties().GetAssignedStopId()
+					if matchPlatformChanges && assigned != "" && stopTimeUpdate.StopSequence != nil &&
+						(rawStopID == "" || rawStopID == assigned) {
+						rawStopID = assigned
+					}
+					if rawStopID != "" {
+						stopID = gtfsRealtimeStopRef(dataset.LinkedDataset, rawStopID)
 					}
 					if stopID == "" && stopTimeUpdate.StopSequence == nil {
 						continue
@@ -424,7 +454,8 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 						}
 					}
 					if !isGTFSRealtimePredictionTime(stopUpdate.ArrivalTime) && !isGTFSRealtimePredictionTime(stopUpdate.DepartureTime) &&
-						!stopUpdate.HasArrivalOffset && !stopUpdate.HasDepartureOffset && stopUpdate.Occupancy == nil && !stopUpdate.ClearOccupancy {
+						!stopUpdate.HasArrivalOffset && !stopUpdate.HasDepartureOffset && stopUpdate.Occupancy == nil && !stopUpdate.ClearOccupancy &&
+						!(matchPlatformChanges && assigned != "" && rawStopID == assigned && stopTimeUpdate.StopSequence != nil) {
 						continue
 					}
 					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, stopUpdate)
@@ -497,4 +528,11 @@ func firstAlertTranslation(value *gtfs.TranslatedString) string {
 		}
 	}
 	return ""
+}
+
+// Keep the previous service day for GTFS times beyond 24:00. Admit the next
+// service day once it starts, not the rolling full-day forecasts of some publishers.
+func gtfsTripDateInLiveWindow(date, local time.Time) bool {
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	return !date.Before(today.AddDate(0, 0, -1)) && !date.After(today)
 }

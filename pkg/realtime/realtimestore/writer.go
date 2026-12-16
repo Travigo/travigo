@@ -347,6 +347,11 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 		return err
 	}
 	timeoutDuration := realtimeJourneyExpiration(snapshot.Journey.TimeoutDurationMinutes)
+	if remaining := time.Until(snapshot.Journey.DatedCancellationDeadline()); remaining > timeoutDuration {
+		// Keep the dated state (and its ordering watermark) beyond normal
+		// forecast freshness. The read path strips stale forecasts.
+		timeoutDuration = remaining.Round(time.Second)
+	}
 
 	keys := []string{
 		realtimeJourneyDetailsKey(snapshot.identifier),

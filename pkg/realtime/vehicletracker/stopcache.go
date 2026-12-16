@@ -32,41 +32,15 @@ var stopLocations struct {
 }
 
 func hydrateDestinationStops(journey *ctdf.Journey) (bool, error) {
-	stops := make(map[string]*ctdf.Stop)
-	var misses []string
-	now := time.Now()
-	stopLocations.Lock()
+	var refs []string
 	for _, call := range journey.LegCalls() {
-		if call.Stop != nil || call.StopRef == "" {
-			continue
+		if call.Stop == nil && call.StopRef != "" {
+			refs = append(refs, call.StopRef)
 		}
-		if _, seen := stops[call.StopRef]; seen {
-			continue
-		}
-		stops[call.StopRef] = nil
-		if element := stopLocations.entries[call.StopRef]; element != nil {
-			entry := element.Value.(stopLocationEntry)
-			if now.Before(entry.expires) {
-				stopLocations.recent.MoveToFront(element)
-				stops[call.StopRef] = entry.stop
-				continue
-			}
-		}
-		misses = append(misses, call.StopRef)
 	}
-	stopLocations.Unlock()
-
-	if len(misses) > 0 {
-		slices.Sort(misses)
-		value, err, _ := stopLocations.loads.Do(strings.Join(misses, "\x00"), func() (any, error) {
-			return loadStopLocations(misses)
-		})
-		if err != nil {
-			return false, err
-		}
-		for _, ref := range misses {
-			stops[ref] = value.(map[string]*ctdf.Stop)[ref]
-		}
+	stops, err := lookupTrackedStops(refs)
+	if err != nil {
+		return false, err
 	}
 
 	complete := true
@@ -81,6 +55,43 @@ func hydrateDestinationStops(journey *ctdf.Journey) (bool, error) {
 	return complete, nil
 }
 
+// Batch cache misses instead of issuing a stop lookup for each call in a feed.
+func lookupTrackedStops(refs []string) (map[string]*ctdf.Stop, error) {
+	stops := make(map[string]*ctdf.Stop, len(refs))
+	var misses []string
+	now := time.Now()
+	stopLocations.Lock()
+	for _, ref := range refs {
+		if _, seen := stops[ref]; seen {
+			continue
+		}
+		stops[ref] = nil
+		if element := stopLocations.entries[ref]; element != nil {
+			entry := element.Value.(stopLocationEntry)
+			if now.Before(entry.expires) {
+				stopLocations.recent.MoveToFront(element)
+				stops[ref] = entry.stop
+				continue
+			}
+		}
+		misses = append(misses, ref)
+	}
+	stopLocations.Unlock()
+	if len(misses) > 0 {
+		slices.Sort(misses)
+		value, err, _ := stopLocations.loads.Do(strings.Join(misses, "\x00"), func() (any, error) {
+			return loadStopLocations(misses)
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range misses {
+			stops[ref] = value.(map[string]*ctdf.Stop)[ref]
+		}
+	}
+	return stops, nil
+}
+
 func loadStopLocations(refs []string) (map[string]*ctdf.Stop, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.TrackedStopQuery, time.Since(started)) }()
@@ -90,7 +101,7 @@ func loadStopLocations(refs []string) (map[string]*ctdf.Stop, error) {
 			bson.M{"primaryidentifier": bson.M{"$in": refs}},
 			bson.M{"otheridentifiers": bson.M{"$in": refs}},
 		},
-	}, options.Find().SetProjection(bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "location": 1}))
+	}, options.Find().SetProjection(bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "location": 1, "locationtype": 1, "platformcode": 1, "associations": 1}))
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +114,13 @@ func loadStopLocations(refs []string) (map[string]*ctdf.Stop, error) {
 			return nil, err
 		}
 		// Aliases are only needed to resolve the input references.
-		stop := &ctdf.Stop{PrimaryIdentifier: row.PrimaryIdentifier, Location: row.Location}
+		stop := &ctdf.Stop{PrimaryIdentifier: row.PrimaryIdentifier, Location: row.Location,
+			LocationType: row.LocationType, PlatformCode: row.PlatformCode}
+		for _, association := range row.Associations {
+			if association != nil && association.Type == "stop_group" {
+				stop.Associations = append(stop.Associations, association)
+			}
+		}
 		stops[row.PrimaryIdentifier] = stop
 		for _, alias := range row.OtherIdentifiers {
 			stops[alias] = stop

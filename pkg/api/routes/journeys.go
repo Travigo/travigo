@@ -54,7 +54,7 @@ func getJourney(c *fiber.Ctx) error {
 		})
 	} else {
 
-		realtimeJourney, realtimeErr := realtimestore.FindCurrentForJourney(context.Background(), journey.PrimaryIdentifier)
+		realtimeJourney, realtimeErr := realtimestore.FindCurrentForJourneyOn(c.UserContext(), journey.PrimaryIdentifier, journeyServiceDate(c, journey))
 		if realtimeErr != nil {
 			log.Error().Err(realtimeErr).Str("journey", journey.PrimaryIdentifier).Msg("Failed to query realtime journey")
 		}
@@ -173,7 +173,13 @@ func findBlockJourneyEstimate(ctx context.Context, journey *ctdf.Journey, servic
 	if len(journeyIDs) == 0 {
 		return nil
 	}
-	realtimeByJourneyID, err := realtimestore.FindCurrentForJourneyIDs(ctx, journeyIDs)
+	lookupRealtime := func() (map[string]*ctdf.RealtimeJourney, error) {
+		if realtimestore.UsesDatedSkyssRealtime(journey.PrimaryIdentifier) {
+			return realtimestore.FindBoardRealtimeForJourneyIDsOn(ctx, journeyIDs, serviceDate)
+		}
+		return realtimestore.FindCurrentForJourneyIDs(ctx, journeyIDs)
+	}
+	realtimeByJourneyID, err := lookupRealtime()
 	if err != nil {
 		log.Error().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to query preceding block realtime journeys")
 		return nil
@@ -188,7 +194,7 @@ func findBlockJourneyEstimate(ctx context.Context, journey *ctdf.Journey, servic
 			break
 		}
 	}
-	if incoming == nil || incoming.Offset <= 0 {
+	if incoming == nil || incoming.Cancelled || incoming.Offset <= 0 {
 		return nil
 	}
 	target := &ctdf.DepartureBoard{Journey: journey, ServiceDate: serviceDate.Format(ctdf.YearMonthDayFormat), Time: journey.DepartureTime}

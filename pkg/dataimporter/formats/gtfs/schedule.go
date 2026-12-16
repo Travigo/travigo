@@ -506,6 +506,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		agencyTimezone = g.Agencies[0].Timezone
 	}
 	g.stopLocations = map[string]ctdf.Location{}
+	stopPlatforms := map[string]string{}
 	g.stopNames = map[string]string{}
 	g.stopChildren = map[string][]string{}
 	g.fareStopRefs = map[string][]string{}
@@ -518,6 +519,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		}
 		stopName := g.GetTranslation("stops", "stop_name", "en", s.Name)
 		g.stopNames[s.ID] = stopName
+		if s.PlatformCode != "" {
+			stopPlatforms[s.ID] = s.PlatformCode
+		}
 		if s.Parent != "" {
 			g.stopChildren[s.Parent] = append(g.stopChildren[s.Parent], s.ID)
 		}
@@ -974,6 +978,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			}
 			call := ctdf.JourneyCall{
 				StopRef:             stopRef,
+				Platform:            stopPlatforms[stopTime.StopID],
 				GTFSStopSequence:    stopTime.StopSequence,
 				HasGTFSStopSequence: true,
 				Arrival:             arrivalTime,

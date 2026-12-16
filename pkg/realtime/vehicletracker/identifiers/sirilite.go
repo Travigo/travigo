@@ -92,6 +92,14 @@ func (r *SiriLite) identify(collectionName, kind, value string) (string, error) 
 
 func (r *SiriLite) IdentifyJourney() (string, error) {
 	info := r.IdentifyingInformation
+	if info["StrictGTFSTrip"] == "true" {
+		// Require the published trip key and operating day. Never guess a
+		// substitute from a line, departure clock, or a nearby vehicle.
+		if info["TripID"] == "" || info["TripStartDate"] == "" {
+			return "", ErrInactiveTrip
+		}
+		return (&GTFSRT{IdentifyingInformation: info}).IdentifyJourney()
+	}
 	linkedDataset := info["LinkedDataset"]
 	if linkedDataset == "" {
 		return "", errors.New("Missing linkedDataset")
