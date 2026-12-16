@@ -23,12 +23,12 @@ rollback.
 
 ## Upgrade
 
-1. Choose the guarded main workflow or a manual staged rollout. The main
-   workflow only restores the importer after the realtime Helm job has
-   verified the tracker rollout and no non-terminal tracker pod has an
-   old image. **It does not stop existing writers or drain the queue.**
-   Complete steps 2 and 3 before pushing to main. For manual staging,
-   dispatch the build on a non-main ref and record the `sha-<commit>` tag.
+1. Build the new image using **Build and deploy** (`workflow_dispatch`)
+   on a **non-main** ref and record its immutable `sha-<commit>` tag. Use
+   staged, operator-controlled rollout for this conversion. Do **not**
+   push/merge it to main first: its ordinary Helm jobs can run in
+   parallel, and the importer chart restores its configured replica even
+   if the Deployment was manually scaled to zero.
 2. Stop all old writers and verify their pods/jobs are gone. Ensure no
    controller or pending deploy can bring them back. Leave the old JSON
    tracker, Redis, and cleaner up.
@@ -37,8 +37,8 @@ rollback.
    `realtime-queue` and check Redis if there is any doubt about orphaned
    RMQ keys. The importer's ordinary backpressure is **not** a zero-depth
    check. Do not purge, delete the queue, or reinsert old rejected payloads.
-4. Push to main to run the guarded workflow, or manually upgrade the
-   `travigo-realtime` release to the new image and wait for its rollout. Confirm **all** JSON trackers
+4. Upgrade the `travigo-realtime` release to the new immutable image and
+   wait for the vehicle tracker rollout. Confirm **all** JSON trackers
    have stopped and the new tracker is healthy while writers are still
    paused. Recheck ready/unacked zero. Do not proceed with a remaining
    old tracker, stuck RMQ owner or pending automatic rollout.
