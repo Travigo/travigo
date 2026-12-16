@@ -37,8 +37,28 @@ const (
 )
 
 const locationObservedAtLua = `
+local function realtimeOrderingFields(raw)
+	local header = string.sub(raw, 1, 4)
+	if header == 'TVLC' or header == 'TVRA' then
+		if string.byte(raw, 5) ~= 1 or #raw < 8 then error('invalid realtime cache envelope') end
+		local n = string.byte(raw, 6) * 256 + string.byte(raw, 7)
+		if n < 1 or #raw < 8 + n then error('truncated realtime cache envelope') end
+		local meta = string.sub(raw, 8, 7 + n)
+		if header == 'TVLC' then
+			local observed = tonumber(meta)
+			if not observed then error('invalid realtime cache ordering') end
+			return { binaryObservedAt = observed }
+		end
+		local observed, received, watermark, orderStart = string.match(meta, '^(-?%d+),(-?%d+),(-?%d+),()')
+		if not observed then error('invalid realtime cache ordering') end
+		return { binaryObservedAt = tonumber(observed), receivedAtUnixMillis = tonumber(received),
+			receivedAtOrder = string.sub(meta, orderStart), providerObservedAtWatermarkUnixMillis = tonumber(watermark) }
+	end
+	return cjson.decode(raw)
+end
 local function locationObservedAtMillis(value)
 	if type(value) ~= 'table' then return 0 end
+	if value.binaryObservedAt ~= nil then return value.binaryObservedAt end
 	local numeric = tonumber(value.observedAtUnixMillis)
 	if numeric and numeric > 0 then return numeric end
 	local observedAt = value.observedAt
@@ -103,12 +123,12 @@ for index = 4, mappingEnd do
 end
 
 if ARGV[10] then
-	local incoming = cjson.decode(ARGV[10])
+	local incoming = realtimeOrderingFields(ARGV[10])
 	local incomingObservedAt = locationObservedAtMillis(incoming)
 	local existingObservedAt = 0
 	local existingRaw = redis.call('GET', KEYS[2])
 	if existingRaw then
-		local ok, existing = pcall(cjson.decode, existingRaw)
+		local ok, existing = pcall(realtimeOrderingFields, existingRaw)
 		if ok and type(existing) == 'table' then
 			existingObservedAt = locationObservedAtMillis(existing)
 		end
@@ -132,7 +152,7 @@ return 1
 `)
 
 var saveRailAllocationIfNewerScript = redis.NewScript(locationObservedAtLua + `
-local incoming = cjson.decode(ARGV[1])
+local incoming = realtimeOrderingFields(ARGV[1])
 local incomingObservedAt = locationObservedAtMillis(incoming)
 local incomingReceivedAt = tonumber(incoming.receivedAtUnixMillis) or 0
 local incomingReceivedOrder = tostring(incoming.receivedAtOrder or '')
@@ -143,7 +163,7 @@ local existingReceivedOrder = ''
 local existingProviderWatermark = 0
 local existingRaw = redis.call('GET', KEYS[1])
 if existingRaw then
-	local ok, existing = pcall(cjson.decode, existingRaw)
+	local ok, existing = pcall(realtimeOrderingFields, existingRaw)
 	if ok and type(existing) == 'table' then
 		existingObservedAt = locationObservedAtMillis(existing)
 		existingReceivedAt = tonumber(existing.receivedAtUnixMillis) or 0
@@ -230,7 +250,7 @@ func SaveRealtimeJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJour
 	previousRealtimeJourney, previousRealtimeJourneyKnown := previousRealtimeJourneyForEvents(ctx, realtimeJourney.PrimaryIdentifier)
 
 	storedRealtimeJourney := storedRealtimeJourneyFromCTDF(realtimeJourney)
-	realtimeJourneyJSON, err := json.Marshal(storedRealtimeJourney)
+	realtimeJourneyJSON, err := encodeFullDetails(storedRealtimeJourney)
 	if err != nil {
 		return err
 	}
@@ -286,7 +306,7 @@ func (snapshot *RealtimeJourneySnapshot) SetLocation(location ctdf.Location, bea
 	if observedAt.IsZero() {
 		observedAt = time.Now()
 	}
-	value, err := json.Marshal(storedVehicleLocation{
+	value, err := marshalCacheLocation(storedVehicleLocation{
 		Location:             location,
 		Bearing:              bearing,
 		ObservedAt:           observedAt,
@@ -322,18 +342,7 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 		return errors.New("realtime journey snapshot identifier does not match journey")
 	}
 
-	var realtimeJourneyJSON []byte
-	var err error
-	if journey := snapshot.Journey.Journey; schedule != nil && journey != nil &&
-		journey.PrimaryIdentifier == schedule.timetable.PrimaryIdentifier && journey.PrimaryIdentifier != snapshot.identifier &&
-		journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {
-		realtimeJourneyJSON, err = json.Marshal(storedTrackerSnapshot{
-			storedRealtimeJourney: storedRealtimeJourneyWithoutSchedule(snapshot.Journey),
-			Timetable:             schedule.encoded,
-		})
-	} else {
-		realtimeJourneyJSON, err = json.Marshal(storedRealtimeJourneyFromCTDF(snapshot.Journey))
-	}
+	realtimeJourneyData, err := encodeTrackerDetails(snapshot, schedule)
 	if err != nil {
 		return err
 	}
@@ -360,7 +369,7 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 		registration = snapshot.Journey.VehicleRegistration
 		createdAt = snapshot.Journey.CreationDateTime.Format(time.RFC3339Nano)
 	}
-	args := []interface{}{snapshot.raw, realtimeJourneyJSON, int64(timeoutDuration / time.Second), snapshot.identifier, registration, createdAt,
+	args := []interface{}{snapshot.raw, realtimeJourneyData, int64(timeoutDuration / time.Second), snapshot.identifier, registration, createdAt,
 		observation.expires, observation.run, observation.service}
 	if snapshot.location != nil {
 		args = append(args, snapshot.location)
@@ -380,6 +389,39 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 	}
 	publishRealtimeJourneyEvents(snapshot.previous, snapshot.Journey, true)
 	return nil
+}
+
+func encodeFullDetails(stored *storedRealtimeJourney) ([]byte, error) {
+	if timetable, err := encodeMsgpTimetable(stored.Journey); err == nil {
+		without := *stored
+		without.Journey = nil
+		if data, err := encodeMsgpDetails(&without, timetable); err == nil {
+			return data, nil
+		}
+	}
+	return json.Marshal(stored)
+}
+
+func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSchedule) ([]byte, error) {
+	journey := snapshot.Journey.Journey
+	if schedule == nil || journey == nil || journey.PrimaryIdentifier != schedule.timetable.PrimaryIdentifier ||
+		journey.PrimaryIdentifier == snapshot.identifier || !journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {
+		return encodeFullDetails(storedRealtimeJourneyFromCTDF(snapshot.Journey))
+	}
+
+	stored := storedRealtimeJourneyWithoutSchedule(snapshot.Journey)
+	if len(schedule.encodedMsgp) != 0 {
+		if data, err := encodeMsgpDetails(stored, schedule.encodedMsgp); err == nil {
+			return data, nil
+		} else {
+			// A binary encoding failure must not lose an otherwise valid update.
+			log.Debug().Err(err).Msg("Using JSON for unsupported tracker details")
+		}
+	}
+	return json.Marshal(storedTrackerSnapshot{
+		storedRealtimeJourney: stored,
+		Timetable:             schedule.encoded,
+	})
 }
 
 // SaveRealtimeJourneyMerged retries a full-record update from a snapshot
@@ -648,7 +690,7 @@ func UpdateRailDetailedAllocationAt(ctx context.Context, identifier string, deta
 	if !providerObservedAtWatermark.IsZero() {
 		providerObservedAtWatermarkUnixMillis = providerObservedAtWatermark.UTC().UnixMilli()
 	}
-	detailedRailInformationJSON, err := json.Marshal(allocation)
+	detailedRailInformationJSON, err := marshalCacheAllocation(allocation)
 	if err != nil {
 		return false, err
 	}
@@ -715,14 +757,14 @@ func UpdateRailDetailedLoading(ctx context.Context, identifier string, detailedR
 			merged := loadingInformation
 			if raw, err := tx.Get(ctx, key).Bytes(); err == nil {
 				var current ctdf.JourneyDetailedRail
-				if err := json.Unmarshal(raw, &current); err != nil {
+				if err := unmarshalLoading(raw, &current); err != nil {
 					return err
 				}
 				merged = mergeRailDetailedLoading(current, loadingInformation)
 			} else if !errors.Is(err, redis.Nil) {
 				return err
 			}
-			encoded, err := json.Marshal(merged)
+			encoded, err := marshalLoading(merged)
 			if err != nil {
 				return err
 			}
@@ -759,7 +801,7 @@ func ClearRailDetailedLoadingFormation(ctx context.Context, identifier, formatio
 				return err
 			}
 			var loading ctdf.JourneyDetailedRail
-			if err := json.Unmarshal(raw, &loading); err != nil {
+			if err := unmarshalLoading(raw, &loading); err != nil {
 				return err
 			}
 			trains := make([]ctdf.RailTrain, 0, len(loading.Trains))
@@ -781,7 +823,7 @@ func ClearRailDetailedLoadingFormation(ctx context.Context, identifier, formatio
 				return err
 			}
 			loading.Trains = trains
-			updated, err := json.Marshal(loading)
+			updated, err := marshalLoading(loading)
 			if err != nil {
 				return err
 			}
@@ -850,7 +892,7 @@ func clearRailDetailedLoadingSource(ctx context.Context, identifier, formationID
 				return err
 			}
 			var loading ctdf.JourneyDetailedRail
-			if err := json.Unmarshal(raw, &loading); err != nil {
+			if err := unmarshalLoading(raw, &loading); err != nil {
 				return err
 			}
 			trains := make([]ctdf.RailTrain, 0, len(loading.Trains))
@@ -881,7 +923,7 @@ func clearRailDetailedLoadingSource(ctx context.Context, identifier, formationID
 				if len(trains) == 0 {
 					pipe.Del(ctx, key)
 				} else {
-					encoded, marshalErr := json.Marshal(loading)
+					encoded, marshalErr := marshalLoading(loading)
 					if marshalErr != nil {
 						return marshalErr
 					}
@@ -969,11 +1011,11 @@ func UpdateLocationDescription(ctx context.Context, identifier string, descripti
 }
 
 var updateLocationScript = redis.NewScript(locationObservedAtLua + `
-local incoming = cjson.decode(ARGV[1])
+local incoming = realtimeOrderingFields(ARGV[1])
 local incomingObservedAt = locationObservedAtMillis(incoming)
 local existingRaw = redis.call('GET', KEYS[1])
 if existingRaw then
-	local ok, existing = pcall(cjson.decode, existingRaw)
+	local ok, existing = pcall(realtimeOrderingFields, existingRaw)
 	if ok and type(existing) == 'table' then
 		local existingObservedAt = locationObservedAtMillis(existing)
 		if existingObservedAt > 0 and incomingObservedAt > 0 and incomingObservedAt < existingObservedAt then
@@ -1008,7 +1050,7 @@ func updateLocation(ctx context.Context, identifier string, location ctdf.Locati
 	if len(observedAt) > 0 && !observedAt[0].IsZero() {
 		updatedAt = observedAt[0]
 	}
-	locationJSON, err := json.Marshal(storedVehicleLocation{
+	locationJSON, err := marshalCacheLocation(storedVehicleLocation{
 		Location:             location,
 		Bearing:              bearing,
 		ObservedAt:           updatedAt,
@@ -1033,28 +1075,31 @@ func updateLocation(ctx context.Context, identifier string, location ctdf.Locati
 }
 
 func realtimeJourneyTTL(ctx context.Context, identifier string) time.Duration {
-	// Performance Review [Set J] [PR130] [P2] (tracker): A location-only update GETs the entire
-	// realtime journey and scans its JSON just to read TimeoutDurationMinutes before
-	// writing a small location record. Keep expiration policy in compact metadata or
-	// pass/cache it from identification so GPS-only writes do not scale with route
-	// length. Preserve the distinction between the configured duration and remaining
-	// TTL; substituting PTTL would change the current location-renewal semantics.
-	result := redis_client.Client.Get(ctx, realtimeJourneyDetailsKey(identifier))
-	if result.Err() != nil {
+	// Keep configured duration, not remaining TTL: each new location
+	// observation renews its own overlay on the same policy.
+	raw, err := redis_client.Client.Get(ctx, realtimeJourneyDetailsKey(identifier)).Bytes()
+	if err != nil {
 		return defaultRealtimeJourneyTTL
+	}
+	if isMsgpDetails(raw) {
+		minutes, err := decodeMsgpDetailsTimeout(raw)
+		if err != nil {
+			return defaultRealtimeJourneyTTL
+		}
+		return realtimeJourneyExpiration(minutes)
 	}
 
 	var stored struct {
 		TimeoutDurationMinutes int `json:"to"`
 	}
-	if err := json.Unmarshal([]byte(result.Val()), &stored); err == nil && stored.TimeoutDurationMinutes > 0 {
+	if err := json.Unmarshal(raw, &stored); err == nil && stored.TimeoutDurationMinutes > 0 {
 		return realtimeJourneyExpiration(stored.TimeoutDurationMinutes)
 	}
 
 	var legacy struct {
 		TimeoutDurationMinutes int
 	}
-	if err := json.Unmarshal([]byte(result.Val()), &legacy); err == nil && legacy.TimeoutDurationMinutes > 0 {
+	if err := json.Unmarshal(raw, &legacy); err == nil && legacy.TimeoutDurationMinutes > 0 {
 		return realtimeJourneyExpiration(legacy.TimeoutDurationMinutes)
 	}
 

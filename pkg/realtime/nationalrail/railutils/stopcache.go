@@ -2,7 +2,6 @@ package railutils
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/eko/gocache/lib/v4/cache"
@@ -34,12 +33,7 @@ func (s *StopCache) Get(identifier string) *ctdf.Stop {
 
 	stopCacheValue, err := s.Cache.Get(context.Background(), identifier)
 	if err == nil {
-		if stopCacheValue == "N/A" {
-			return nil
-		}
-
-		json.Unmarshal([]byte(stopCacheValue), &stop)
-		return stop
+		return decodeRailStopCache(stopCacheValue)
 	}
 
 	stopCollection := database.GetCollection("stops")
@@ -50,12 +44,7 @@ func (s *StopCache) Get(identifier string) *ctdf.Stop {
 	// then skip that location after the database has recovered. Negative-cache only
 	// confirmed absence, use a shorter bounded expiry, and propagate transient
 	// failures into the consumer's retry/backpressure path instead of acknowledging.
-	if stop == nil {
-		s.Cache.Set(context.Background(), identifier, "N/A")
-	} else {
-		stopJSON, _ := json.Marshal(stop)
-		s.Cache.Set(context.Background(), identifier, string(stopJSON))
-	}
+	s.Cache.Set(context.Background(), identifier, encodeRailStopCache(stop, true))
 
 	return stop
 }

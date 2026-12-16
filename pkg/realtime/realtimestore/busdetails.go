@@ -33,11 +33,23 @@ func VehicleEnrichmentPending(ctx context.Context, identifier string, createdAt 
 	if err != nil {
 		return false, err
 	}
+	if isMsgpDetails(raw) {
+		stored, _, err := decodeMsgpDetails(raw)
+		if err != nil {
+			return false, err
+		}
+		return storedNeedsEnrichment(stored, createdAt, registration), nil
+	}
+
 	var journey vehicleEnrichmentState
 	if err := json.Unmarshal(raw, &journey); err != nil {
 		return false, err
 	}
 	return journey.needsEnrichment(createdAt, registration), nil
+}
+
+func storedNeedsEnrichment(stored *storedRealtimeJourney, createdAt time.Time, registration string) bool {
+	return stored.CreationDateTime.Equal(createdAt) && stored.VehicleRegistration == registration && stored.DetailedBus == nil
 }
 
 var saveBusDetailsScript = redis.NewScript(`
@@ -65,22 +77,8 @@ func UpdateBusDetails(ctx context.Context, identifier string, createdAt time.Tim
 			return err
 		}
 
-		var journey vehicleEnrichmentState
-		if err := json.Unmarshal(raw, &journey); err != nil {
-			return err
-		}
-		if !journey.needsEnrichment(createdAt, details.RegistrationNumber) {
-			return nil
-		}
-
-		// Keep the exact stored values for timetable, stops and other fields.
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &fields); err != nil {
-			return err
-		}
-		fields["bus"] = data
-		updated, err := json.Marshal(fields)
-		if err != nil {
+		updated, err := enrichStoredJourney(raw, createdAt, details, data)
+		if err != nil || updated == nil {
 			return err
 		}
 
@@ -90,4 +88,36 @@ func UpdateBusDetails(ctx context.Context, identifier string, createdAt time.Tim
 		}
 	}
 	return ErrRealtimeJourneyConflict
+}
+
+func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDetailedBus, data json.RawMessage) ([]byte, error) {
+	if isMsgpDetails(raw) {
+		stored, timetable, err := decodeMsgpDetails(raw)
+		if err != nil {
+			return nil, err
+		}
+		if !storedNeedsEnrichment(stored, createdAt, details.RegistrationNumber) {
+			return nil, nil
+		}
+		stored.DetailedBus = &details
+		// Keep the wire format and exact timetable bytes of the existing
+		// snapshot. This patch neither creates a key nor renews its TTL.
+		return encodeMsgpDetails(stored, timetable)
+	}
+
+	var journey vehicleEnrichmentState
+	if err := json.Unmarshal(raw, &journey); err != nil {
+		return nil, err
+	}
+	if !journey.needsEnrichment(createdAt, details.RegistrationNumber) {
+		return nil, nil
+	}
+
+	// Keep the exact stored values for timetable, stops and other fields.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	fields["bus"] = data
+	return json.Marshal(fields)
 }

@@ -1,0 +1,138 @@
+package cachewire
+
+import "github.com/travigo/travigo/pkg/ctdf"
+
+//go:generate sh generate.sh
+
+//msgp:shim ctdf.AccessibilityStatus as:string using:string/ctdf.AccessibilityStatus
+//msgp:shim ctdf.AccessibilityPathwayMode as:string using:string/ctdf.AccessibilityPathwayMode
+//msgp:shim ctdf.TransportType as:string using:string/ctdf.TransportType
+//msgp:tuple RailStop DataSource Location Accessibility Pathway Association Platform Entrance DarwinIdentity
+
+// RailStop preserves the JSON-visible fields of a BSON-backed CTDF stop.
+// A populated Services relation is outside this cache's data model.
+type RailStop struct {
+	PrimaryIdentifier     string
+	OtherIdentifiers      []string
+	CreationDateTime      string
+	ModificationDateTime  string
+	DataSource            *DataSource
+	PrimaryName           string
+	Descriptor            string
+	Website               string
+	LocationType          string
+	PlatformCode          string
+	WheelchairBoarding    string
+	Accessibility         *Accessibility
+	AccessibilityPathways []Pathway
+	TransportTypes        []ctdf.TransportType
+	Timezone              string
+	Location              *Location
+	Active                bool
+	Associations          []*Association
+	Platforms             []*Platform
+	Entrances             []*Entrance
+	Present               uint8
+}
+
+const (
+	IdentifiersPresent uint8 = 1 << iota
+	PathwaysPresent
+	TransportTypesPresent
+	ServicesPresent
+	AssociationsPresent
+	PlatformsPresent
+	EntrancesPresent
+)
+
+type DataSource struct {
+	OriginalFormat string
+	ProviderName   string
+	ProviderID     string
+	DatasetID      string
+	Timestamp      string
+}
+
+type Location struct {
+	Type               string
+	Coordinates        []float64
+	CoordinatesPresent bool
+}
+
+// Match CTDF field names and types so conversion cannot omit a field.
+type Accessibility struct {
+	MobilityImpairedAccess          ctdf.AccessibilityStatus
+	WheelchairAccess                ctdf.AccessibilityStatus
+	StepFreeAccess                  ctdf.AccessibilityStatus
+	LiftFreeAccess                  ctdf.AccessibilityStatus
+	EscalatorFreeAccess             ctdf.AccessibilityStatus
+	ServicesUsuallyAccessible       ctdf.AccessibilityStatus
+	LowFloor                        ctdf.AccessibilityStatus
+	Ramp                            ctdf.AccessibilityStatus
+	Hoist                           ctdf.AccessibilityStatus
+	AssistanceAvailable             ctdf.AccessibilityStatus
+	AssistanceAvailabilityCondition string
+	AssistanceRequired              string
+	AssistedBoardingLocation        string
+	AudioInformation                ctdf.AccessibilityStatus
+	AudioForHearingImpaired         ctdf.AccessibilityStatus
+	VisualInformation               ctdf.AccessibilityStatus
+	VisualForVisuallyImpaired       ctdf.AccessibilityStatus
+	TactileGuidance                 ctdf.AccessibilityStatus
+	LargePrintInformation           ctdf.AccessibilityStatus
+	GuideDogsAllowed                ctdf.AccessibilityStatus
+	AutomaticDoors                  ctdf.AccessibilityStatus
+	WheelchairAreas                 *int
+	WheelchairBookingRequired       *bool
+	NumberOfSteps                   *int
+	BoardingHeight                  string
+	PlatformGap                     string
+	AccessAreaWidth                 string
+	AccessAreaHeight                string
+	WheelchairTurningCircle         string
+	Note                            string
+	InformationURL                  string
+}
+
+// Match CTDF field names and types so conversion cannot omit a field.
+type Pathway struct {
+	Identifier           string
+	FromStopRef          string
+	ToStopRef            string
+	Mode                 ctdf.AccessibilityPathwayMode
+	Bidirectional        bool
+	LengthMetres         float64
+	TraversalTimeSeconds int
+	StairCount           int
+	MaximumSlope         float64
+	MinimumWidthMetres   float64
+	SignpostedAs         string
+	ReversedSignpostedAs string
+}
+
+type Association struct {
+	Type                 string
+	AssociatedIdentifier string
+}
+
+type Platform struct {
+	PrimaryIdentifier string
+	PrimaryName       string
+	Location          *Location
+	Accessibility     *Accessibility
+}
+
+type Entrance struct {
+	PrimaryIdentifier string
+	PrimaryName       string
+	Location          *Location
+}
+
+// DarwinIdentity is an ordered tuple used by the cross-format comparator in
+// Darwin's Lua. Changing field order requires a new wire version.
+type DarwinIdentity struct {
+	Ref  string
+	Date string
+	RID  string
+	UID  string
+}

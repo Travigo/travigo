@@ -100,7 +100,32 @@ local previous = redis.call("GET", KEYS[1])
 local width = string.len(ARGV[1])
 if previous and string.sub(previous, 1, width) >= ARGV[1] then return 0 end
 redis.call("SET", KEYS[1], ARGV[1] .. ARGV[2], "EX", ARGV[3])
-if previous and string.sub(previous, width + 1) == ARGV[2] then return 0 end
+if not previous then return 1 end
+local oldPayload = string.sub(previous, width + 1)
+local newPayload = ARGV[2]
+if oldPayload == newPayload then return 0 end
+
+-- In steady state both writers use the same deterministic encoding and
+-- byte comparison is enough. Only during migration/rollback compare the
+-- same four string fields across JSON and MessagePack.
+local marker = ARGV[4]
+local function binary(value)
+  return string.sub(value, 1, string.len(marker)) == marker
+end
+local oldBinary, newBinary = binary(oldPayload), binary(newPayload)
+if oldBinary == newBinary then return 1 end
+if newBinary then oldPayload, newPayload = newPayload, oldPayload end
+local okBinary, tuple = pcall(function()
+  return cmsgpack.unpack(string.sub(oldPayload, string.len(marker) + 1))
+end)
+local okJSON, legacy = pcall(cjson.decode, newPayload)
+if okBinary and type(tuple) == "table" and #tuple == 4
+    and okJSON and type(legacy) == "table"
+    and type(legacy.Ref) == "string" and type(legacy.Date) == "string"
+    and type(legacy.RID) == "string" and type(legacy.UID) == "string"
+    and tuple[1] == legacy.Ref and tuple[2] == legacy.Date and tuple[3] == legacy.RID and tuple[4] == legacy.UID then
+  return 0
+end
 return 1
 `)
 
@@ -123,12 +148,12 @@ func saveDarwinWorkingIdentity(ctx context.Context, rid, uid, date, ref string, 
 		return nil
 	}
 	identity := darwinWorkingIdentity{realtimestore.WorkingRun{Ref: ref, Date: date}, rid, uid}
-	raw, err := json.Marshal(identity)
+	raw, err := encodeDarwinIdentityPayload(identity, true)
 	if err != nil {
 		return err
 	}
 	changed, err := saveDarwinWorkingIdentityScript.Run(ctx, redis_client.Client, []string{darwinRIDIdentityKey(rid)},
-		observedAt.UTC().Format(darwinTimestampLayout), string(raw), int(ttl/time.Second)).Int()
+		observedAt.UTC().Format(darwinTimestampLayout), raw, int(ttl/time.Second), darwinIdentityHeader).Int()
 	if err != nil || changed == 0 {
 		return err
 	}
@@ -150,9 +175,11 @@ type resolvedDarwinEndpoint struct {
 }
 
 func decodeDarwinWorkingIdentity(value, rid string) resolvedDarwinEndpoint {
-	var identity darwinWorkingIdentity
-	if len(value) <= len(darwinTimestampLayout) || json.Unmarshal([]byte(value[len(darwinTimestampLayout):]), &identity) != nil ||
-		identity.RID != rid || identity.Ref == "" || identity.Date == "" || identity.UID == "" {
+	if len(value) <= len(darwinTimestampLayout) {
+		return resolvedDarwinEndpoint{}
+	}
+	identity, err := decodeDarwinIdentityPayload(value[len(darwinTimestampLayout):])
+	if err != nil || identity.RID != rid || identity.Ref == "" || identity.Date == "" || identity.UID == "" {
 		return resolvedDarwinEndpoint{}
 	}
 	at, _ := time.Parse(darwinTimestampLayout, value[:len(darwinTimestampLayout)])

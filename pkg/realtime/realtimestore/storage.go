@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -119,31 +120,45 @@ type storedRealtimeStop struct {
 
 // TrackerSchedule holds the unchanged timetable portion of the Redis document.
 type TrackerSchedule struct {
-	timetable *ctdf.Journey
-	encoded   json.RawMessage
+	timetable   *ctdf.Journey
+	encoded     json.RawMessage
+	encodedMsgp []byte
 }
 
 // PrepareTrackerSchedule accepts an immutable scheduled journey. Dynamic and
 // merge writers use their regular encoding path.
 func PrepareTrackerSchedule(journey *ctdf.Journey) *TrackerSchedule {
+	return prepareTrackerSchedule(journey, true)
+}
+
+func prepareTrackerSchedule(journey *ctdf.Journey, binary bool) *TrackerSchedule {
 	if journey == nil || journey.PrimaryIdentifier == "" {
 		return nil
 	}
-	encoded, err := json.Marshal(storedJourneyFromCTDF(journey, ""))
+	stored := storedJourneyFromCTDF(journey, "")
+	encoded, err := json.Marshal(stored)
 	if err != nil {
 		return nil
 	}
-	return &TrackerSchedule{timetable: journey, encoded: encoded}
+	schedule := &TrackerSchedule{timetable: journey, encoded: encoded}
+	if binary {
+		// Keep JSON available for existing snapshots and ineligible writes.
+		// A timetable the new codec cannot represent continues to use JSON.
+		if encodedMsgp, err := encodeMsgpTimetable(stored); err == nil {
+			schedule.encodedMsgp = encodedMsgp
+		}
+	}
+	return schedule
 }
 
 func (schedule *TrackerSchedule) EncodedSize() int {
 	if schedule == nil {
 		return 0
 	}
-	return len(schedule.encoded)
+	return len(schedule.encoded) + len(schedule.encodedMsgp)
 }
 
-// The raw field shadows the normal timetable while preserving the Redis format.
+// The raw field shadows the normal timetable while preserving the JSON Redis format.
 type storedTrackerSnapshot struct {
 	*storedRealtimeJourney
 	Timetable json.RawMessage `json:"j,omitempty"`
@@ -153,13 +168,26 @@ func decodeTrackerSnapshot(ctx context.Context, data []byte, schedule *TrackerSc
 	if schedule == nil {
 		return decodeStoredRealtimeJourney(ctx, data, false)
 	}
+	if isMsgpDetails(data) {
+		stored, encodedTimetable, err := decodeMsgpDetails(data)
+		if err != nil {
+			return nil, err
+		}
+		if len(encodedTimetable) != 0 && bytes.Equal(encodedTimetable, schedule.encodedMsgp) {
+			return reuseTrackerTimetable(stored.toCTDF(ctx, false), schedule), nil
+		}
+		// A different (or unprepared) schedule must not overwrite the
+		// persisted timetable used to compare previous predictions.
+		if err := readSnapshotTimetable(stored, encodedTimetable); err != nil {
+			return nil, err
+		}
+		return stored.toCTDF(ctx, false), nil
+	}
 	stored := storedTrackerSnapshot{storedRealtimeJourney: &storedRealtimeJourney{}}
 	if err := json.Unmarshal(data, &stored); err != nil || stored.PrimaryIdentifier == "" {
 		return decodeStoredRealtimeJourney(ctx, data, false)
 	}
 	if !bytes.Equal(stored.Timetable, schedule.encoded) {
-		// Previous stop predictions must still be compared against the exact
-		// timetable version that was saved with them.
 		if len(stored.Timetable) != 0 {
 			if err := json.Unmarshal(stored.Timetable, &stored.Journey); err != nil {
 				return decodeStoredRealtimeJourney(ctx, data, false)
@@ -167,15 +195,29 @@ func decodeTrackerSnapshot(ctx context.Context, data []byte, schedule *TrackerSc
 		}
 		return stored.toCTDF(ctx, false), nil
 	}
+	return reuseTrackerTimetable(stored.toCTDF(ctx, false), schedule), nil
+}
 
-	previous := stored.toCTDF(ctx, false)
+func readSnapshotTimetable(stored *storedRealtimeJourney, raw []byte) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	timetable, err := decodeMsgpTimetable(raw)
+	if err != nil {
+		return fmt.Errorf("decode realtime snapshot timetable: %w", err)
+	}
+	stored.Journey = timetable
+	return nil
+}
+
+func reuseTrackerTimetable(previous *ctdf.RealtimeJourney, schedule *TrackerSchedule) *ctdf.RealtimeJourney {
 	timetable := *schedule.timetable
 	timetable.Service = previous.Service
 	if len(timetable.Calls) > 0 {
 		timetable.DepartureTime = timetable.Calls[0].Departure
 	}
 	previous.Journey = &timetable
-	return previous, nil
+	return previous
 }
 
 func storedRealtimeJourneyFromCTDF(realtimeJourney *ctdf.RealtimeJourney) *storedRealtimeJourney {
@@ -564,6 +606,17 @@ func LoadStaticJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJourne
 }
 
 func decodeStoredRealtimeJourney(ctx context.Context, data []byte, hydrateJourney bool) (*ctdf.RealtimeJourney, error) {
+	if isMsgpDetails(data) {
+		stored, rawTimetable, err := decodeMsgpDetails(data)
+		if err != nil {
+			return nil, err
+		}
+		if err := readSnapshotTimetable(stored, rawTimetable); err != nil {
+			return nil, err
+		}
+		return stored.toCTDF(ctx, hydrateJourney), nil
+	}
+
 	var stored storedRealtimeJourney
 	if err := json.Unmarshal(data, &stored); err == nil && stored.PrimaryIdentifier != "" {
 		return stored.toCTDF(ctx, hydrateJourney), nil

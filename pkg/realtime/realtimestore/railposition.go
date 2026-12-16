@@ -2,7 +2,6 @@ package realtimestore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -33,7 +32,7 @@ func RecordRailObservation(ctx context.Context, journey *ctdf.RealtimeJourney, o
 			var previous storedVehicleLocation
 			raw, err := tx.Get(ctx, key).Bytes()
 			if err == nil {
-				if err := json.Unmarshal(raw, &previous); err != nil {
+				if err := unmarshalCacheLocation(raw, &previous); err != nil {
 					return err
 				}
 			} else if !errors.Is(err, redis.Nil) {
@@ -51,7 +50,7 @@ func RecordRailObservation(ctx context.Context, journey *ctdf.RealtimeJourney, o
 			previous.Position = &observation
 			previous.ObservedAt = observation.ObservedAt
 			previous.ObservedAtUnixMillis = observation.ObservedAt.UnixMilli()
-			raw, err = json.Marshal(previous)
+			raw, err = marshalCacheLocation(previous)
 			if err != nil {
 				return err
 			}

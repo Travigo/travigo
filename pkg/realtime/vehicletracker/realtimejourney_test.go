@@ -2,7 +2,6 @@ package vehicletracker
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"testing"
@@ -121,7 +120,7 @@ func TestVehicleHistoryOrdersLegacyAndUTCObservations(t *testing.T) {
 	storeVehicleJourneyHistory(ctx, key, at, "older", 0, "")
 	var history vehicleJourneyHistory
 	value, err := redis_client.Client.Get(ctx, key).Bytes()
-	if err != nil || json.Unmarshal(value, &history) != nil || history.JourneyID != "newer" {
+	if err != nil || decodeVehicleHistory(value, &history) != nil || history.JourneyID != "newer" {
 		t.Fatalf("expected latest history, got %s (%v)", value, err)
 	}
 }

@@ -2,7 +2,6 @@ package realtimestore
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"math"
@@ -409,7 +408,7 @@ func findActiveWithinBoundsForIDs(ctx context.Context, bounds realtimeJourneyBou
 
 			if locationJSON, ok := redisString(locationValues[index]); ok && locationJSON != "" {
 				var vehicleLocation storedVehicleLocation
-				if err := json.Unmarshal([]byte(locationJSON), &vehicleLocation); err == nil {
+				if err := unmarshalCacheLocation([]byte(locationJSON), &vehicleLocation); err == nil {
 					applyStoredLocation(realtimeJourney, vehicleLocation)
 				}
 			}
@@ -502,7 +501,7 @@ func getStoredLocation(ctx context.Context, identifier string) (storedVehicleLoc
 	if err != nil {
 		return location, err
 	}
-	err = json.Unmarshal(raw, &location)
+	err = unmarshalCacheLocation(raw, &location)
 	return location, err
 }
 
@@ -607,7 +606,12 @@ type storedRailAllocation struct {
 
 func decodeRailDetailedPart(raw string, allocation bool) (ctdf.JourneyDetailedRail, error) {
 	var stored storedRailAllocation
-	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+	if !allocation {
+		var loading ctdf.JourneyDetailedRail
+		err := unmarshalLoading([]byte(raw), &loading)
+		return loading, err
+	}
+	if err := unmarshalCacheAllocation([]byte(raw), &stored); err != nil {
 		return ctdf.JourneyDetailedRail{}, err
 	}
 	if allocation {
@@ -1127,7 +1131,7 @@ func FindForVehicleTrackerUpdate(ctx context.Context, identifier string, schedul
 	working := copyRealtimeJourneyForTracker(previous)
 	if locationJSON, locationErr := locationCommand.Bytes(); locationErr == nil {
 		var location storedVehicleLocation
-		if json.Unmarshal(locationJSON, &location) == nil {
+		if unmarshalCacheLocation(locationJSON, &location) == nil {
 			applyStoredLocation(working, location)
 		}
 	}
@@ -1307,7 +1311,7 @@ func TrackerCoverage(ctx context.Context, ids []string) (map[string]*ctdf.Realti
 			}
 			if raw, ok := redisString(values[2*n+1]); ok && raw != "" {
 				var loc storedVehicleLocation
-				if err := json.Unmarshal([]byte(raw), &loc); err != nil {
+				if err := unmarshalCacheLocation([]byte(raw), &loc); err != nil {
 					return nil, err
 				}
 				if run == nil {

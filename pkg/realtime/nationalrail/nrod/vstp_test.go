@@ -2,7 +2,6 @@ package nrod
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
@@ -80,18 +80,11 @@ func TestVSTPCancellationStoresDayInstanceAlerts(t *testing.T) {
 			mt.Fatalf("unexpected cancellation alert: %#v", alert)
 		}
 		id := fmt.Sprintf("gb-nationalrail-vstp-cancellation-%s:%s:train", message.VSTP.Schedule.StartDate, message.VSTP.Schedule.EndDate)
-		stored, err := client.Get(context.Background(), "realtime-journey:details/"+id).Bytes()
+		realtime, err := realtimestore.FindByIdentifier(context.Background(), id)
 		if err != nil {
 			mt.Fatal(err)
 		}
-		var realtime struct {
-			RunDate   time.Time `json:"jrd"`
-			Cancelled bool      `json:"can"`
-		}
-		if err := json.Unmarshal(stored, &realtime); err != nil {
-			mt.Fatal(err)
-		}
-		if !realtime.Cancelled || realtime.RunDate.Format(ctdf.YearMonthDayFormat) != firstRun.Format(ctdf.YearMonthDayFormat) {
+		if !realtime.Cancelled || realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != firstRun.Format(ctdf.YearMonthDayFormat) {
 			mt.Fatalf("unexpected realtime run: %#v", realtime)
 		}
 	})

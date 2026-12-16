@@ -1,0 +1,143 @@
+package railutils
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
+	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/redis_client"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+)
+
+func fixtureRailStop() *ctdf.Stop {
+	zero := 0
+	booking := false
+	access := &ctdf.AccessibilityProfile{
+		WheelchairAccess: ctdf.AccessibilityStatusPartial, WheelchairBookingRequired: &booking,
+		NumberOfSteps: &zero, Ramp: ctdf.AccessibilityStatusYes, Note: "Step-free after 08:00",
+	}
+	return &ctdf.Stop{
+		PrimaryIdentifier: "gb-stop", OtherIdentifiers: []string{"gb-tiploc-TEST", "gb-stanox-12345"},
+		CreationDateTime: time.Date(2026, 7, 1, 11, 25, 0, 250, time.FixedZone("fixture", 19800)),
+		DataSource:       &ctdf.DataSourceReference{OriginalFormat: "fixture", ProviderID: "provider", ProviderName: "Provider", DatasetID: "dataset", Timestamp: "v1", FareLeaseOwner: "not-cached"},
+		PrimaryName:      "Ély", Descriptor: "railway station", Website: "https://example.com", LocationType: "Station", PlatformCode: "2",
+		WheelchairBoarding: "yes", Accessibility: access, Timezone: "Europe/London",
+		AccessibilityPathways: []ctdf.AccessibilityPathway{{
+			Identifier: "lift", FromStopRef: "entrance", ToStopRef: "platform", Mode: ctdf.AccessibilityPathwayElevator,
+			Bidirectional: true, LengthMetres: 8, TraversalTimeSeconds: 15, StairCount: 0, MaximumSlope: .01, MinimumWidthMetres: 1.1,
+			SignpostedAs: "Platform 2", ReversedSignpostedAs: "Exit",
+		}},
+		TransportTypes: []ctdf.TransportType{ctdf.TransportTypeRail}, Active: true,
+		Location:     &ctdf.Location{Type: "Point", Coordinates: []float64{0.264, 52.391}},
+		Services:     []*ctdf.Service{},
+		Associations: []*ctdf.Association{nil, {Type: "group", AssociatedIdentifier: "interchange"}},
+		Platforms:    []*ctdf.StopPlatform{nil, {PrimaryIdentifier: "p2", PrimaryName: "2", Location: &ctdf.Location{Type: "Point", Coordinates: []float64{}}, Accessibility: access}},
+		Entrances:    []*ctdf.StopEntrance{{PrimaryIdentifier: "e1", PrimaryName: "Exit", Location: &ctdf.Location{Type: "Point"}}, nil},
+	}
+}
+
+func setupRailStopRedis(t *testing.T) (*miniredis.Miniredis, *StopCache) {
+	t.Helper()
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	original := redis_client.Client
+	redis_client.Client = client
+	t.Cleanup(func() {
+		redis_client.Client = original
+		_ = client.Close()
+	})
+	cache := &StopCache{}
+	cache.Setup()
+	return server, cache
+}
+
+func TestRailStopCacheMixedFormatsAreEquivalent(t *testing.T) {
+	server, cache := setupRailStopRedis(t)
+	stop := fixtureRailStop()
+	legacy := encodeRailStopCache(stop, false)
+	binary := encodeRailStopCache(stop, true)
+	if !json.Valid([]byte(legacy)) || !strings.HasPrefix(binary, railStopHeader) || json.Valid([]byte(binary)) {
+		t.Fatal("expected JSON and generated MessagePack wire formats")
+	}
+	for key, raw := range map[string]string{"legacy": legacy, "binary": binary, "negative": missingRailStop, "corrupt": railStopHeader + "\xc1", "invalid-legacy": "{"} {
+		if err := cache.Cache.Set(t.Context(), key, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server.FastForward(23 * time.Minute)
+	for _, key := range []string{"legacy", "binary"} {
+		actual, err := json.Marshal(cache.Get(key))
+		if err != nil || !bytes.Equal(actual, []byte(legacy)) {
+			t.Fatalf("%s value has changed JSON-visible stop fields: %s, %v; want %s", key, actual, err, legacy)
+		}
+		if server.TTL(key) != 67*time.Minute {
+			t.Fatalf("read refreshed %s TTL: %s", key, server.TTL(key))
+		}
+	}
+	for _, key := range []string{"negative", "corrupt", "invalid-legacy"} {
+		if cache.Get(key) != nil || server.TTL(key) != 67*time.Minute {
+			t.Fatalf("reading %s changed miss behavior or TTL", key)
+		}
+	}
+	if raw, err := server.Get("negative"); err != nil || raw != missingRailStop {
+		t.Fatalf("negative sentinel changed: %q %v", raw, err)
+	}
+}
+
+func TestRailStopCacheColdReadsPreserveBindingAndPolicy(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("cold stop lookup", func(mt *mtest.T) {
+		server, cache := setupRailStopRedis(mt.T)
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		namespace := mt.DB.Name() + ".stops"
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, bson.D{{Key: "primaryidentifier", Value: "stop"}, {Key: "primaryname", Value: "Platform"}}),
+			mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch),
+		)
+		if got := cache.Get("gb-tiploc-TEST"); got == nil || got.PrimaryIdentifier != "stop" {
+			mt.Fatalf("miss no longer reads MongoDB: %+v", got)
+		}
+		if raw, err := server.Get("gb-tiploc-TEST"); err != nil || !strings.HasPrefix(raw, railStopHeader) {
+			mt.Fatalf("cold writer did not store MessagePack: %q, %v", raw, err)
+		}
+		if got := cache.Get("gb-tiploc-MISSING"); got != nil {
+			mt.Fatalf("unexpected stop on Mongo not-found: %+v", got)
+		}
+		for _, alias := range []string{"gb-tiploc-TEST", "gb-tiploc-MISSING"} {
+			if ttl := server.TTL(alias); ttl != 90*time.Minute {
+				mt.Fatalf("cold cache TTL for %s is %s", alias, ttl)
+			}
+		}
+		if raw, err := server.Get("gb-tiploc-MISSING"); raw != missingRailStop || err != nil {
+			mt.Fatalf("old N/A sentinel changed: %q, %v", raw, err)
+		}
+	})
+}
+
+func TestRailStopUnsupportedValuesRemainLegacy(t *testing.T) {
+	populated := fixtureRailStop()
+	populated.Services = []*ctdf.Service{{PrimaryIdentifier: "extra"}}
+	if got := encodeRailStopCache(populated, true); !json.Valid([]byte(got)) {
+		t.Fatal("hydrated relations must stay on the complete JSON path")
+	}
+	invalid := fixtureRailStop()
+	invalid.AccessibilityPathways[0].LengthMetres = math.Inf(1)
+	if got := encodeRailStopCache(invalid, true); got != encodeRailStopCache(invalid, false) {
+		t.Fatal("unsupported numeric data changed prior marshal-failure behavior")
+	}
+	invalid = fixtureRailStop()
+	invalid.PrimaryName = "invalid\xffUTF-8"
+	if got := encodeRailStopCache(invalid, true); got != encodeRailStopCache(invalid, false) {
+		t.Fatal("unsupported UTF-8 changed prior JSON substitution behavior")
+	}
+}

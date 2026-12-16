@@ -3,7 +3,6 @@ package realtimestore
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/redis_client"
 )
 
-func TestVehicleTrackerSnapshotReusesScheduleWithoutChangingRedisFormat(t *testing.T) {
+func TestVehicleTrackerSnapshotReusesMessagePackSchedule(t *testing.T) {
 	setupMemoryTestRedis(t)
 	ctx := context.Background()
 	const identifier = "tracker-prepared-schedule"
@@ -61,8 +60,8 @@ func TestVehicleTrackerSnapshotReusesScheduleWithoutChangingRedisFormat(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil || !bytes.Equal(fields["j"], revisedSchedule.encoded) {
+	_, encodedTimetable, err := decodeMsgpDetails(raw)
+	if err != nil || !bytes.Equal(encodedTimetable, revisedSchedule.encodedMsgp) {
 		t.Fatalf("revised timetable was not saved in the regular Redis field: %v", err)
 	}
 	latest, err := FindByIdentifier(ctx, identifier)
@@ -344,7 +343,7 @@ func TestRailAllocationRemainsAvailableForDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stored storedRailAllocation
-	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+	if err := unmarshalCacheAllocation([]byte(raw), &stored); err != nil {
 		t.Fatal(err)
 	}
 	if !stored.Enriched || stored.Trains[0].VehicleTypeName != "Class 156" ||
