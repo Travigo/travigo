@@ -73,6 +73,15 @@ func getJourney(c *fiber.Ctx) error {
 			applyRailDetails(c, journey, realtimeJourney)
 			hydrateJourneyReferences(journey)
 		}
+		if view := c.Query("view"); view == "web" || view == "" {
+			if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
+				resolved, err := resolveLiveWorkings(c.UserContext(), journey, realtimeJourney, date, view == "web")
+				if err != nil {
+					log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to resolve complete live train workings")
+				}
+				realtimeJourney = resolved
+			}
+		}
 		journey.RealtimeJourney = realtimeJourney
 		if realtimeJourney != nil && realtimeJourney.Journey != nil {
 			realtimeJourney.Journey.GetTracks()
@@ -257,10 +266,7 @@ func applyJourneyServiceStopNameOverrides(journey *ctdf.Journey) {
 	}
 }
 
-func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) {
-	if journey.OtherIdentifiers["TrainUID"] == "" {
-		return
-	}
+func detailServiceDate(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) (time.Time, error) {
 	date := c.Query("date")
 	if date == "" && realtime != nil && !realtime.JourneyRunDate.IsZero() {
 		date = realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
@@ -268,10 +274,18 @@ func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.Realti
 	if date == "" {
 		date = journeyServiceDate(c, journey).Format(ctdf.YearMonthDayFormat)
 	}
-	serviceDate, err := time.Parse(ctdf.YearMonthDayFormat, date)
+	return time.Parse(ctdf.YearMonthDayFormat, date)
+}
+
+func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) {
+	if journey.OtherIdentifiers["TrainUID"] == "" {
+		return
+	}
+	serviceDate, err := detailServiceDate(c, journey, realtime)
 	if err != nil {
 		return
 	}
+	date := serviceDate.Format(ctdf.YearMonthDayFormat)
 	if view := c.Query("view"); view == "" || view == "web" {
 		if err := resolveJourneyAssociations(c.UserContext(), journey, serviceDate, view == "web"); err != nil {
 			log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load complete train workings")

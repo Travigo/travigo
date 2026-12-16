@@ -223,8 +223,8 @@ func applyNetworkRailAssociations(journeys []*ctdf.Journey, associations []netwo
 		if invalid[key] || !slices.ContainsFunc(rules, func(r ctdf.JourneyAssociationRule) bool { return r.Continuation }) {
 			continue
 		}
-		links[key.main] = append(links[key.main], ctdf.JourneyAssociation{Next: true, JourneyRefs: byUID[key.associated], Rules: rules})
-		links[key.associated] = append(links[key.associated], ctdf.JourneyAssociation{JourneyRefs: byUID[key.main], Rules: rules})
+		links[key.main] = append(links[key.main], ctdf.JourneyAssociation{Next: true, Location: key.location, JourneyRefs: byUID[key.associated], Rules: rules})
+		links[key.associated] = append(links[key.associated], ctdf.JourneyAssociation{Location: key.location, JourneyRefs: byUID[key.main], Rules: rules})
 	}
 	linked := 0
 	for _, j := range journeys {

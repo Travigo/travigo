@@ -7,6 +7,7 @@ import "time"
 // even when looking up the previous journey from the associated train.
 type JourneyAssociation struct {
 	Next        bool
+	Location    string `bson:",omitempty"`
 	JourneyRefs []string
 	Rules       []JourneyAssociationRule
 }
@@ -56,14 +57,25 @@ func (a JourneyAssociation) RelatedServiceDates(serviceDate time.Time) []time.Ti
 // JourneyWorkingSummary is a small on-demand journey detail. The reference
 // and service date are carried separately by the existing dated link fields.
 type JourneyWorkingSummary struct {
-	Origin             string              `groups:"web-journey" json:",omitempty"`
-	Destination        string              `groups:"web-journey" json:",omitempty"`
-	ScheduledDeparture *time.Time          `groups:"web-journey" json:",omitempty"`
-	Live               *JourneyWorkingLive `groups:"web-journey" json:",omitempty"`
+	Origin             string              `groups:"basic,web-journey,web-journey-realtime" json:",omitempty"`
+	Destination        string              `groups:"basic,web-journey,web-journey-realtime" json:",omitempty"`
+	ScheduledDeparture *time.Time          `groups:"basic,web-journey,web-journey-realtime" json:",omitempty"`
+	Live               *JourneyWorkingLive `groups:"basic,web-journey,web-journey-realtime" json:",omitempty"`
 }
 
 type JourneyWorkingLive struct {
-	Status     string     `groups:"web-journey"` // cancelled, expected or departed
-	Departure  *time.Time `groups:"web-journey" json:",omitempty"`
-	ValidUntil time.Time  `groups:"web-journey"`
+	Status     string     `groups:"basic,web-journey,web-journey-realtime"` // cancelled, expected or departed
+	Departure  *time.Time `groups:"basic,web-journey,web-journey-realtime" json:",omitempty"`
+	ValidUntil time.Time  `groups:"basic,web-journey,web-journey-realtime"`
+}
+
+// RemovedJourneyWorking is an explicit live association withdrawal, not a
+// train cancellation. Keep the pairing and location so only a matching
+// timetable fallback is suppressed.
+type RemovedJourneyWorking struct {
+	Next        bool      `groups:"basic,web-journey,web-journey-realtime"`
+	JourneyRef  string    `groups:"basic,web-journey,web-journey-realtime"`
+	JourneyDate string    `groups:"basic,web-journey,web-journey-realtime"`
+	Location    string    `groups:"basic,web-journey,web-journey-realtime"`
+	ValidUntil  time.Time `groups:"basic,web-journey,web-journey-realtime"`
 }

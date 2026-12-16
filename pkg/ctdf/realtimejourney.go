@@ -22,6 +22,17 @@ type RealtimeJourney struct {
 	// SourceTripID distinguishes runs when the live ID is reused by the feed.
 	SourceTripID string `json:"-" bson:"-"`
 
+	// Resolved provider-neutral associations are added to dated detail responses only.
+	PreviousJourneyRef        string                  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	NextJourneyRef            string                  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	PreviousJourneyDate       string                  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	NextJourneyDate           string                  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	PreviousWorking           *JourneyWorkingSummary  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	NextWorking               *JourneyWorkingSummary  `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	PreviousWorkingValidUntil *time.Time              `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	NextWorkingValidUntil     *time.Time              `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+	RemovedWorkings           []RemovedJourneyWorking `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
+
 	CreationDateTime     time.Time `groups:"detailed"`
 	ModificationDateTime time.Time `groups:"basic"`
 

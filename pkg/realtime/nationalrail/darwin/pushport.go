@@ -24,6 +24,7 @@ const darwinCrowdingSourceID = "gb-nationalrail:gb-nationalrail-darwinpush"
 
 type PushPortData struct {
 	TrainStatuses      []TrainStatus
+	Associations       []association
 	Schedules          []Schedule
 	FormationLoadings  []FormationLoading
 	StationMessages    []StationMessage
@@ -77,6 +78,7 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 
 	observeDarwinFeedLag(p.GeneratedAt, now, len(p.Schedules), len(p.TrainStatuses))
 	observedAt := p.GeneratedAt
+	dispatchDarwinAssociations(dispatcher, p.Associations, observedAt, now)
 	rids := make(map[string]struct{})
 	for _, schedule := range p.Schedules {
 		rids[strings.TrimSpace(schedule.RID)] = struct{}{}
@@ -105,7 +107,7 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 		schedule := schedule
 		dispatcher.Submit(darwinDispatchRunKey(dispatcher, schedule.SSD, schedule.UID, schedule.RID), func() {
 			source := *datasource
-			updateDarwinSchedule(now, &source, schedule)
+			updateDarwinSchedule(now, observedAt, &source, schedule)
 		})
 	}
 
@@ -184,7 +186,7 @@ func (p *PushPortData) UpdateRealtimeJourneys(dispatcher workDispatcher) {
 	}
 }
 
-func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, schedule Schedule) {
+func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSourceReference, schedule Schedule) {
 	realtimeJourneyID := fmt.Sprintf("gb-nationalrailrealtime-%s:%s", schedule.SSD, schedule.UID)
 	snapshot, _ := realtimestore.FindForMergeUpdate(context.Background(), realtimeJourneyID)
 	var realtimeJourney *ctdf.RealtimeJourney
@@ -209,6 +211,7 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 	if realtimeJourney == nil {
 		return
 	}
+	rememberDarwinWorkingRun(realtimeJourney, schedule.RID, schedule.UID, schedule.SSD, observedAt, now)
 	if snapshot == nil {
 		return
 	}
@@ -343,12 +346,31 @@ func updateDarwinSchedule(now time.Time, datasource *ctdf.DataSourceReference, s
 		Msg("Train schedule updated")
 }
 
+func rememberDarwinWorkingRun(run *ctdf.RealtimeJourney, rid, uid, date string, observedAt, now time.Time) {
+	if run == nil || run.Journey == nil || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date || rid == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := saveDarwinWorkingIdentity(ctx, rid, uid, date, run.Journey.PrimaryIdentifier, observedAt, now); err != nil {
+		log.Warn().Err(err).Str("rid", rid).Msg("Failed to project dated Darwin working identity")
+	}
+}
+
 func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSourceReference, trainStatus TrainStatus) {
 	realtimeJourneyID := fmt.Sprintf("gb-nationalrailrealtime-%s:%s", trainStatus.SSD, trainStatus.UID)
 	snapshot, _ := realtimestore.FindForMergeUpdate(context.Background(), realtimeJourneyID)
 	var realtimeJourney *ctdf.RealtimeJourney
 	if snapshot != nil {
 		realtimeJourney = snapshot.Journey
+	}
+
+	previousRID, previousRef := "", ""
+	if realtimeJourney != nil {
+		previousRID = realtimeJourney.OtherIdentifiers["nationalrailrid"]
+		if realtimeJourney.Journey != nil {
+			previousRef = realtimeJourney.Journey.PrimaryIdentifier
+		}
 	}
 
 	realtimeJourney, err := reconcileDarwinRun(context.Background(), realtimeJourney, realtimeJourneyID, trainStatus.UID, trainStatus.SSD, now, datasource)
@@ -358,6 +380,10 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 	}
 	if realtimeJourney == nil {
 		return
+	}
+
+	if realtimeJourney.Journey != nil && (previousRID != trainStatus.RID || previousRef != realtimeJourney.Journey.PrimaryIdentifier) {
+		rememberDarwinWorkingRun(realtimeJourney, trainStatus.RID, trainStatus.UID, trainStatus.SSD, observedAt, now)
 	}
 
 	realtimeJourney.ModificationDateTime = now

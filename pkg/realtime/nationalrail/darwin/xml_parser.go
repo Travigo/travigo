@@ -16,18 +16,11 @@ func ParseXMLFile(reader io.Reader) (PushPortData, error) {
 	d.CharsetReader = charset.NewReaderLabel
 	for {
 		tok, err := d.Token()
-		// Performance Review [Set L] [PR107] [P1] (realtime): Decoder errors can return a nil token,
-		// so this condition treats truncated XML/gzip input as successful partial
-		// data. Check non-EOF errors first and return them, including DecodeElement
-		// errors, instead of exiting the process. Do not apply/ack a partial frame;
-		// bounded frame size and classified retry/quarantine avoid a corrupt feed
-		// causing silent loss or repeated process restarts during catch-up.
-		if tok == nil || err == io.EOF {
-			// EOF means we're done.
+		if err == io.EOF {
 			break
-		} else if err != nil {
-			log.Fatal().Msgf("Error decoding token: %s", err)
-			return pushPortData, err
+		}
+		if err != nil {
+			return PushPortData{}, err
 		}
 
 		switch ty := tok.(type) {
@@ -38,12 +31,7 @@ func ParseXMLFile(reader io.Reader) (PushPortData, error) {
 					if attribute.Name.Local != "ts" {
 						continue
 					}
-					for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.9999999Z0700"} {
-						if timestamp, err := time.Parse(layout, attribute.Value); err == nil {
-							pushPortData.GeneratedAt = timestamp
-							break
-						}
-					}
+					pushPortData.GeneratedAt = parsePushPortTimestamp(attribute.Value)
 				}
 			case "TS":
 				var trainStatus TrainStatus
@@ -61,6 +49,12 @@ func ParseXMLFile(reader io.Reader) (PushPortData, error) {
 				} else {
 					pushPortData.Schedules = append(pushPortData.Schedules, schedule)
 				}
+			case "association", "Association":
+				var record association
+				if err := d.DecodeElement(&record, &ty); err != nil {
+					return PushPortData{}, err
+				}
+				pushPortData.Associations = append(pushPortData.Associations, record)
 			case "formationLoading":
 				var formationLoading FormationLoading
 
@@ -98,4 +92,22 @@ func ParseXMLFile(reader io.Reader) (PushPortData, error) {
 	}
 
 	return pushPortData, nil
+}
+
+// Untagged Darwin feed timestamps are local UK time (RDG P75301004
+// §5.1.1). Honor a numeric offset when a feed provides one.
+var darwinFeedLocation, _ = time.LoadLocation("Europe/London")
+
+func parsePushPortTimestamp(value string) time.Time {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.9999999Z0700"} {
+		if date, err := time.Parse(layout, value); err == nil {
+			return date
+		}
+	}
+	if darwinFeedLocation != nil {
+		if date, err := time.ParseInLocation("2006-01-02T15:04:05", value, darwinFeedLocation); err == nil {
+			return date
+		}
+	}
+	return time.Time{}
 }

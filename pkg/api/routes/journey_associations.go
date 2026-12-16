@@ -26,15 +26,16 @@ func resolveJourneyAssociations(ctx context.Context, journey *ctdf.Journey, serv
 		return nil
 	}
 	type candidate struct {
-		next bool
-		date time.Time
+		next     bool
+		date     time.Time
+		location string
 	}
 	candidates := make(map[string][]candidate)
 	for _, link := range journey.WorkingAssociations {
 		for _, date := range link.RelatedServiceDates(serviceDate) {
 			for _, ref := range link.JourneyRefs {
 				if ref != "" && ref != journey.PrimaryIdentifier {
-					candidates[ref] = append(candidates[ref], candidate{link.Next, date})
+					candidates[ref] = append(candidates[ref], candidate{link.Next, date, link.Location})
 				}
 			}
 		}
@@ -42,16 +43,9 @@ func resolveJourneyAssociations(ctx context.Context, journey *ctdf.Journey, serv
 	if len(candidates) == 0 {
 		return nil
 	}
-	projection := bson.M{"_id": 0, "primaryidentifier": 1, "availability": 1}
-	if includeSummary {
-		projection["departuretime"] = 1
-		projection["departuretimezone"] = 1
-		projection["destinationdisplay"] = 1
-		projection["calls"] = bson.M{"$slice": 1}
-	}
 	cursor, err := database.GetCollection(database.JourneysCollectionName).Find(ctx, bson.M{
 		"primaryidentifier": bson.M{"$in": slices.Sorted(maps.Keys(candidates))},
-	}, options.Find().SetProjection(projection))
+	}, options.Find().SetProjection(workingJourneyProjection(includeSummary)))
 	if err != nil {
 		return err
 	}
@@ -60,7 +54,11 @@ func resolveJourneyAssociations(ctx context.Context, journey *ctdf.Journey, serv
 	// Duplicate rules can identify the same dated run. Only publish a
 	// direction with exactly one distinct match; never take the first hit.
 	type run struct{ ref, date string }
-	previous, next := make(map[run]*ctdf.Journey), make(map[run]*ctdf.Journey)
+	type matchInfo struct {
+		schedule  *ctdf.Journey
+		locations []string
+	}
+	previous, next := make(map[run]matchInfo), make(map[run]matchInfo)
 	for cursor.Next(ctx) {
 		var schedule ctdf.Journey
 		if err := cursor.Decode(&schedule); err != nil {
@@ -74,7 +72,13 @@ func resolveJourneyAssociations(ctx context.Context, journey *ctdf.Journey, serv
 			if candidate.next {
 				matches = next
 			}
-			matches[run{schedule.PrimaryIdentifier, candidate.date.Format(ctdf.YearMonthDayFormat)}] = &schedule
+			key := run{schedule.PrimaryIdentifier, candidate.date.Format(ctdf.YearMonthDayFormat)}
+			match := matches[key]
+			match.schedule = &schedule
+			if !slices.Contains(match.locations, candidate.location) {
+				match.locations = append(match.locations, candidate.location)
+			}
+			matches[key] = match
 		}
 	}
 	if err := cursor.Err(); err != nil {
@@ -82,22 +86,35 @@ func resolveJourneyAssociations(ctx context.Context, journey *ctdf.Journey, serv
 	}
 	var workings []datedWorking
 	if len(previous) == 1 {
-		for match, schedule := range previous {
+		for match, working := range previous {
 			journey.PreviousJourneyRef, journey.PreviousJourneyDate = match.ref, match.date
 			if includeSummary {
-				workings = append(workings, datedWorking{match.date, schedule, &journey.PreviousWorking})
+				journey.PreviousWorkingLocations = working.locations
+				workings = append(workings, datedWorking{match.date, working.schedule, &journey.PreviousWorking})
 			}
 		}
 	}
 	if len(next) == 1 {
-		for match, schedule := range next {
+		for match, working := range next {
 			journey.NextJourneyRef, journey.NextJourneyDate = match.ref, match.date
 			if includeSummary {
-				workings = append(workings, datedWorking{match.date, schedule, &journey.NextWorking})
+				journey.NextWorkingLocations = working.locations
+				workings = append(workings, datedWorking{match.date, working.schedule, &journey.NextWorking})
 			}
 		}
 	}
 	return summarizeWorkings(ctx, workings)
+}
+
+func workingJourneyProjection(includeSummary bool) bson.M {
+	projection := bson.M{"_id": 0, "primaryidentifier": 1, "availability": 1}
+	if includeSummary {
+		projection["departuretime"] = 1
+		projection["departuretimezone"] = 1
+		projection["destinationdisplay"] = 1
+		projection["calls"] = bson.M{"$slice": 1}
+	}
+	return projection
 }
 
 type datedWorking struct {

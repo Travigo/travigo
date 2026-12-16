@@ -72,7 +72,8 @@ func (s *StompClient) Run() {
 			pushPortData, err := ParseXMLFile(gzipDecoder)
 			gzipDecoder.Close()
 			if err != nil {
-				log.Fatal().Err(err).Msg("Failed to parse push port data xml")
+				log.Error().Err(err).Msg("Skipping malformed Darwin Push Port XML frame")
+				continue
 			}
 
 			// Independent train runs are processed concurrently, while updates

@@ -438,6 +438,28 @@
             "type": "string",
             "format": "date-time"
           },
+          "PreviousJourneyRef": { "type": "string", "description": "Live association to this dated working, when unambiguous." },
+          "PreviousJourneyDate": { "type": "string", "format": "date" },
+          "PreviousWorkingValidUntil": { "type": "string", "format": "date-time" },
+          "PreviousWorking": { "$ref": "#/components/schemas/JourneyWorkingSummary" },
+          "NextJourneyRef": { "type": "string", "description": "Live association to this dated working, when unambiguous." },
+          "NextJourneyDate": { "type": "string", "format": "date" },
+          "NextWorkingValidUntil": { "type": "string", "format": "date-time" },
+          "NextWorking": { "$ref": "#/components/schemas/JourneyWorkingSummary" },
+          "RemovedWorkings": {
+            "type": "array",
+            "description": "Live working withdrawals, not cancellation of the train itself. Match direction, reference, date and location against the timetable fallback.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "Next": { "type": "boolean" },
+                "JourneyRef": { "type": "string" },
+                "JourneyDate": { "type": "string", "format": "date" },
+                "Location": { "type": "string" },
+                "ValidUntil": { "type": "string", "format": "date-time" }
+              }
+            }
+          },
           "VehicleLocation": {
             "$ref": "#/components/schemas/Location"
           },
