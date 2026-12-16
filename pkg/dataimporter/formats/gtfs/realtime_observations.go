@@ -92,10 +92,6 @@ func gtfsObservationFeed(dataset string) uint64 {
 }
 
 func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset string, feed uint64, event *vehicletracker.VehicleUpdateEvent, sourceTime, deduplicate bool, now time.Time) (bool, error) {
-	location, err := json.Marshal(event.VehicleLocationUpdate)
-	if err != nil {
-		return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
-	}
 	stream := sha256.Sum256([]byte(dataset + "\x00" + event.LocalID))
 	index := binary.LittleEndian.Uint32(stream[:4])
 	shard := &cache[index%uint32(len(cache))]
@@ -116,7 +112,20 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 	if sourceTime {
 		observedAt = event.RecordedAt.UnixNano()
 	}
-	content := sha256.Sum256(append(location, event.MessageType...))
+	var location []byte
+	var content [sha256.Size]byte
+	if deduplicate {
+		var typed bool
+		content, typed = typedObservationFingerprint(update, event.MessageType)
+		if !typed {
+			var err error
+			location, err = json.Marshal(update)
+			if err != nil {
+				return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
+			}
+			content = sha256.Sum256(append(location, event.MessageType...))
+		}
+	}
 	nowNS := now.UnixNano()
 
 	shard.Lock()
@@ -132,6 +141,13 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 		slot := run.entries[kind]
 		if nowNS < slot.refreshAfter && slot.content == content && slot.observedAt == observedAt {
 			return false, nil
+		}
+	}
+	if location == nil {
+		var err error
+		location, err = json.Marshal(update)
+		if err != nil {
+			return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
 		}
 	}
 	submission := *event
