@@ -232,11 +232,58 @@ func TestBoardEntryIsDelayed(t *testing.T) {
 	if !boardEntryIsDelayed(scheduled, scheduled.Add(4*time.Minute), false) {
 		t.Fatal("later realtime time should be delayed")
 	}
+	if boardEntryIsDelayed(scheduled, scheduled.Add(7*time.Second), false) {
+		t.Fatal("a seven-second difference within the displayed minute is on time")
+	}
+	justBeforeMidnight := time.Date(2026, 7, 9, 23, 59, 59, 0, time.UTC)
+	if !boardEntryIsDelayed(justBeforeMidnight, justBeforeMidnight.Add(time.Second), false) {
+		t.Fatal("one second across midnight changes the displayed minute")
+	}
+	if boardEntryIsDelayed(scheduled, scheduled.Add(-time.Minute), false) {
+		t.Fatal("an early realtime time should not be delayed")
+	}
 	if boardEntryIsDelayed(scheduled, scheduled, false) {
 		t.Fatal("on-time realtime time should not be delayed")
 	}
 	if boardEntryIsDelayed(scheduled, scheduled.Add(2*time.Minute), true) {
 		t.Fatal("cancelled board entry should not be delayed")
+	}
+}
+
+func TestBoardUsesDisplayedMinuteButPreservesExactPrediction(t *testing.T) {
+	tokyo := time.FixedZone("JST", 9*60*60)
+	serviceDate := time.Date(2026, 12, 17, 0, 0, 0, 0, tokyo)
+	scheduled := serviceDate.Add(6*time.Hour + 46*time.Minute)
+	for _, tc := range []struct {
+		name    string
+		offset  time.Duration
+		delayed bool
+	}{
+		{"Yokohama seven seconds", 7 * time.Second, false},
+		{"next minute", time.Minute + 7*time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := &Journey{
+				PrimaryIdentifier: "metro",
+				Availability:      &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}},
+				Calls: testJourneyCalls(&JourneyPathItem{
+					OriginStopRef: "B17", DestinationStopRef: "terminal",
+					OriginDepartureTime: time.Date(0, 1, 1, 6, 46, 0, 0, time.UTC),
+				}),
+			}
+			rt := &RealtimeJourney{Journey: &Journey{PrimaryIdentifier: j.PrimaryIdentifier}, JourneyRunDate: serviceDate, ActivelyTracked: true, ModificationDateTime: time.Now()}
+			predicted := scheduled.Add(tc.offset)
+			rt.SetRealtimeStop(&RealtimeJourneyStops{StopRef: "B17", JourneyStopIndex: 0, DepartureTime: predicted.UTC()})
+			lookup := &DepartureBoardRealtimeLookup{ByJourneyID: map[string]*RealtimeJourney{"metro": rt}}
+			entries := GenerateBoardFromJourneysForServiceDate([]*Journey{j}, []string{"B17"}, serviceDate, serviceDate, false, lookup, BoardTypeDeparture)
+			if len(entries) != 1 {
+				t.Fatalf("expected one entry, got %d", len(entries))
+			}
+			got := entries[0]
+			if got.Type != DepartureBoardRecordTypeRealtimeTracked || got.Delayed != tc.delayed || !got.Time.Equal(predicted) {
+				t.Fatalf("got type=%s delayed=%t time=%s, want live delayed=%t time=%s", got.Type, got.Delayed, got.Time, tc.delayed, predicted)
+			}
+		})
 	}
 }
 
@@ -522,8 +569,9 @@ func TestApplyBlockRealtimeEstimatesBatchesRefsAndUsesNewestPrecedingRun(t *test
 	if !secondEntry.Time.Equal(base.Add(3*time.Hour + 5*time.Minute)) {
 		t.Fatalf("second estimate = %s, want newest preceding offset", secondEntry.Time)
 	}
-	if firstEntry.Type != DepartureBoardRecordTypeEstimated || secondEntry.Type != DepartureBoardRecordTypeEstimated {
-		t.Fatal("expected both entries to be estimated")
+	if firstEntry.Type != DepartureBoardRecordTypeEstimated || secondEntry.Type != DepartureBoardRecordTypeEstimated ||
+		!firstEntry.Delayed || !secondEntry.Delayed {
+		t.Fatal("expected both entries to be delayed estimates")
 	}
 	if stats.realtimeMatched != 2 || stats.estimated != 2 {
 		t.Fatalf("unexpected estimate stats: %+v", stats)

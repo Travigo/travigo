@@ -218,7 +218,9 @@ func boardRealtimeStop(journey *RealtimeJourney, stopRef string, stopIndex int, 
 }
 
 func boardEntryIsDelayed(scheduledTime, realtimeTime time.Time, cancelled bool) bool {
-	return !cancelled && realtimeTime.After(scheduledTime)
+	// Match the whole minutes displayed on the board and journey detail.
+	// Keep the exact prediction intact for ordering and other consumers.
+	return !cancelled && realtimeTime.Truncate(time.Minute).After(scheduledTime.Truncate(time.Minute))
 }
 
 // Realtime run dates are service-date labels, not instants in the stop zone.
@@ -840,8 +842,9 @@ func applyBlockRealtimeEstimates(candidates []blockEstimateCandidate, blockJourn
 		stats.realtimeMatched++
 		if blockRealtimeJourney.Offset > 0 {
 			if BlockDelayCarriesIntoTarget(blockRealtimeJourney, candidate.entry) {
-				candidate.entry.Time = candidate.entry.Time.Add(blockRealtimeJourney.Offset)
-				candidate.entry.Delayed = true
+				scheduled := candidate.entry.Time
+				candidate.entry.Time = scheduled.Add(blockRealtimeJourney.Offset)
+				candidate.entry.Delayed = boardEntryIsDelayed(scheduled, candidate.entry.Time, false)
 			}
 		}
 		candidate.entry.Type = DepartureBoardRecordTypeEstimated
