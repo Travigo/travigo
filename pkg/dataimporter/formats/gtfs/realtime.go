@@ -58,8 +58,9 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		return datasets.DataImportReport{}, err
 	}
 
+	alertsOnly := dataset.CustomConfig["alertsonly"] == "true"
 	var registrationPositions map[realtimeRegistrationRun]*gtfs.VehicleDescriptor
-	if dataset.VehicleDataProvider == dvlaves.ProviderID {
+	if !alertsOnly && dataset.VehicleDataProvider == dvlaves.ProviderID {
 		registrationPositions = indexRegistrationPositions(feed.Entity, time.Now())
 	}
 
@@ -72,8 +73,15 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	observationFeed := gtfsObservationFeed(dataset.Identifier)
 	fullSnapshot := feed.Header.GetIncrementality() == gtfs.FeedHeader_FULL_DATASET
 	for _, entity := range feed.Entity {
-		vehiclePosition := entity.GetVehicle()
-		tripUpdate := entity.GetTripUpdate()
+		if alertsOnly && entity.GetAlert() == nil {
+			continue
+		}
+		var vehiclePosition *gtfs.VehiclePosition
+		var tripUpdate *gtfs.TripUpdate
+		if !alertsOnly {
+			vehiclePosition = entity.GetVehicle()
+			tripUpdate = entity.GetTripUpdate()
+		}
 
 		trip := vehiclePosition.GetTrip()
 		var recordedAtTime time.Time

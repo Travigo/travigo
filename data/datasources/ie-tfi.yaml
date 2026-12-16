@@ -6,7 +6,9 @@ provider:
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule
-  source: "https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip"
+  source: "https://www.transportforireland.ie/transitData/Data/GTFS_All.zip"
+  # NTA publishes distinct archives with the same feed_info version.
+  ignorepublisherversion: true
   datasetsize: large
   supportedobjects:
     stops: true

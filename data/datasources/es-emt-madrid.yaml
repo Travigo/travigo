@@ -1,0 +1,18 @@
+identifier: es-emt-madrid
+region: es
+provider:
+  name: "EMT Madrid"
+  website: "https://datos.emtmadrid.es/es/dataset/gtfs-de-emtmadrid"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://datos.emtmadrid.es/dataset/9b23259a-4491-494b-9695-36a7709b2c12/resource/3cba2058-9833-422c-a704-bf992d31d2ee/download/gtfs_emt.zip"
+  datasetsize: large
+  # Open Data Commons Attribution License. The importer currently expands
+  # the headway windows into about 1.9 million journey records.
+  excludeautomatedimport: true
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

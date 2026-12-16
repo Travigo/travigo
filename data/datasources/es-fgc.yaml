@@ -1,0 +1,16 @@
+identifier: es-fgc
+region: es
+provider:
+  name: "Ferrocarrils de la Generalitat de Catalunya"
+  website: "https://dadesobertes.fgc.cat/explore/assets/gtfs_zip/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.fgc.cat/google/google_transit.zip"
+  datasetsize: small
+  # Catalunya Open Information Use Licence.
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

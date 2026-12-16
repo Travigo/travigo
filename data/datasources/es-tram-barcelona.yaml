@@ -1,0 +1,25 @@
+identifier: es-tram-barcelona
+region: es
+provider:
+  name: "Powered by TRAM Barcelona"
+  website: "https://www.tram.cat/"
+datasets:
+- identifier: trambaix-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata.tram.cat/GTFS/zip/TBX.zip"
+  datasetsize: small
+  # Displayed credit is required: https://opendata.tram.cat/assets/pdf/condicions_en.pdf
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: trambesos-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata.tram.cat/GTFS/zip/TBS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,35 @@
+identifier: es-renfe
+region: es
+provider:
+  name: "Renfe"
+  website: "https://data.renfe.com/"
+datasets:
+- identifier: intercity-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ssl.renfe.com/gtransit/Fichero_AV_LD/google_transit.zip"
+  datasetsize: small
+  # Schedule data: Renfe, CC BY 4.0.
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: cercanias-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: cercanias-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://gtfsrt.renfe.com/vehicle_positions.pb"
+  # Measured GPS only; not a prediction feed. Renfe, CC BY 4.0.
+  linkeddataset: es-renfe-cercanias-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true

@@ -1,0 +1,17 @@
+identifier: dk-rejseplanen
+region: dk
+provider:
+  name: "Rejseplanen Labs"
+  website: "https://labs.rejseplan.dk/hc/da/articles/21639730766877-Om-GTFS-Schedule-Static"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.rejseplanen.info/labs/GTFS.zip"
+  datasetsize: large
+  # CC BY 4.0 — Rejseplanen A/S (Rejseplanen Labs).
+  refreshinterval: 24h
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,18 @@
+identifier: lu-atp
+region: lu
+provider:
+  name: "Administration des transports publics (Luxembourg)"
+  website: "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.public.lu/api/1/datasets/horaires-et-arrets-des-transport-publics-gtfs/"
+  datasetsize: large
+  # CC BY 4.0; ATP publishes each national timetable ZIP as a new resource.
+  customconfig:
+    luxembourggtfsresourceprefix: "gtfs-"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

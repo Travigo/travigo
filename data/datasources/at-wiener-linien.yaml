@@ -1,0 +1,26 @@
+identifier: at-wiener-linien
+region: at
+provider:
+  name: "Stadt Wien – Wiener Linien"
+  website: "https://wiener-linien-gtfs-rt.zuugle-services.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://wiener-linien-gtfs-rt.zuugle-services.com/gtfs/wiener-linien-gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime
+  format: gtfs-realtime
+  source: "https://wiener-linien-gtfs-rt.zuugle-services.com/feed/wienerlinien-rt.pb"
+  # Converted from Wiener Linien open data by Zuugle (CC BY 4.0).
+  # The predictions contain day-scale absolute timestamp errors.
+  linkeddataset: at-wiener-linien-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    alertsonly: "true"
+  supportedobjects:
+    servicealerts: true

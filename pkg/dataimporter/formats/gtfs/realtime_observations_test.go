@@ -476,3 +476,40 @@ func TestGTFSRealtimeQueueBinaryAlertsAndLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestGTFSRealtimeAlertsOnlySuppressesTripAndVehicleUpdates(t *testing.T) {
+	now := time.Now()
+	trip := &gtfsrt.TripDescriptor{TripId: proto.String("trip")}
+	raw, err := proto.Marshal(&gtfsrt.FeedMessage{
+		Header: &gtfsrt.FeedHeader{GtfsRealtimeVersion: proto.String("2.0")},
+		Entity: []*gtfsrt.FeedEntity{
+			{Id: proto.String("trip"), TripUpdate: &gtfsrt.TripUpdate{Trip: trip, Delay: proto.Int32(60)}},
+			{Id: proto.String("position"), Vehicle: &gtfsrt.VehiclePosition{
+				Trip: trip, Timestamp: proto.Uint64(uint64(now.Unix())),
+				Position: &gtfsrt.Position{Latitude: proto.Float32(48.2), Longitude: proto.Float32(16.3)},
+			}},
+			{Id: proto.String("alert"), Alert: &gtfsrt.Alert{
+				ActivePeriod:   []*gtfsrt.TimeRange{{Start: proto.Uint64(uint64(now.Add(-time.Minute).Unix())), End: proto.Uint64(uint64(now.Add(time.Hour).Unix()))}},
+				InformedEntity: []*gtfsrt.EntitySelector{{RouteId: proto.String("route")}},
+				HeaderText:     &gtfsrt.TranslatedString{Translation: []*gtfsrt.TranslatedString_Translation{{Text: proto.String("Disruption")}}},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataset := datasets.DataSet{Identifier: t.Name(), LinkedDataset: "schedule", CustomConfig: map[string]string{"alertsonly": "true"}}
+	dataset.SupportedObjects.ServiceAlerts = true
+	q := rmq.NewTestQueue("realtime-queue")
+	r := Realtime{reader: bytes.NewReader(raw), queue: q}
+	if _, err := r.Import(dataset, &ctdf.DataSourceReference{DatasetID: dataset.Identifier}); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.LastDeliveries) != 1 {
+		t.Fatalf("queued %d events; want the alert only", len(q.LastDeliveries))
+	}
+	event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(q.LastDeliveries[0]))
+	if err != nil || event.ServiceAlertUpdate == nil || event.VehicleLocationUpdate != nil {
+		t.Fatalf("decoded event = %+v, %v; want an alert without vehicle updates", event, err)
+	}
+}

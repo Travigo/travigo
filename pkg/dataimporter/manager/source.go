@@ -155,6 +155,16 @@ func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag strin
 		resolved.Source = resourceURL
 		requestDataset = &resolved
 	}
+	if resourcePrefix := dataset.CustomConfig["luxembourggtfsresourceprefix"]; resourcePrefix != "" {
+		resourceURL, err := latestLuxembourgGTFSURL(ctx, dataset.Source, resourcePrefix)
+		if err != nil {
+			return nil, err
+		}
+		resolved := *dataset
+		resolved.Source = resourceURL
+		requestDataset = &resolved
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestDataset.Source, nil)
 	if err != nil {
 		return nil, safeHTTPError("create publisher request", err)
