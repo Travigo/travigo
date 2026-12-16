@@ -70,6 +70,8 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	serviceAlertCount := 0
 	submitted, unchanged, malformed := 0, 0, 0
 
+	observationFeed := gtfsObservationFeed(dataset.Identifier)
+	fullSnapshot := feed.Header.GetIncrementality() == gtfs.FeedHeader_FULL_DATASET
 	for _, entity := range feed.Entity {
 		vehiclePosition := entity.GetVehicle()
 		tripUpdate := entity.GetTripUpdate()
@@ -370,7 +372,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				locationEvent.VehicleLocationUpdate.VehicleIdentifier = vehiclePosition.Vehicle.GetId()
 			}
 
-			deduplicate := trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED
+			deduplicate := fullSnapshot && !entity.GetIsDeleted() && trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED
 			if tripUpdate != nil {
 				if trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED && len(tripUpdate.GetStopTimeUpdate()) == 0 {
 					locationEvent.VehicleLocationUpdate.TripDelaySeconds = tripUpdate.Delay
@@ -441,7 +443,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				update.VehicleRegistration = bodsVehicleRegistration(tripUpdate.GetVehicle(), positionVehicle)
 			}
 			// Keep trip lifecycle messages on the normal publish path.
-			published, err := recentGTFSObservations.publish(r.queue, dataset.Identifier, &locationEvent,
+			published, err := recentGTFSObservations.publishForFeed(r.queue, dataset.Identifier, observationFeed, &locationEvent,
 				hasObservationTime, deduplicate, time.Now())
 			if errors.Is(err, errGTFSObservationEncoding) {
 				if malformed == 0 {

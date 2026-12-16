@@ -507,7 +507,7 @@ func getStoredLocation(ctx context.Context, identifier string) (storedVehicleLoc
 }
 
 func ApplyRailDetailed(ctx context.Context, realtimeJourney *ctdf.RealtimeJourney) {
-	if realtimeJourney == nil {
+	if realtimeJourney == nil || confidentlyNonRail(realtimeJourney) {
 		return
 	}
 
@@ -525,14 +525,57 @@ func ApplyRailDetailed(ctx context.Context, realtimeJourney *ctdf.RealtimeJourne
 	}
 }
 
+// Only skip modes whose authoritative service data rules out rail. Keep
+// unknown, contradictory, rail-like modes and National Rail IDs (including
+// replacement buses) on the previous overlay path.
+func confidentlyNonRail(journey *ctdf.RealtimeJourney) bool {
+	if strings.HasPrefix(journey.PrimaryIdentifier, "gb-nationalrail") || journey.OtherIdentifiers["nationalrailrid"] != "" ||
+		len(journey.DetailedRailInformation.Trains) > 0 || len(journey.DetailedRailInformation.Formations) > 0 {
+		return false
+	}
+	known := false
+	var timetableService *ctdf.Service
+	if journey.Journey != nil {
+		if strings.HasPrefix(journey.Journey.PrimaryIdentifier, "gb-rail-") || journey.Journey.DetailedRailInformation != nil || journey.Journey.OtherIdentifiers["TrainUID"] != "" {
+			return false
+		}
+		timetableService = journey.Journey.Service
+	}
+	for _, service := range []*ctdf.Service{journey.Service, timetableService} {
+		if service == nil {
+			continue
+		}
+		switch service.TransportType {
+		case ctdf.TransportTypeBus, ctdf.TransportTypeCoach, ctdf.TransportTypeTaxi, ctdf.TransportTypeTaxiBus, ctdf.TransportTypeFerry:
+			known = true
+		case "", ctdf.TransportTypeUnknown:
+		default:
+			return false
+		}
+	}
+	return known
+}
+
 func GetRailDetailed(ctx context.Context, identifier string) (ctdf.JourneyDetailedRail, error) {
 	allocation, allocationErr, loading, loadingErr := getRailDetailedParts(ctx, identifier)
 	return mergeRailDetailedParts(allocation, allocationErr, loading, loadingErr)
 }
 
 func getRailDetailedParts(ctx context.Context, identifier string) (ctdf.JourneyDetailedRail, error, ctdf.JourneyDetailedRail, error) {
-	allocation, allocationErr := getRailDetailedPart(ctx, "allocation", identifier)
-	loading, loadingErr := getRailDetailedPart(ctx, "loading", identifier)
+	// Pipeline the two GETs rather than MGET, which would conflate a
+	// wrong-type key with a missing one. Preserve per-part errors.
+	pipe := redis_client.Client.Pipeline()
+	allocationCmd := pipe.Get(ctx, realtimeJourneyRailDetailedKey("allocation", identifier))
+	loadingCmd := pipe.Get(ctx, realtimeJourneyRailDetailedKey("loading", identifier))
+	_, _ = pipe.Exec(ctx)
+	decode := func(cmd *redis.StringCmd, allocation bool) (ctdf.JourneyDetailedRail, error) {
+		if err := cmd.Err(); err != nil {
+			return ctdf.JourneyDetailedRail{}, err
+		}
+		return decodeRailDetailedPart(cmd.Val(), allocation)
+	}
+	allocation, allocationErr := decode(allocationCmd, true)
+	loading, loadingErr := decode(loadingCmd, false)
 	return allocation, allocationErr, loading, loadingErr
 }
 
@@ -549,15 +592,6 @@ func mergeRailDetailedParts(allocation ctdf.JourneyDetailedRail, allocationErr e
 	}
 
 	return mergeRailDetailed(allocation, loading), nil
-}
-
-func getRailDetailedPart(ctx context.Context, detailType string, identifier string) (ctdf.JourneyDetailedRail, error) {
-	detailedRailResult := redis_client.Client.Get(ctx, realtimeJourneyRailDetailedKey(detailType, identifier))
-	if detailedRailResult.Err() != nil {
-		return ctdf.JourneyDetailedRail{}, detailedRailResult.Err()
-	}
-
-	return decodeRailDetailedPart(detailedRailResult.Val(), detailType == "allocation")
 }
 
 // Keep the original JSON shape so older readers can decode new allocations.

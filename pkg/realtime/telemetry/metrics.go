@@ -88,6 +88,8 @@ const (
 	SiriStopCandidateCacheHit
 	SiriStopCandidateCacheOversize
 	CompactCacheHit
+	AckPipelines
+	AckPipelineCommands
 	counterCount
 )
 
@@ -95,7 +97,7 @@ var counterNames = [counterCount]string{
 	"received", "handled", "update_failed", "malformed", "stale", "cache_hit", "cache_miss", "cache_evicted",
 	"redis_commands", "redis_errors", "siri_gtfs_suppressed_fresh", "siri_gtfs_suppressed_cached",
 	"service_alerts", "service_alert_references", "service_alert_journey_lookups",
-	"siri_candidate_documents", "siri_exact_probe_documents", "siri_exact_matches", "alert_journey_cache_hits", "tracked_journey_bson_bytes", "siri_stop_candidate_cache_hit", "siri_stop_candidate_cache_oversize", "cache_compact_hit",
+	"siri_candidate_documents", "siri_exact_probe_documents", "siri_exact_matches", "alert_journey_cache_hits", "tracked_journey_bson_bytes", "siri_stop_candidate_cache_hit", "siri_stop_candidate_cache_oversize", "cache_compact_hit", "ack_pipelines", "ack_pipeline_commands",
 }
 var counters [counterCount]atomic.Int64
 

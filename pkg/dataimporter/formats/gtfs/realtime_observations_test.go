@@ -2,9 +2,14 @@ package gtfs
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +68,9 @@ func TestGTFSObservationDeduplication(t *testing.T) {
 	publish("feed", 2*time.Minute, false, true, false)
 	publish("other feed", 2*time.Minute, false, true, true)
 	event.RecordedAt = start.Add(4 * time.Minute)
-	publish("feed", 4*time.Minute, false, true, false)
+	// Earliest due time is just after three minutes; unchanged data
+	// should not refresh synchronously for every trip.
+	publish("feed", 3*time.Minute, false, true, false)
 	event.RecordedAt = start.Add(5 * time.Minute)
 	publish("feed", 5*time.Minute, false, true, true)
 
@@ -138,6 +145,47 @@ func TestGTFSRealtimeImportInterleavedObservations(t *testing.T) {
 	position.Position.Longitude = proto.Float32(0.2)
 	// A newer GPS update can replace predictions, so submit them again.
 	run(4)
+}
+
+func TestGTFSObservationOnlyFullNonDeletedSnapshotsCanDeduplicate(t *testing.T) {
+	dataset := datasets.DataSet{Identifier: t.Name(), LinkedDataset: "schedule"}
+	dataset.SupportedObjects.RealtimeJourneys = true
+	datasource := &ctdf.DataSourceReference{DatasetID: dataset.Identifier}
+	queue := &observationCountQueue{}
+	feed := &gtfsrt.FeedMessage{
+		Header: &gtfsrt.FeedHeader{GtfsRealtimeVersion: proto.String("2.0")},
+		Entity: []*gtfsrt.FeedEntity{{
+			Id: proto.String("trip"),
+			TripUpdate: &gtfsrt.TripUpdate{
+				Trip: &gtfsrt.TripDescriptor{TripId: proto.String("trip"), StartDate: proto.String("20261216")},
+				StopTimeUpdate: []*gtfsrt.TripUpdate_StopTimeUpdate{{
+					StopId: proto.String("stop"), Arrival: &gtfsrt.TripUpdate_StopTimeEvent{Delay: proto.Int32(60)},
+				}},
+			},
+		}},
+	}
+	run := func(want int) {
+		t.Helper()
+		raw, err := proto.Marshal(feed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&Realtime{reader: bytes.NewReader(raw), queue: queue}).Import(dataset, datasource); err != nil {
+			t.Fatal(err)
+		}
+		if queue.published != want {
+			t.Fatalf("sent %d, wanted %d", queue.published, want)
+		}
+	}
+	run(1)
+	run(1)
+	feed.Header.Incrementality = gtfsrt.FeedHeader_DIFFERENTIAL.Enum()
+	run(2)
+	run(3)
+	feed.Header.Incrementality = gtfsrt.FeedHeader_FULL_DATASET.Enum()
+	feed.Entity[0].IsDeleted = proto.Bool(true)
+	run(4)
+	run(5)
 }
 
 func TestBODSGTFSRealtimePublishesRegistrationForJourneyCreation(t *testing.T) {
@@ -221,5 +269,134 @@ func TestBODSGTFSRealtimePublishesRegistrationForJourneyCreation(t *testing.T) {
 				t.Fatalf("wrong event for journey creation: %+v, update %+v", event, event.VehicleLocationUpdate)
 			}
 		})
+	}
+}
+
+func TestGTFSObservationCollisionAndRefreshDistribution(t *testing.T) {
+	cache := new(gtfsObservationCache)
+	queue := &observationTestQueue{}
+	at := time.Now()
+	const setCount = 64 * gtfsObservationSets
+	var ids []string
+	for i := 0; len(ids) < gtfsObservationWays; i++ {
+		id := fmt.Sprintf("collision-%d", i)
+		digest := sha256.Sum256([]byte("feed\x00" + id))
+		if binary.LittleEndian.Uint32(digest[:4])%setCount == 0 {
+			ids = append(ids, id)
+		}
+	}
+	for _, want := range []bool{true, false} {
+		for _, id := range ids {
+			event := vehicletracker.VehicleUpdateEvent{LocalID: id, MessageType: vehicletracker.VehicleUpdateEventTypeTrip,
+				VehicleLocationUpdate: &vehicletracker.VehicleLocationUpdate{Timeframe: "2026-12-16"}}
+			if got, err := cache.publish(queue, "feed", &event, false, true, at); err != nil || got != want {
+				t.Fatalf("publish %s = %v %v (want %v)", id, got, err, want)
+			}
+		}
+	}
+	buckets := map[int64]bool{}
+	for i := 0; i < 512; i++ {
+		stream := sha256.Sum256([]byte(fmt.Sprint(i)))
+		refresh := gtfsRefreshAfter(stream, at) - at.UnixNano()
+		if refresh < int64(gtfsObservationRefresh-gtfsObservationRefreshSpread) || refresh > int64(gtfsObservationRefresh) {
+			t.Fatalf("unexpected refresh %s", time.Duration(refresh))
+		}
+		buckets[refresh/int64(30*time.Second)] = true
+	}
+	if len(buckets) < 4 {
+		t.Fatalf("refreshes not spread: %v", buckets)
+	}
+}
+
+func TestGTFSObservationFeedCannotEvictPeerAtItsLimit(t *testing.T) {
+	cache := new(gtfsObservationCache)
+	now := time.Now()
+	stream := sha256.Sum256([]byte("busy\x00new"))
+	idx := binary.LittleEndian.Uint32(stream[:4])
+	shard := &cache[idx%64]
+	set := &shard.sets[idx/64%gtfsObservationSets]
+	feed := gtfsObservationFeed("busy")
+	shard.datasetEntries = map[uint64]int{feed: gtfsObservationFeedLimit}
+	for i := range set {
+		set[i] = gtfsObservationRun{dataset: gtfsObservationFeed("peer"), publishedAt: now.UnixNano(), stream: sha256.Sum256([]byte(fmt.Sprint(i)))}
+	}
+	before := *set
+	queue := &observationTestQueue{}
+	event := vehicletracker.VehicleUpdateEvent{LocalID: "new", MessageType: vehicletracker.VehicleUpdateEventTypeTrip, VehicleLocationUpdate: &vehicletracker.VehicleLocationUpdate{}}
+	got, err := cache.publish(queue, "busy", &event, false, true, now)
+	if err != nil || !got || *set != before {
+		t.Fatalf("busy feed must publish without evicting peer: %v, %v", got, err)
+	}
+}
+
+func TestGTFSObservationOperationsAreNeverSuppressed(t *testing.T) {
+	cache := new(gtfsObservationCache)
+	queue := &observationTestQueue{}
+	now := time.Now()
+	for _, test := range []struct {
+		name   string
+		change func(*vehicletracker.VehicleLocationUpdate)
+	}{
+		{"actual", func(u *vehicletracker.VehicleLocationUpdate) {
+			u.ActualStopUpdates = []vehicletracker.VehicleLocationEventActualStopUpdate{{StopID: "stop", ArrivalTime: now}}
+		}},
+		{"skipped stop", func(u *vehicletracker.VehicleLocationUpdate) { u.StopUpdates[0].ExcludeForecast = true }},
+		{"stop occupancy clear", func(u *vehicletracker.VehicleLocationUpdate) { u.StopUpdates[0].ClearOccupancy = true }},
+		{"boarding restriction clear", func(u *vehicletracker.VehicleLocationUpdate) { u.StopUpdates[0].ClearBoardingRestriction = true }},
+		{"vehicle occupancy clear", func(u *vehicletracker.VehicleLocationUpdate) { u.ClearVehicleOccupancy = true }},
+		{"carriage occupancy clear", func(u *vehicletracker.VehicleLocationUpdate) { u.ClearRailCarriageOccupancy = true }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			event := vehicletracker.VehicleUpdateEvent{LocalID: test.name, MessageType: vehicletracker.VehicleUpdateEventTypeTrip,
+				VehicleLocationUpdate: &vehicletracker.VehicleLocationUpdate{StopUpdates: []vehicletracker.VehicleLocationEventStopUpdate{{StopID: "stop"}}},
+			}
+			if wrote, err := cache.publish(queue, "feed", &event, false, true, now); err != nil || !wrote {
+				t.Fatalf("initial state %v %v", wrote, err)
+			}
+			test.change(event.VehicleLocationUpdate)
+			for pass := range 2 {
+				if wrote, err := cache.publish(queue, "feed", &event, false, true, now.Add(time.Duration(pass+1)*time.Second)); err != nil || !wrote {
+					t.Fatalf("operation suppressed %v %v", wrote, err)
+				}
+			}
+		})
+	}
+}
+
+type observationCountQueue struct {
+	rmq.Queue
+	published int
+}
+
+func (q *observationCountQueue) PublishBytes(payloads ...[]byte) error {
+	q.published += len(payloads)
+	return nil
+}
+
+// Optional real public snapshot replay. The same entry point as the importer
+// runs with a counting queue, avoiding Redis writes or retained payloads.
+func TestGTFSObservationSnapshotReplay(t *testing.T) {
+	files := strings.Fields(os.Getenv("TRAVIGO_GTFS_REPLAY_FILES"))
+	if len(files) < 2 {
+		t.Skip("set TRAVIGO_GTFS_REPLAY_FILES to two or more captured public GTFS-RT snapshots")
+	}
+	queue := &observationCountQueue{}
+	dataset := datasets.DataSet{Identifier: "de-gtfs-gtfs-realtime-replay", LinkedDataset: "de-gtfs-gtfs-schedule"}
+	dataset.SupportedObjects.RealtimeJourneys = true
+	dataset.SupportedObjects.ServiceAlerts = true
+	datasource := &ctdf.DataSourceReference{DatasetID: dataset.Identifier}
+	for i, name := range files {
+		f, err := os.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := queue.published
+		started := time.Now()
+		_, err = (&Realtime{reader: f, queue: queue}).Import(dataset, datasource)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("poll %d: published %d deliveries in %s", i+1, queue.published-before, time.Since(started))
 	}
 }

@@ -68,7 +68,7 @@ func Connect() error {
 	if err != nil {
 		return err
 	}
-	queueConnection, err := rmq.OpenConnectionWithRedisClient("travigo", Client, nil)
+	queueConnection, err := rmq.OpenConnectionWithRedisClient("travigo", newRealtimeAckRedis(Client), nil)
 
 	if err != nil {
 		return err

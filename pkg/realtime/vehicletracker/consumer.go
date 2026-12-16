@@ -347,14 +347,8 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 		}
 	}
 
-	// Performance Review [Set M] [PR141] [P2] (tracker): rmq v5.2.0 Deliveries.Ack loops serially
-	// over deliveries, issuing one LREM each. A 200-item batch needs 200 initial Redis
-	// calls, plus retries for dependency errors; Ack stops retrying on success,
-	// ErrorNotFound or consuming shutdown. The consumer cannot process its next batch
-	// while acknowledgement stalls. Profile this separately and evaluate batching with
-	// per-delivery outcomes and unchanged retry semantics.
 	ackStarted := time.Now()
-	ackErrors := batch.Ack()
+	ackErrors := redis_client.AckRealtimeDeliveries(batch)
 	telemetry.Observe(telemetry.Ack, time.Since(ackStarted))
 	if len(ackErrors) > 0 {
 		for _, err := range ackErrors {
