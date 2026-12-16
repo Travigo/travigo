@@ -347,9 +347,19 @@
             "type": "string",
             "description": "CTDF identifier of the journey that precedes this journey in the same vehicle working."
           },
+          "PreviousJourneyDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Service date for PreviousJourneyRef when resolved from a scheduled vehicle working. This does not imply through travel."
+          },
           "NextJourneyRef": {
             "type": "string",
             "description": "CTDF identifier of the journey that follows this journey in the same vehicle working."
+          },
+          "NextJourneyDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Service date for NextJourneyRef when resolved from a scheduled vehicle working. This does not imply through travel."
           },
           "DepartureTime": {
             "type": "string",

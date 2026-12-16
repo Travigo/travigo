@@ -8,26 +8,30 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/util"
 )
 
 type networkRailAssociationRecord struct {
-	TransactionType string `json:"transaction_type"`
-	MainTrainUID    string `json:"main_train_uid"`
-	AssocTrainUID   string `json:"assoc_train_uid"`
-	StartDate       string `json:"assoc_start_date"`
-	EndDate         string `json:"assoc_end_date"`
-	Days            string `json:"assoc_days"`
-	Category        string `json:"category"`
-	DateIndicator   string `json:"date_indicator"`
-	STPIndicator    string `json:"CIF_stp_indicator"`
+	TransactionType     string `json:"transaction_type"`
+	MainTrainUID        string `json:"main_train_uid"`
+	AssocTrainUID       string `json:"assoc_train_uid"`
+	StartDate           string `json:"assoc_start_date"`
+	EndDate             string `json:"assoc_end_date"`
+	Days                string `json:"assoc_days"`
+	Category            string `json:"category"`
+	DateIndicator       string `json:"date_indicator"`
+	Location            string `json:"location"`
+	BaseLocationSuffix  string `json:"base_location_suffix"`
+	AssocLocationSuffix string `json:"assoc_location_suffix"`
+	DiagramType         string `json:"diagram_type"`
+	STPIndicator        string `json:"CIF_stp_indicator"`
 }
 
 type networkRailScheduleRecord struct {
@@ -39,26 +43,6 @@ type networkRailScheduleRecord struct {
 type networkRailTimetableHeader struct {
 	Classification string `json:"classification"`
 	Timestamp      int64  `json:"timestamp"`
-}
-
-type journeyDateRange struct {
-	start time.Time
-	end   time.Time
-}
-
-type journeyAssociationValidity struct {
-	start      time.Time
-	end        time.Time
-	weekdays   uint8
-	exclusions []journeyDateRange
-	valid      bool
-	runs       int
-}
-
-type journeyRefAssignment struct {
-	ref       string
-	complete  bool
-	ambiguous bool
 }
 
 // NetworkRailSnapshotVersion reads only the header during source preflight.
@@ -152,165 +136,106 @@ func readNetworkRailSnapshot(ctx context.Context, dataset datasets.DataSet, head
 	return associations, version, nil
 }
 
-type associationPair struct{ main, associated string }
-
-type associationRule struct {
-	start, end time.Time
-	weekdays   uint8
-	priority   int
-	category   string
-	offset     int
-}
-
-// Association dates refer to the main train's service day. A cancellation or
-// blank overlay can suppress a permanent link even when both trains still run.
-func effectiveAssociation(rules []associationRule, date time.Time) (string, int) {
-	var chosen associationRule
-	for _, rule := range rules {
-		if rule.priority < chosen.priority || date.Before(rule.start) || date.After(rule.end) ||
-			rule.weekdays&(1<<((int(date.Weekday())+6)%7)) == 0 {
-			continue
-		}
-		if rule.priority == chosen.priority && (rule.category != chosen.category || rule.offset != chosen.offset) {
-			chosen.category = ""
-			continue
-		}
-		chosen = rule
-	}
-	return chosen.category, chosen.offset
+// An overlay may have a narrower date range than its permanent rule. Keep
+// dates in the rules; distinguish separate associations at the same UID pair.
+type associationKey struct {
+	main, associated, location, baseSuffix, assocSuffix, diagram string
 }
 
 func applyNetworkRailAssociations(journeys []*ctdf.Journey, associations []networkRailAssociationRecord) (int, int) {
-	byUID := make(map[string][]*ctdf.Journey)
-	for _, journey := range journeys {
-		if journey == nil || journey.PrimaryIdentifier == "" {
+	byUID := make(map[string][]string)
+	for _, j := range journeys {
+		if j == nil || j.PrimaryIdentifier == "" {
 			continue
 		}
-		journey.PreviousJourneyRef, journey.NextJourneyRef = "", ""
-		if uid := strings.TrimSpace(journey.OtherIdentifiers["TrainUID"]); uid != "" {
-			byUID[uid] = append(byUID[uid], journey)
+		j.PreviousJourneyRef, j.NextJourneyRef, j.WorkingAssociations = "", "", nil
+		if uid := strings.TrimSpace(j.OtherIdentifiers["TrainUID"]); uid != "" {
+			byUID[uid] = append(byUID[uid], j.PrimaryIdentifier)
 		}
 	}
-	grouped := make(map[associationPair][]associationRule)
-	invalid := make(map[associationPair]bool)
+	for _, refs := range byUID {
+		slices.Sort(refs)
+	}
+
+	grouped := make(map[associationKey][]ctdf.JourneyAssociationRule)
+	invalid := make(map[associationKey]bool)
+	var keys []associationKey
 	for _, a := range associations {
-		pair := associationPair{strings.TrimSpace(a.MainTrainUID), strings.TrimSpace(a.AssocTrainUID)}
-		if !isCreateAssociation(a.TransactionType) || pair.main == pair.associated || len(byUID[pair.main]) == 0 || len(byUID[pair.associated]) == 0 {
+		key := associationKey{
+			main: strings.TrimSpace(a.MainTrainUID), associated: strings.TrimSpace(a.AssocTrainUID),
+			location: strings.TrimSpace(a.Location), diagram: strings.TrimSpace(a.DiagramType),
+			baseSuffix: strings.TrimSpace(a.BaseLocationSuffix), assocSuffix: strings.TrimSpace(a.AssocLocationSuffix),
+		}
+		// Diagram type is reserved as T. A truncated cancellation can
+		// omit it, but must still suppress the corresponding full record.
+		if key.diagram == "" {
+			key.diagram = "T"
+		}
+		if !isCreateAssociation(a.TransactionType) || key.main == key.associated || len(byUID[key.main]) == 0 || len(byUID[key.associated]) == 0 {
 			continue
 		}
 		start, okStart := parseNetworkRailDate(a.StartDate)
 		end, okEnd := parseNetworkRailDate(a.EndDate)
-		days, okDays := networkRailWeekdays(a.Days)
-		if !okStart || !okEnd || end.Before(start) || !okDays {
+		days := strings.TrimSpace(a.Days)
+		if !okStart || !okEnd || end.Before(start) || len(days) != 7 || strings.Trim(days, "01") != "" || !strings.Contains(days, "1") {
 			// A malformed exception must not silently resurrect a permanent link.
-			invalid[pair] = true
+			invalid[key] = true
 			continue
 		}
-		rule := associationRule{start: start, end: end, weekdays: days, category: strings.TrimSpace(a.Category), offset: associationDateOffset(a.DateIndicator)}
-		switch strings.TrimSpace(a.STPIndicator) {
+		rule := ctdf.JourneyAssociationRule{Availability: cifAvailability(start, end, days)}
+		stp := strings.TrimSpace(a.STPIndicator)
+		switch stp {
 		case "C":
-			rule.priority, rule.category = 3, ""
+			rule.Priority = 3
 		case "O", "N":
-			rule.priority = 2
+			rule.Priority = 2
 		case "P", "":
-			rule.priority = 1
+			rule.Priority = 1
 		default:
+			invalid[key] = true
 			continue
 		}
-		grouped[pair] = append(grouped[pair], rule)
+		// Only NP identifies a continuation. Retain higher-priority blanks,
+		// cancellations and non-NP overlays to suppress superseded links.
+		if stp != "C" && strings.TrimSpace(a.Category) == "NP" {
+			rule.Continuation = true
+			switch strings.TrimSpace(a.DateIndicator) {
+			case "N":
+				rule.DayOffset = 1
+			case "P":
+				rule.DayOffset = -1
+			case "S", "":
+			default:
+				rule.Continuation = false
+			}
+		}
+		if _, exists := grouped[key]; !exists {
+			keys = append(keys, key)
+		}
+		grouped[key] = append(grouped[key], rule)
 	}
 
-	calendars := make(map[*ctdf.Journey]journeyAssociationValidity)
-	calendar := func(j *ctdf.Journey) journeyAssociationValidity {
-		if v, ok := calendars[j]; ok {
-			return v
-		}
-		v := journeyCIFValidity(j)
-		if v.valid {
-			for date := v.start; !date.After(v.end); date = date.Add(24 * time.Hour) {
-				if journeyRunsOnDate(v, date) {
-					v.runs++
-				}
-			}
-		}
-		calendars[j] = v
-		return v
-	}
-	next, previous := map[string]journeyRefAssignment{}, map[string]journeyRefAssignment{}
-	for pair, rules := range grouped {
-		if invalid[pair] {
+	// Share the list of opposite-side schedules across all variants of a UID.
+	// Availability and STP exclusions on each schedule are checked at read time.
+	links := make(map[string][]ctdf.JourneyAssociation)
+	for _, key := range keys {
+		rules := grouped[key]
+		if invalid[key] || !slices.ContainsFunc(rules, func(r ctdf.JourneyAssociationRule) bool { return r.Continuation }) {
 			continue
 		}
-		for _, base := range byUID[pair.main] {
-			b := calendar(base)
-			if b.runs == 0 {
-				continue
-			}
-			for _, assoc := range byUID[pair.associated] {
-				a := calendar(assoc)
-				if a.runs == 0 || a.start.After(b.end.Add(24*time.Hour)) || b.start.After(a.end.Add(24*time.Hour)) {
-					continue
-				}
-				var forward, reverse int
-				var offset int
-				mixedOffsets := false
-				for date := b.start; !date.After(b.end); date = date.Add(24 * time.Hour) {
-					if !journeyRunsOnDate(b, date) {
-						continue
-					}
-					category, shift := effectiveAssociation(rules, date)
-					if (category != "NP" && category != "PN") || !journeyRunsOnDate(a, date.Add(time.Duration(shift)*24*time.Hour)) {
-						continue
-					}
-					if forward+reverse > 0 && offset != shift {
-						mixedOffsets = true
-					}
-					offset = shift
-					if category == "NP" {
-						forward++
-					} else {
-						reverse++
-					}
-				}
-				// With a fixed day offset, equal counts prove every run on each side
-				// is covered. Partial candidates still participate in ambiguity checks.
-				record := func(from, to string, count int) {
-					if count == 0 {
-						return
-					}
-					complete := !mixedOffsets && count == b.runs && count == a.runs
-					assignJourneyRef(next, from, to, complete)
-					assignJourneyRef(previous, to, from, complete)
-				}
-				record(base.PrimaryIdentifier, assoc.PrimaryIdentifier, forward)
-				record(assoc.PrimaryIdentifier, base.PrimaryIdentifier, reverse)
+		links[key.main] = append(links[key.main], ctdf.JourneyAssociation{Next: true, JourneyRefs: byUID[key.associated], Rules: rules})
+		links[key.associated] = append(links[key.associated], ctdf.JourneyAssociation{JourneyRefs: byUID[key.main], Rules: rules})
+	}
+	linked := 0
+	for _, j := range journeys {
+		if j != nil && j.PrimaryIdentifier != "" {
+			j.WorkingAssociations = links[strings.TrimSpace(j.OtherIdentifiers["TrainUID"])]
+			if len(j.WorkingAssociations) != 0 {
+				linked++
 			}
 		}
 	}
-	linked, ambiguous := 0, 0
-	for _, journey := range journeys {
-		if journey == nil {
-			continue
-		}
-		id := journey.PrimaryIdentifier
-		n, p := next[id], previous[id]
-		if n.ambiguous {
-			ambiguous++
-		}
-		if p.ambiguous {
-			ambiguous++
-		}
-		if n.complete && previous[n.ref].ref == id {
-			journey.NextJourneyRef = n.ref
-		}
-		if p.complete && next[p.ref].ref == id {
-			journey.PreviousJourneyRef = p.ref
-		}
-		if journey.NextJourneyRef != "" || journey.PreviousJourneyRef != "" {
-			linked++
-		}
-	}
-	return linked, ambiguous
+	return linked, len(invalid)
 }
 
 func isCreateAssociation(transactionType string) bool {
@@ -325,141 +250,4 @@ func parseNetworkRailDate(value string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-func networkRailWeekdays(days string) (uint8, bool) {
-	if len(days) != 7 {
-		return 0, false
-	}
-	var mask uint8
-	for index, value := range days {
-		if value == '1' {
-			mask |= 1 << index
-		} else if value != '0' {
-			return 0, false
-		}
-	}
-	return mask, mask != 0
-}
-
-func associationDateOffset(indicator string) int {
-	switch strings.TrimSpace(indicator) {
-	case "N":
-		return 1
-	case "P":
-		return -1
-	default:
-		return 0
-	}
-}
-
-func journeyCIFValidity(journey *ctdf.Journey) journeyAssociationValidity {
-	validity := journeyAssociationValidity{}
-	if journey == nil || journey.Availability == nil {
-		return validity
-	}
-
-	const dateLayout = "2006-01-02"
-	hasRange := false
-	for _, rule := range journey.Availability.Condition {
-		if rule.Type != ctdf.AvailabilityDateRange {
-			continue
-		}
-		parts := strings.Split(rule.Value, ":")
-		if len(parts) != 2 {
-			return validity
-		}
-		start, errStart := time.ParseInLocation(dateLayout, parts[0], time.UTC)
-		end, errEnd := time.ParseInLocation(dateLayout, parts[1], time.UTC)
-		if errStart != nil || errEnd != nil || end.Before(start) {
-			return validity
-		}
-		if !hasRange || start.After(validity.start) {
-			validity.start = start
-		}
-		if !hasRange || end.Before(validity.end) {
-			validity.end = end
-		}
-		hasRange = true
-	}
-	if !hasRange {
-		return validity
-	}
-	validity.valid = true
-
-	var dayMask uint8
-	for _, rule := range journey.Availability.Match {
-		if rule.Type != ctdf.AvailabilityDayOfWeek {
-			continue
-		}
-		index := -1
-		for day, name := range daysOfWeek {
-			if strings.EqualFold(rule.Value, name) {
-				index = day
-				break
-			}
-		}
-		if index >= 0 {
-			dayMask |= 1 << index
-		}
-	}
-	if dayMask != 0 {
-		validity.weekdays = dayMask
-	}
-
-	for _, rule := range journey.Availability.Exclude {
-		if rule.Type != ctdf.AvailabilityDateRange {
-			continue
-		}
-		parts := strings.Split(rule.Value, ":")
-		if len(parts) != 2 {
-			continue
-		}
-		start, errStart := time.ParseInLocation(dateLayout, parts[0], time.UTC)
-		end, errEnd := time.ParseInLocation(dateLayout, parts[1], time.UTC)
-		if errStart == nil && errEnd == nil && !end.Before(start) {
-			validity.exclusions = append(validity.exclusions, journeyDateRange{start: start, end: end})
-		}
-	}
-	return validity
-}
-
-func journeyRunsOnDate(validity journeyAssociationValidity, date time.Time) bool {
-	if !validity.valid || date.Before(validity.start) || date.After(validity.end) {
-		return false
-	}
-	weekdayIndex := (int(date.Weekday()) + 6) % 7
-	if validity.weekdays&(1<<weekdayIndex) == 0 {
-		return false
-	}
-	for _, exclusion := range validity.exclusions {
-		if !date.Before(exclusion.start) && !date.After(exclusion.end) {
-			return false
-		}
-	}
-	return true
-}
-
-func assignJourneyRef(assignments map[string]journeyRefAssignment, journeyID, relatedID string, complete bool) {
-	assignment, exists := assignments[journeyID]
-	if !exists {
-		assignments[journeyID] = journeyRefAssignment{ref: relatedID, complete: complete}
-		return
-	}
-	if assignment.ref == relatedID {
-		assignment.complete = assignment.complete || complete
-	} else {
-		assignment.ref = ""
-		assignment.complete = false
-		assignment.ambiguous = true
-	}
-	assignments[journeyID] = assignment
-}
-
-func logNetworkRailAssociationImport(recordCount, linkedJourneyCount, ambiguousRefCount int) {
-	log.Info().
-		Int("association_records", recordCount).
-		Int("linked_journeys", linkedJourneyCount).
-		Int("ambiguous_journey_refs", ambiguousRefCount).
-		Msg("Applied Network Rail next/previous associations")
 }

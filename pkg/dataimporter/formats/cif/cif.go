@@ -211,8 +211,9 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 			return datasets.DataImportReport{}, err
 		}
 		snapshotVersion = version
-		linkedJourneys, ambiguousRefs := applyNetworkRailAssociations(journeys, associations)
-		logNetworkRailAssociationImport(len(associations), linkedJourneys, ambiguousRefs)
+		linkedJourneys, invalidGroups := applyNetworkRailAssociations(journeys, associations)
+		log.Info().Int("association_records", len(associations)).Int("journeys_with_working_candidates", linkedJourneys).
+			Int("invalid_association_groups", invalidGroups).Msg("Imported Network Rail association rules")
 	}
 
 	// Preserve enrichment from the live collection while writing the refreshed
@@ -500,31 +501,9 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 		destinationDisplay = path[len(path)-1].DestinationStop.PrimaryName
 	}
 
-	// Calculate the base availability for this journey
-	availability := &ctdf.Availability{
-		Match:          []ctdf.AvailabilityRule{},
-		MatchSecondary: []ctdf.AvailabilityRule{},
-		Condition:      []ctdf.AvailabilityRule{},
-		Exclude:        []ctdf.AvailabilityRule{},
-	}
 	dateRunsFrom, _ := time.Parse("060102", trainDef.BasicSchedule.DateRunsFrom)
 	dateRunsTo, _ := time.Parse("060102", trainDef.BasicSchedule.DateRunsTo)
-
-	for i, ch := range trainDef.BasicSchedule.DaysRun {
-		// compare the rune directly instead of formatting it into a string with
-		// fmt.Sprintf("%c", ch) and comparing - avoids an allocation per character per journey.
-		if ch == '1' {
-			availability.Match = append(availability.Match, ctdf.AvailabilityRule{
-				Type:  ctdf.AvailabilityDayOfWeek,
-				Value: daysOfWeek[i],
-			})
-		}
-	}
-
-	availability.Condition = append(availability.Condition, ctdf.AvailabilityRule{
-		Type:  ctdf.AvailabilityDateRange,
-		Value: fmt.Sprintf("%s:%s", dateRunsFrom.Format("2006-01-02"), dateRunsTo.Format("2006-01-02")),
-	})
+	availability := cifAvailability(dateRunsFrom, dateRunsTo, trainDef.BasicSchedule.DaysRun)
 
 	operatorRef := fmt.Sprintf(ctdf.OperatorTOCFormat, trainDef.BasicScheduleExtraDetails.ATOCCode)
 
@@ -824,4 +803,26 @@ func convertStopActivity(activity string) []ctdf.JourneyPathItemActivity {
 	}
 
 	return activityList
+}
+
+// CIF schedules and associations both encode a Monday-first day mask
+// constrained by an inclusive service-date range.
+func cifAvailability(start, end time.Time, days string) *ctdf.Availability {
+	availability := &ctdf.Availability{
+		Match:          []ctdf.AvailabilityRule{},
+		MatchSecondary: []ctdf.AvailabilityRule{},
+		Condition: []ctdf.AvailabilityRule{{
+			Type:  ctdf.AvailabilityDateRange,
+			Value: start.Format(ctdf.YearMonthDayFormat) + ":" + end.Format(ctdf.YearMonthDayFormat),
+		}},
+		Exclude: []ctdf.AvailabilityRule{},
+	}
+	for i, day := range days {
+		if day == '1' && i < len(daysOfWeek) {
+			availability.Match = append(availability.Match, ctdf.AvailabilityRule{
+				Type: ctdf.AvailabilityDayOfWeek, Value: daysOfWeek[i],
+			})
+		}
+	}
+	return availability
 }

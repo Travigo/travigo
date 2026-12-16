@@ -65,7 +65,12 @@ func getJourney(c *fiber.Ctx) error {
 			realtimeJourney = findBlockJourneyEstimate(c.UserContext(), journey, journeyServiceDate(c, journey))
 		}
 		if !realtimeOnly {
-			applyRailAmendment(c, journey, realtimeJourney)
+			// Dated working references must not escape into another request.
+			if len(journey.WorkingAssociations) > 0 {
+				detail := *journey
+				journey = &detail
+			}
+			applyRailDetails(c, journey, realtimeJourney)
 			hydrateJourneyReferences(journey)
 		}
 		journey.RealtimeJourney = realtimeJourney
@@ -252,24 +257,28 @@ func applyJourneyServiceStopNameOverrides(journey *ctdf.Journey) {
 	}
 }
 
-func applyRailAmendment(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) {
+func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) {
 	if journey.OtherIdentifiers["TrainUID"] == "" {
 		return
 	}
 	date := c.Query("date")
-	if date == "" && realtime != nil {
+	if date == "" && realtime != nil && !realtime.JourneyRunDate.IsZero() {
 		date = realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
 	}
 	if date == "" {
-		if loc, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-			date = time.Now().In(loc).Format(ctdf.YearMonthDayFormat)
-		}
+		date = journeyServiceDate(c, journey).Format(ctdf.YearMonthDayFormat)
 	}
-	if _, err := time.Parse(ctdf.YearMonthDayFormat, date); err != nil {
+	serviceDate, err := time.Parse(ctdf.YearMonthDayFormat, date)
+	if err != nil {
 		return
 	}
+	if view := c.Query("view"); view == "" || view == "web" {
+		if err := resolveJourneyAssociations(c.UserContext(), journey, serviceDate); err != nil {
+			log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load working calendars")
+		}
+	}
 	var amendment ctdf.Journey
-	err := database.GetCollection("journeys").FindOne(c.UserContext(), bson.M{
+	err = database.GetCollection("journeys").FindOne(c.UserContext(), bson.M{
 		"primaryidentifier": railutils.DarwinAmendmentID(journey.PrimaryIdentifier, date),
 		"expiry":            bson.M{"$gt": time.Now()},
 	}).Decode(&amendment)

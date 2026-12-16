@@ -65,6 +65,11 @@ type Journey struct {
 	// NextJourneyRef references the CTDF journey that follows this one in the
 	// same vehicle working, when the source data identifies that continuation.
 	NextJourneyRef string `groups:"basic,detailed,web-journey" json:",omitempty" bson:",omitempty"`
+	// Scheduled working rules are internal. Their resolved service dates only
+	// belong to a dated response, never to the shared schedule.
+	WorkingAssociations []JourneyAssociation `groups:"internal" json:"-" bson:",omitempty"`
+	PreviousJourneyDate string               `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
+	NextJourneyDate     string               `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
 
 	Calls               []JourneyCall `groups:"detailed,departureboard-cache,web-journey" bson:"calls"`
 	OriginStopRefs      []string      `bson:"originstoprefs,omitempty" json:"-"`
