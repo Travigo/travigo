@@ -11,6 +11,10 @@ import (
 )
 
 func loadStopsByReferences(refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
+	return loadStopsByReferencesContext(context.Background(), refs, projection)
+}
+
+func loadStopsByReferencesContext(ctx context.Context, refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
 	result := make(map[string]*ctdf.Stop, len(refs))
 	for ref := range refs {
 		result[ref] = nil
@@ -23,15 +27,15 @@ func loadStopsByReferences(refs map[string]struct{}, projection bson.M) map[stri
 	if projection != nil {
 		opts.SetProjection(projection)
 	}
-	cursor, err := database.GetCollection("stops").Find(context.Background(), bson.M{"$or": bson.A{bson.M{"primaryidentifier": bson.M{"$in": ids}}, bson.M{"otheridentifiers": bson.M{"$in": ids}}, bson.M{"platforms.primaryidentifier": bson.M{"$in": ids}}}}, opts)
+	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{"$or": bson.A{bson.M{"primaryidentifier": bson.M{"$in": ids}}, bson.M{"otheridentifiers": bson.M{"$in": ids}}, bson.M{"platforms.primaryidentifier": bson.M{"$in": ids}}}}, opts)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to batch load response stops")
 		return result
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 	// Match StopQuery precedence: primary ID, then alias, then platform.
 	priorities := map[string]int{}
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var stop ctdf.Stop
 		if err := cursor.Decode(&stop); err != nil {
 			log.Error().Err(err).Msg("Failed to decode response stop")

@@ -52,3 +52,18 @@ func (a JourneyAssociation) RelatedServiceDates(serviceDate time.Time) []time.Ti
 	}
 	return dates
 }
+
+// JourneyWorkingSummary is a small on-demand journey detail. The reference
+// and service date are carried separately by the existing dated link fields.
+type JourneyWorkingSummary struct {
+	Origin             string              `groups:"web-journey" json:",omitempty"`
+	Destination        string              `groups:"web-journey" json:",omitempty"`
+	ScheduledDeparture *time.Time          `groups:"web-journey" json:",omitempty"`
+	Live               *JourneyWorkingLive `groups:"web-journey" json:",omitempty"`
+}
+
+type JourneyWorkingLive struct {
+	Status     string     `groups:"web-journey"` // cancelled, expected or departed
+	Departure  *time.Time `groups:"web-journey" json:",omitempty"`
+	ValidUntil time.Time  `groups:"web-journey"`
+}

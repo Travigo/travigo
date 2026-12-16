@@ -273,8 +273,8 @@ func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.Realti
 		return
 	}
 	if view := c.Query("view"); view == "" || view == "web" {
-		if err := resolveJourneyAssociations(c.UserContext(), journey, serviceDate); err != nil {
-			log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load working calendars")
+		if err := resolveJourneyAssociations(c.UserContext(), journey, serviceDate, view == "web"); err != nil {
+			log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load complete train workings")
 		}
 	}
 	var amendment ctdf.Journey

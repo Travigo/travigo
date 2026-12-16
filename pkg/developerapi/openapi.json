@@ -336,6 +336,24 @@
           "PrimaryName": "Example Operator"
         }
       },
+      "JourneyWorkingSummary": {
+        "type": "object",
+        "description": "Operational vehicle working, not a passenger connection. Optional live data is scoped to the linked service date.",
+        "properties": {
+          "Origin": { "type": "string" },
+          "Destination": { "type": "string" },
+          "ScheduledDeparture": { "type": "string", "format": "date-time" },
+          "Live": {
+            "type": "object",
+            "properties": {
+              "Status": { "type": "string", "enum": ["cancelled", "expected", "departed"] },
+              "Departure": { "type": "string", "format": "date-time" },
+              "ValidUntil": { "type": "string", "format": "date-time" }
+            },
+            "required": ["Status", "ValidUntil"]
+          }
+        }
+      },
       "Journey": {
         "type": "object",
         "description": "Journey returned by the supported journey detail, board, realtime and planner views.",
@@ -360,6 +378,14 @@
             "type": "string",
             "format": "date",
             "description": "Service date for NextJourneyRef when resolved from a scheduled vehicle working. This does not imply through travel."
+          },
+          "PreviousWorking": {
+            "description": "Compact previous working summary, in the journey web view only.",
+            "$ref": "#/components/schemas/JourneyWorkingSummary"
+          },
+          "NextWorking": {
+            "description": "Compact next working summary, in the journey web view only.",
+            "$ref": "#/components/schemas/JourneyWorkingSummary"
           },
           "DepartureTime": {
             "type": "string",

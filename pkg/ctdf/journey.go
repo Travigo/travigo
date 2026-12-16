@@ -67,9 +67,11 @@ type Journey struct {
 	NextJourneyRef string `groups:"basic,detailed,web-journey" json:",omitempty" bson:",omitempty"`
 	// Scheduled working rules are internal. Their resolved service dates only
 	// belong to a dated response, never to the shared schedule.
-	WorkingAssociations []JourneyAssociation `groups:"internal" json:"-" bson:",omitempty"`
-	PreviousJourneyDate string               `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
-	NextJourneyDate     string               `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
+	WorkingAssociations []JourneyAssociation   `groups:"internal" json:"-" bson:",omitempty"`
+	PreviousJourneyDate string                 `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
+	NextJourneyDate     string                 `groups:"basic,detailed,web-journey" json:",omitempty" bson:"-"`
+	PreviousWorking     *JourneyWorkingSummary `groups:"web-journey" json:",omitempty" bson:"-"`
+	NextWorking         *JourneyWorkingSummary `groups:"web-journey" json:",omitempty" bson:"-"`
 
 	Calls               []JourneyCall `groups:"detailed,departureboard-cache,web-journey" bson:"calls"`
 	OriginStopRefs      []string      `bson:"originstoprefs,omitempty" json:"-"`

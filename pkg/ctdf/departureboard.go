@@ -234,10 +234,10 @@ func boardRealtimeMatchesServiceDate(realtime *RealtimeJourney, serviceDate time
 		realtime.JourneyRunDate.Format(YearMonthDayFormat) == serviceDate.Format(YearMonthDayFormat)
 }
 
-// boardRealtimeTimeOnDate resolves the two forms used by realtime producers:
+// RealtimeTimeOnServiceDate resolves the two forms used by realtime producers:
 // date-less clock values (year 0/1) and absolute timestamps. Missing realtime
 // times fall back to the schedule rather than becoming a midnight departure.
-func boardRealtimeTimeOnDate(scheduledTime, realtimeTime time.Time) time.Time {
+func RealtimeTimeOnServiceDate(scheduledTime, realtimeTime time.Time) time.Time {
 	if realtimeTime.IsZero() {
 		return scheduledTime
 	}
@@ -275,6 +275,12 @@ func serviceTimeOnDate(dateTime time.Time, serviceTime time.Time) time.Time {
 	serviceDayStart := time.Date(dateTime.Year(), dateTime.Month(), dateTime.Day(), 12, 0, 0, 0, dateTime.Location()).Add(-12 * time.Hour)
 	encodedStart := time.Date(0, time.January, 1, 0, 0, 0, 0, serviceTime.Location())
 	return serviceDayStart.Add(serviceTime.Sub(encodedStart))
+}
+
+// ScheduledDepartureOnServiceDate places a journey's origin clock time in
+// the already selected service timezone and date.
+func ScheduledDepartureOnServiceDate(j *Journey, serviceDate time.Time) time.Time {
+	return boardClockTimeOnServiceDate(j, serviceDate, j.DepartureTime)
 }
 
 func boardClockTimeOnServiceDate(journey *Journey, serviceDate, clock time.Time) time.Time {
@@ -599,7 +605,7 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 
 						stopTime = scheduledStopTime
 						if journey.RealtimeJourney != nil && journey.RealtimeJourney.ActivelyTracked {
-							stopTime = boardRealtimeTimeOnDate(stopTime, realtimeStopTime)
+							stopTime = RealtimeTimeOnServiceDate(stopTime, realtimeStopTime)
 						}
 						delayed = boardEntryIsDelayed(scheduledStopTime, stopTime, departureBoardRecordType == DepartureBoardRecordTypeCancelled)
 

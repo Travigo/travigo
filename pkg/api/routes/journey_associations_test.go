@@ -59,6 +59,9 @@ func TestJourneyWorkingDetail(t *testing.T) {
 				bson.D{{Key: "primaryidentifier", Value: "permanent"}, {Key: "availability", Value: excluded}},
 				bson.D{{Key: "primaryidentifier", Value: "overlay"}, {Key: "availability", Value: wed}},
 			)
+			if query != "" {
+				reply(mt, "service_alerts")
+			}
 			reply(mt, "journeys") // no Darwin amendment
 			reply(mt, "operators")
 			reply(mt, "services")
@@ -76,8 +79,12 @@ func TestJourneyWorkingDetail(t *testing.T) {
 				mt.Fatalf("wrong response for %q: %v", query, got)
 			}
 			events := mt.GetAllStartedEvents()
-			if len(events) != 5 {
-				mt.Fatalf("expected one extra batched query, got %d total", len(events))
+			expectedCommands := 5
+			if query != "" {
+				expectedCommands++
+			}
+			if len(events) != expectedCommands {
+				mt.Fatalf("expected only the batched calendar and optional alert queries, got %d total", len(events))
 			}
 			ids, err := events[1].Command.Lookup("filter", "primaryidentifier", "$in").Array().Values()
 			if err != nil || len(ids) != 3 || ids[0].StringValue() != "before" || ids[1].StringValue() != "overlay" || ids[2].StringValue() != "permanent" {
@@ -95,7 +102,7 @@ func TestJourneyWorkingMissingAndAmbiguous(t *testing.T) {
 		date, _ := time.Parse(ctdf.YearMonthDayFormat, "2026-12-16")
 		journey := &ctdf.Journey{Availability: wed, PreviousJourneyRef: "fixed"}
 		resolve := func() {
-			if err := resolveJourneyAssociations(mt.Context(), journey, date); err != nil {
+			if err := resolveJourneyAssociations(mt.Context(), journey, date, false); err != nil {
 				mt.Fatal(err)
 			}
 		}
@@ -125,4 +132,154 @@ func TestJourneyWorkingMissingAndAmbiguous(t *testing.T) {
 			mt.Fatal("missing targets retained stale references")
 		}
 	})
+}
+
+func TestJourneyWorkingRealtimeDetail(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("live fields only for matching runs", func(mt *mtest.T) {
+		useMockReferences(mt)
+		server := miniredis.RunT(mt.T)
+		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+		defer client.Close()
+		oldClient := redis_client.Client
+		redis_client.Client = client
+		defer func() { redis_client.Client = oldClient }()
+		oldAggregator := dataaggregator.GlobalAggregator
+		dataaggregator.GlobalAggregator = dataaggregator.Aggregator{}
+		dataaggregator.GlobalAggregator.RegisterSource(databaselookup.Source{})
+		defer func() { dataaggregator.GlobalAggregator = oldAggregator }()
+		app := fiber.New()
+		app.Get("/core/journeys/:identifier", getJourney)
+
+		location, err := time.LoadLocation("Europe/London")
+		if err != nil {
+			mt.Fatal(err)
+		}
+		now := time.Now()
+		departure := now.In(location).Truncate(time.Minute).Add(30 * time.Minute)
+		clock := time.Date(0, time.January, 1, departure.Hour(), departure.Minute(), 0, 0, time.UTC)
+		day := departure.Format(ctdf.YearMonthDayFormat)
+		matches := workingCalendar(departure.Weekday().String())
+		const source = "gb-rail-P57642:261214:P"
+		const target = "gb-rail-P57629:261214:P"
+		for _, tc := range []struct {
+			name, want string
+			change     func(*ctdf.RealtimeJourney)
+		}{
+			{"unavailable", "", nil},
+			{"delayed", "expected", func(rt *ctdf.RealtimeJourney) {}},
+			{"on time not labelled delayed", "", func(rt *ctdf.RealtimeJourney) { rt.Stops["ely"].DepartureTime = departure }},
+			{"live cancelled", "cancelled", func(rt *ctdf.RealtimeJourney) { rt.Cancelled = true; rt.ActivelyTracked = false }},
+			{"different day", "", func(rt *ctdf.RealtimeJourney) {
+				rt.Cancelled = true
+				rt.JourneyRunDate = rt.JourneyRunDate.AddDate(0, 0, -1)
+			}},
+			{"undated", "", func(rt *ctdf.RealtimeJourney) { rt.JourneyRunDate = time.Time{} }},
+			{"stale estimate", "", func(rt *ctdf.RealtimeJourney) { rt.ModificationDateTime = now.Add(-65 * time.Minute) }},
+			{"stale cancellation", "", func(rt *ctdf.RealtimeJourney) {
+				rt.Cancelled = true
+				rt.TimeoutDurationMinutes = 10
+				rt.ModificationDateTime = now.Add(-20 * time.Minute)
+			}},
+			{"dated cancellation alert", "cancelled", func(rt *ctdf.RealtimeJourney) {
+				rt.Cancelled = true
+				rt.JourneyRunDate = rt.JourneyRunDate.AddDate(0, 0, -1)
+			}},
+			{"different date alert", "", nil},
+			{"missing origin update", "", func(rt *ctdf.RealtimeJourney) { delete(rt.Stops, "ely") }},
+			{"cancelled stop only", "", func(rt *ctdf.RealtimeJourney) { rt.Stops["ely"].Cancelled = true }},
+		} {
+			mt.Run(tc.name, func(caseMT *mtest.T) {
+				useMockReferences(caseMT)
+				server.Del("realtime-journey:details/working")
+				if tc.change != nil {
+					rt := &ctdf.RealtimeJourney{
+						PrimaryIdentifier: "working", Journey: &ctdf.Journey{PrimaryIdentifier: target},
+						JourneyRunDate: departure, ActivelyTracked: true, ModificationDateTime: now,
+						Stops: map[string]*ctdf.RealtimeJourneyStops{"ely": {StopRef: "ely", DepartureTime: departure.Add(8 * time.Minute), TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture}},
+					}
+					tc.change(rt)
+					payload, err := json.Marshal(rt)
+					if err != nil {
+						caseMT.Fatal(err)
+					}
+					server.Set("realtime-journey:mapping:travigo-journeyid:"+target, "working")
+					server.Set("realtime-journey:details/working", string(payload))
+				}
+				reply(caseMT, "journeys", bson.D{
+					{Key: "primaryidentifier", Value: source}, {Key: "otheridentifiers", Value: bson.M{"TrainUID": "P57642"}},
+					{Key: "availability", Value: matches}, {Key: "calls", Value: bson.A{}},
+					{Key: "workingassociations", Value: []ctdf.JourneyAssociation{
+						{JourneyRefs: []string{target}, Rules: []ctdf.JourneyAssociationRule{{Availability: matches, Priority: 1, Continuation: true}}},
+					}},
+				})
+				reply(caseMT, "journeys", bson.D{
+					{Key: "primaryidentifier", Value: target}, {Key: "availability", Value: matches},
+					{Key: "departuretime", Value: clock}, {Key: "departuretimezone", Value: "Europe/London"},
+					{Key: "destinationdisplay", Value: "London King's Cross"}, {Key: "calls", Value: []ctdf.JourneyCall{{StopRef: "ely", Start: true}}},
+				})
+				reply(caseMT, "stops", bson.D{{Key: "primaryidentifier", Value: "ely"}, {Key: "primaryname", Value: "Ely"}})
+				switch tc.name {
+				case "dated cancellation alert", "different date alert":
+					alertDay := day
+					if tc.name == "different date alert" {
+						alertDay = departure.AddDate(0, 0, -1).Format(ctdf.YearMonthDayFormat)
+					}
+					reply(caseMT, "service_alerts", bson.D{{Key: "matchedidentifiers", Value: []string{"DAYINSTANCEOF:" + alertDay + ":" + target}}, {Key: "validuntil", Value: now.Add(time.Hour)}})
+				default:
+					reply(caseMT, "service_alerts")
+				}
+				reply(caseMT, "journeys") // no source route amendment
+				reply(caseMT, "operators")
+				reply(caseMT, "services")
+				res, err := app.Test(httptest.NewRequest("GET", "/core/journeys/"+source+"?date="+day+"&view=web", nil))
+				if err != nil {
+					caseMT.Fatal(err)
+				}
+				defer res.Body.Close()
+				var got struct {
+					PreviousJourneyRef, PreviousJourneyDate string
+					PreviousWorking, NextWorking            *ctdf.JourneyWorkingSummary
+				}
+				if err := json.NewDecoder(res.Body).Decode(&got); err != nil || res.StatusCode != 200 {
+					caseMT.Fatalf("GET = %d: %v", res.StatusCode, err)
+				}
+				w := got.PreviousWorking
+				if got.PreviousJourneyRef != target || got.PreviousJourneyDate != day || got.NextWorking != nil ||
+					w == nil || w.Origin != "Ely" || w.Destination != "London King's Cross" ||
+					w.ScheduledDeparture == nil || !w.ScheduledDeparture.Equal(departure) {
+					caseMT.Fatalf("bad scheduled working: %+v (%+v)", got, w)
+				}
+				if tc.want == "" {
+					if w.Live != nil {
+						caseMT.Fatalf("unexpected live status: %+v", w.Live)
+					}
+				} else if w.Live == nil || w.Live.Status != tc.want {
+					caseMT.Fatalf("expected %s, got %+v", tc.want, w.Live)
+				} else if tc.want == "expected" && (w.Live.Departure == nil || !w.Live.Departure.Equal(departure.Add(8*time.Minute))) {
+					caseMT.Fatalf("wrong delayed departure: %+v", w.Live)
+				}
+				if events := caseMT.GetAllStartedEvents(); len(events) != 7 {
+					caseMT.Fatalf("GET should use one work calendar query, one endpoint query and one alert batch: %d commands", len(events))
+				}
+			})
+		}
+	})
+}
+
+func TestWorkingHistoricalCrossesMidnight(t *testing.T) {
+	scheduled, _ := time.Parse(time.RFC3339, "2026-12-15T23:59:00Z")
+	actual, _ := time.Parse("15:04", "00:03")
+	now := scheduled.Add(10 * time.Minute)
+	working := datedWorking{date: "2026-12-15", schedule: &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "ely"}}}}
+	summary := &ctdf.JourneyWorkingSummary{ScheduledDeparture: &scheduled}
+	live := &ctdf.RealtimeJourney{
+		JourneyRunDate: scheduled, ModificationDateTime: now, ActivelyTracked: true,
+		Stops: map[string]*ctdf.RealtimeJourneyStops{"ely": {StopRef: "ely", DepartureTime: actual, TimeType: ctdf.RealtimeJourneyStopTimeHistorical}},
+	}
+	workingRealtime(summary, working, live, now)
+	if summary.Live == nil || summary.Live.Status != "departed" || summary.Live.Departure == nil ||
+		!summary.Live.Departure.Equal(scheduled.Add(4*time.Minute)) {
+		t.Fatalf("wrong actual departure from working: %+v", summary.Live)
+	}
 }

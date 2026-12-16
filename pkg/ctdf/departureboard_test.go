@@ -243,7 +243,7 @@ func TestBoardEntryIsDelayed(t *testing.T) {
 func TestBoardRealtimeTimeOnDateFallsBackWhenTimeIsMissing(t *testing.T) {
 	scheduled := time.Date(2026, 8, 7, 23, 58, 0, 0, time.FixedZone("BST", 60*60))
 
-	if got := boardRealtimeTimeOnDate(scheduled, time.Time{}); !got.Equal(scheduled) {
+	if got := RealtimeTimeOnServiceDate(scheduled, time.Time{}); !got.Equal(scheduled) {
 		t.Fatalf("missing realtime time = %v, want scheduled time %v", got, scheduled)
 	}
 }
@@ -253,7 +253,7 @@ func TestBoardRealtimeTimeOnDatePlacesDatelessClockNearestSchedule(t *testing.T)
 	scheduled := time.Date(2026, 8, 7, 23, 58, 0, 0, location)
 	datelessMidnight := time.Date(0, time.January, 1, 0, 3, 0, 0, time.UTC)
 
-	got := boardRealtimeTimeOnDate(scheduled, datelessMidnight)
+	got := RealtimeTimeOnServiceDate(scheduled, datelessMidnight)
 	want := time.Date(2026, 8, 8, 0, 3, 0, 0, location)
 	if !got.Equal(want) {
 		t.Fatalf("dateless realtime time = %v, want %v", got, want)
@@ -265,7 +265,7 @@ func TestBoardRealtimeTimeOnDatePreservesAbsoluteTimestamp(t *testing.T) {
 	scheduled := time.Date(2026, 8, 7, 22, 47, 0, 0, location)
 	absoluteRealtime := time.Date(2026, 8, 7, 22, 53, 0, 0, location)
 
-	if got := boardRealtimeTimeOnDate(scheduled, absoluteRealtime); !got.Equal(absoluteRealtime) {
+	if got := RealtimeTimeOnServiceDate(scheduled, absoluteRealtime); !got.Equal(absoluteRealtime) {
 		t.Fatalf("absolute realtime time = %v, want %v", got, absoluteRealtime)
 	}
 }
