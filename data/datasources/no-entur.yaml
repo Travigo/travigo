@@ -85,8 +85,25 @@ datasets:
     alertsonly: "true"
   supportedobjects:
     servicealerts: true
-# Skyss Estimated Timetable stays disabled until the consumers have rolled
-# out cancellationlifecycle support. Vehicle Monitoring stays location-only.
+# Skyss forecasts and cancellations come from SIRI Estimated Timetable.
+- identifier: siri-lite-estimated-timetable-sky
+  format: eu-siri-lite
+  source: "https://api.entur.io/realtime/v1/rest/et?datasetId=SKY&maxSize=3000"
+  sourceauthentication:
+    headervalues:
+      ET-Client-Name: travigo-data-importer
+      Accept: application/json
+  refreshinterval: 2m
+  linkeddataset: no-entur-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    requirefullsnapshot: "true"
+    strictgtfstrip: "true"
+    maxeventage: "10m"
+    cancellationlifecycle: "true"
+  supportedobjects:
+    realtimejourneys: true
+# Vehicle Monitoring stays location-only.
 - identifier: siri-lite-vehicle-monitoring-sky
   format: eu-siri-lite
   source: "https://api.entur.io/realtime/v1/rest/vm?datasetId=SKY&maxSize=3000"
