@@ -140,6 +140,54 @@ trip-b,09:05:00,09:05:30,stop-4,,2,0,0
 	assertStringsEqual(t, seenTripIDs, []string{"trip-a", "trip-b"})
 }
 
+func TestSortedStopTimeGroupsHandlesNullPickupAndDropOff(t *testing.T) {
+	stopTimesPath := filepath.Join(t.TempDir(), "stop_times.txt")
+	err := os.WriteFile(stopTimesPath, []byte(`trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
+trip-a,08:00:00,08:00:30,stop-1,1,null,1
+trip-a,08:05:00,08:05:30,stop-2,2,1," NULL "
+trip-a,08:10:00,08:10:30,stop-3,3,2,3
+trip-a,08:15:00,08:15:30,stop-4,4,,
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := newSortedStopTimeGroups(stopTimesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer groups.Close()
+	var visits int
+	err = groups.Process(func(tripID string, stopTimes []StopTime) error {
+		visits++
+		assert.Equal(t, "trip-a", tripID)
+		var got [][2]int8
+		for _, stopTime := range stopTimes {
+			got = append(got, [2]int8{stopTime.PickupType, stopTime.DropOffType})
+		}
+		assert.Equal(t, [][2]int8{{0, 1}, {1, 0}, {2, 3}, {0, 0}}, got)
+		return nil
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, 1, visits)
+}
+
+func TestSortedStopTimeGroupsStillRejectsInvalidNumbers(t *testing.T) {
+	for _, tt := range []struct{ row, field string }{
+		{"trip-a,stop-1,1,broken,0", "pickup_type"},
+		{"trip-a,stop-1,1,0,broken", "drop_off_type"},
+		{"trip-a,stop-1,null,0,0", "stop_sequence"},
+	} {
+		t.Run(tt.field, func(t *testing.T) {
+			stopTimesPath := filepath.Join(t.TempDir(), "stop_times.txt")
+			if err := os.WriteFile(stopTimesPath, []byte("trip_id,stop_id,stop_sequence,pickup_type,drop_off_type\n"+tt.row+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := newSortedStopTimeGroups(stopTimesPath)
+			assert.ErrorContains(t, err, "line 2 field \""+tt.field+"\"")
+		})
+	}
+}
+
 func assertStringsEqual(t *testing.T, got []string, want []string) {
 	t.Helper()
 	if len(got) != len(want) {

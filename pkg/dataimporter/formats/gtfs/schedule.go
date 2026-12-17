@@ -914,7 +914,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	//// Stop Times ////
 	stopTimeGroups, err := newSortedStopTimeGroups(g.fileMap["stop_times.txt"])
 	if err != nil {
-		return datasets.DataImportReport{}, err
+		return datasets.DataImportReport{}, fmt.Errorf("GTFS dataset %s stop_times.txt: %w", dataset.Identifier, err)
 	}
 	defer stopTimeGroups.Close()
 

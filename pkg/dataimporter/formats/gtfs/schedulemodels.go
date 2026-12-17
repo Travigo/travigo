@@ -83,8 +83,8 @@ type StopTime struct {
 	StopID                 string  `csv:"stop_id"`
 	StopHeadsign           string  `csv:"stop_headsign"`
 	StopSequence           int     `csv:"stop_sequence"`
-	PickupType             int8    `csv:"pickup_type"`
-	DropOffType            int8    `csv:"drop_off_type"`
+	PickupType             int8    `csv:"pickup_type,nullasempty"`
+	DropOffType            int8    `csv:"drop_off_type,nullasempty"`
 	ContinuousPickup       int8    `csv:"continuous_pickup"`
 	ContinuousDropOff      int8    `csv:"continuous_drop_off"`
 	ShapeDistanceTravelled float64 `csv:"shape_dist_traveled"`

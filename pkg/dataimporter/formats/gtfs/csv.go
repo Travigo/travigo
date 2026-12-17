@@ -17,7 +17,12 @@ import (
 type gtfsCSVDecoder[T any] struct {
 	reader *stdcsv.Reader
 	header []string
-	fields []int
+	fields []gtfsCSVColumn
+}
+
+type gtfsCSVColumn struct {
+	index       int
+	nullAsEmpty bool
 }
 
 func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
@@ -44,7 +49,7 @@ func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
 		return nil, fmt.Errorf("GTFS CSV record type %s is not a struct", recordType)
 	}
 
-	fieldIndexes := make(map[string]int, recordType.NumField())
+	fieldIndexes := make(map[string]gtfsCSVColumn, recordType.NumField())
 	for i := 0; i < recordType.NumField(); i++ {
 		field := recordType.Field(i)
 		if !field.IsExported() {
@@ -54,20 +59,20 @@ func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
 		if !ok || tag == "-" {
 			continue
 		}
-		name, _, _ := strings.Cut(tag, ",")
+		name, option, _ := strings.Cut(tag, ",")
 		if name == "" {
 			continue
 		}
 		if _, exists := fieldIndexes[name]; !exists {
-			fieldIndexes[name] = i
+			fieldIndexes[name] = gtfsCSVColumn{index: i, nullAsEmpty: option == "nullasempty"}
 		}
 	}
 
-	fields := make([]int, len(header))
+	fields := make([]gtfsCSVColumn, len(header))
 	for i, name := range header {
-		fields[i] = -1
-		if fieldIndex, ok := fieldIndexes[name]; ok {
-			fields[i] = fieldIndex
+		fields[i].index = -1
+		if column, ok := fieldIndexes[name]; ok {
+			fields[i] = column
 		}
 	}
 
@@ -95,11 +100,16 @@ func (decoder *gtfsCSVDecoder[T]) decode(values []string, fieldPos func(int) (in
 
 	recordValue := reflect.ValueOf(&record).Elem()
 	for i, value := range values {
-		fieldIndex := decoder.fields[i]
-		if fieldIndex < 0 {
+		column := decoder.fields[i]
+		if column.index < 0 {
 			continue
 		}
-		if err := setGTFSCSVField(recordValue.Field(fieldIndex), strings.TrimSpace(value)); err != nil {
+		value = strings.TrimSpace(value)
+		// Some producers serialize missing optional enums as literal null.
+		if column.nullAsEmpty && strings.EqualFold(value, "null") {
+			continue
+		}
+		if err := setGTFSCSVField(recordValue.Field(column.index), value); err != nil {
 			if fieldPos == nil {
 				return record, fmt.Errorf("csv: field %q: %w", decoder.header[i], err)
 			}
