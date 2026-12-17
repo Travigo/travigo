@@ -23,11 +23,12 @@ import (
 func TestRetiredStopIndexRebuildWaitsForPublication(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	for _, test := range []struct {
-		name         string
-		linkers      bson.A
-		services     bson.D
-		wantCommands int
-		wantError    string
+		name             string
+		linkers          bson.A
+		services         bson.D
+		wantCommands     int
+		wantError        string
+		wantInvalidation bool
 	}{
 		{
 			name: "link failed", linkers: bson.A{"linker-services", "linker-journeys"},
@@ -36,11 +37,11 @@ func TestRetiredStopIndexRebuildWaitsForPublication(t *testing.T) {
 		{
 			name: "stop services stale", linkers: bson.A{"linker-stops", "linker-services", "linker-journeys"},
 			services:     bson.D{{Key: "initialized", Value: true}, {Key: "fullRevision", Value: 2}, {Key: "fullPublishedRevision", Value: 1}},
-			wantCommands: 3, wantError: "refresh stop services",
+			wantCommands: 3,
 		},
 		{
 			name: "ready", linkers: bson.A{"linker-stops", "linker-services", "linker-journeys"},
-			services: bson.D{{Key: "initialized", Value: true}}, wantCommands: 5,
+			services: bson.D{{Key: "initialized", Value: true}}, wantCommands: 5, wantInvalidation: true,
 		},
 	} {
 		mt.Run(test.name, func(mt *mtest.T) {
@@ -58,7 +59,7 @@ func TestRetiredStopIndexRebuildWaitsForPublication(t *testing.T) {
 				mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+"."+stopservices.StateCollectionName,
 					mtest.FirstBatch, test.services))
 			}
-			if test.wantError == "" {
+			if test.wantInvalidation {
 				success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
 				mt.AddMockResponses(success, success)
 			}
@@ -71,7 +72,7 @@ func TestRetiredStopIndexRebuildWaitsForPublication(t *testing.T) {
 			if len(events) != test.wantCommands {
 				mt.Fatalf("got %d commands, want %d", len(events), test.wantCommands)
 			}
-			if test.wantError == "" {
+			if test.wantInvalidation {
 				checkpoints := events[3].Command.Lookup("updates", "0", "u").Document()
 				request := events[4].Command.Lookup("updates", "0").Document()
 				if checkpoints.Lookup("$unset", "indexedstopsversion").Type == 0 ||

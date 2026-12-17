@@ -108,7 +108,11 @@ func invalidateRetiredStopIndexes(ctx context.Context, versions *mongo.Collectio
 		return fmt.Errorf("check stop-services freshness: %w", err)
 	}
 	if !current {
-		return errors.New("refresh stop services after dataset retirement before indexing stops")
+		// Keep the rebuild request and checkpoints intact. A pending refresh
+		// can finish without publishing all datasets while a writer is active.
+		log.Warn().Time("rebuild_after", pending.RebuildAfter).
+			Msg("Stop-services view is not current; deferring retirement rebuild and continuing normal stop indexing")
+		return nil
 	}
 
 	// Clear the request after invalidating the checkpoints. A failed index build

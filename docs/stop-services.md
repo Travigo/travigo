@@ -19,8 +19,10 @@ Upgrade every static journey publisher first so live timetable publishes
 update the durable dirty marker. Run the importer batch plan with
 `refresh-stop-services` after journey publication. That task builds the full
 view on its first run and refreshes dirty datasets on later runs. The always-on
-API serves contributions already built during the initial backfill. Stop
-indexing waits until the complete view is current.
+API serves contributions already built during the initial backfill. The
+retirement-triggered index rebuild waits until the complete view is current.
+Ordinary stop indexing can continue using published contributions; the pending
+retirement rebuild is retained for the next index run.
 
 The same task can be run manually against the production database before
 deploying the always-on readers:
