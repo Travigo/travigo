@@ -52,3 +52,107 @@ Tracker telemetry reports `ack_pipelines`, `ack_pipeline_commands`, ACK
 duration and Redis errors. Compare those with feed submission and queue-age
 figures after rollout. No production queue purge, admission-policy or worker
 concurrency change is part of this work.
+
+## Producer batching and admission
+
+GTFS-RT groups up to 128 deliveries in one RMQ publish. The batch flushes
+when it reaches 1 MiB, before an alert or a second observation of the same
+run, and at the end of the poll. Each delivery still has its own submission
+time and acknowledgement. Only a successful publish updates the observation
+cache. Compare `trip_queue_writes` with `submitted` for the same dataset and
+poll. Neither counter includes service alerts.
+
+`empty_observations` counts scheduled full-snapshot updates with no stops,
+delay, vehicle or registration provider. Zero delay is a prediction. Cancellations
+and skipped stops are handled separately and retain their occurrence evidence.
+A wildcard NYC bus stop is bound to the concrete schedule of the matched trip.
+
+SIRI-VM checks the published timetable version and uses one Redis script per
+batch to test existing mappings. `gtfs_owned` counts same-journey positions
+covered by GTFS at observation time. `cached_misses` counts GPS misses with
+more than the maximum queue wait remaining on the negative cache entry.
+Missing versions, new evidence and failed checks continue to the tracker.
+Neither early outcome is stored as a successfully published observation.
+Tracker suppression counters alone therefore understate total suppression.
+
+## Measuring a rollout
+
+Compare equivalent peak periods across all tracker replicas. Use deltas of
+`queue_wait_age.total_ms` divided by `queue_wait_age.count` for mean queue
+wait. Subtract `cache_compact_hit` from `cache_hit` to count decoded hits.
+Check evictions, BSON bytes, location queries, stale events and Redis command
+counts alongside CPU and resident memory. Include the importer when measuring
+Redis load. Verify NYC resolved predictions and SEPTA cancellation coverage
+separately, since processing newly usable events can increase tracker work.
+
+## Local review against 820987a1
+
+The 17–18 December 2026 replay of NYC, SEPTA and GTFS.de snapshots used a
+counting Redis client under RMQ. Batching reduced LPUSH calls from 33,339 to
+268. The message count fell by only 37, to 33,302. Encoded bytes increased
+from 37,888,688 to 39,568,942. Measure queue age and tracker throughput
+separately from producer command counts.
+
+Five paired runs on an Apple M2 used 27,879 synthetic SIRI-VM activities per
+poll, including 8,300 fresh positions. The timed import included XML parsing,
+the new publication and admission checks, and RMQ writes to local Redis.
+MongoDB held 250 publication records. The mixed case seeded 3,800 positions
+owned by GTFS and 500 cached GPS misses. Values are medians in milliseconds
+per poll, with the baseline first.
+
+| Cache state | Queued | Wall time | Importer CPU | Redis CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 8,300 → 8,300 | 277 → 255 | 296 → 257 | 5.8 → 21.4 |
+| Mixed | 8,300 → 4,000 | 277 → 256 | 295 → 250 | 5.9 → 27.9 |
+
+The seeded cache determines the mixed admission rate. These measurements
+exclude tracker consumption, MongoDB CPU and network latency between hosts.
+Redis spent more CPU on admission in both cases. Compare total Redis CPU
+with consumers active before estimating net savings.
+
+For nearest-track matching, five paired runs cycled through 159 Manhattan
+bus shapes using synthetic positions offset from shape points. Median time
+per lookup fell from 28.27 to 15.42 µs with reused tracks and from 43.85 to
+31.11 µs when copying each track before lookup. This measures the geometry
+function alone.
+
+## Tracker follow-up on 18 December 2026
+
+RMQ v5.2.0 sleeps after a prefetch pass even when more work is ready.
+Tracker replicas now poll every 100 ms and release a partial batch after
+250 ms. Each worker still handles at most 200 messages per batch. Prefetch
+remains 200 per worker. RMQ still checks for shutdown before moving each
+delivery to the unacknowledged list. A pipeline hidden behind its single-pop
+interface could move additional messages before RMQ accepts them.
+
+In three local runs per setting, one replica with 17 workers drained 6,800
+unique deliveries on a private Redis 7.4.2 socket. Each handler slept 11 ms
+per delivery in aggregate, then used the tracker acknowledgement adapter.
+All IDs arrived once and all ready, rejected and unacknowledged lists ended
+empty. Median drain time fell from 5.54 s with the previous 1 s poll and
+2 s batch wait to 4.91 s. A 50 ms poll and 100 ms wait varied from 4.85 to
+6.14 s. This test isolates dispatch and acknowledgement. It excludes real
+feed handling and network contention. Expect roughly 18 extra Redis commands
+per second per idle replica, and watch partial batch sizes under load.
+
+Arrival recording still runs before snapshot writes. It reads stop
+coordinates, and live position matching adds tracks only when needed.
+The upgrade preserves the earlier expiry, including negative stop lookups.
+
+Compact journey restores use the call count recorded on initial BSON
+decode. SIRI exact departure checks reuse projected times within the
+estimated space remaining in the candidate cache. A full path replaces the
+projection. Run the 60-call microbenchmarks with
+
+```sh
+go test ./pkg/realtime/vehicletracker ./pkg/realtime/vehicletracker/identifiers \
+  -run '^$' -bench 'Benchmark(CompactJourneyRestore|SiriStopDeparture)$' -benchmem -count=4
+```
+
+Local Apple M2 medians across four runs, compared with the working tree
+immediately before this follow-up, were 92.7 → 76.9 µs for a compact restore
+and 33.4 → 27.2 µs for a first SIRI departure check. Allocated bytes fell
+from 92,395 to 79,148 and from 35,339 to 16,784 respectively. A repeat
+check on the same retained SIRI row took 0.12 µs with zero allocations.
+That case excludes cache lookup, MongoDB and all other candidates. Its
+frequency in production is unknown.

@@ -43,20 +43,25 @@ type pendingObservation struct {
 }
 
 type observationBatch struct {
-	pending                       []pendingObservation
-	latest                        map[observationRun]int
-	submitted, repeated, replaced int64
+	pending                                      []pendingObservation
+	latest                                       map[observationRun]int
+	submitted, repeated, replaced, owned, missed int64
+	publication                                  string
 }
 
 func (b *observationBatch) add(event *vehicletracker.VehicleUpdateEvent) error {
-	location, err := json.Marshal(event.VehicleLocationUpdate)
-	if err != nil {
-		return err
+	digest, ok := vehicletracker.TypedObservationFingerprint(event.VehicleLocationUpdate, event.MessageType)
+	if !ok {
+		location, err := json.Marshal(event.VehicleLocationUpdate)
+		if err != nil {
+			return err
+		}
+		digest = sha256.Sum256(location)
 	}
 	observation := pendingObservation{
 		event:       event,
 		run:         observationRun{event.DataSource.ProviderID, event.DataSource.DatasetID, event.LocalID},
-		fingerprint: observationFingerprint{event.RecordedAt.UTC(), sha256.Sum256(location)},
+		fingerprint: observationFingerprint{event.RecordedAt.UTC(), digest},
 	}
 	if index, ok := b.latest[observation.run]; ok {
 		previous := b.pending[index]
@@ -99,6 +104,30 @@ func positionsCanReplace(previous, next *vehicletracker.VehicleUpdateEvent) bool
 func (b *observationBatch) flush(queue rmq.Queue) error {
 	if len(b.pending) == 0 {
 		return nil
+	}
+	if b.publication != "" {
+		events := make([]*vehicletracker.VehicleUpdateEvent, len(b.pending))
+		for i, item := range b.pending {
+			events[i] = item.event
+		}
+		decisions := vehicletracker.SiriAdmission(events, b.publication)
+		kept := b.pending[:0]
+		for i, item := range b.pending {
+			switch decisions[i] {
+			case "owned":
+				b.owned++
+			case "miss":
+				b.missed++
+			default:
+				kept = append(kept, item)
+			}
+		}
+		clear(b.pending[len(kept):])
+		b.pending = kept
+		clear(b.latest)
+		if len(kept) == 0 {
+			return nil
+		}
 	}
 	payloads := make([][]byte, 0, len(b.pending))
 	for _, observation := range b.pending {

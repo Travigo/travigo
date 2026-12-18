@@ -513,3 +513,101 @@ func TestGTFSRealtimeAlertsOnlySuppressesTripAndVehicleUpdates(t *testing.T) {
 		t.Fatalf("decoded event = %+v, %v; want an alert without vehicle updates", event, err)
 	}
 }
+
+type batchTestQueue struct {
+	rmq.Queue
+	calls []int
+	fail  bool
+}
+
+func (q *batchTestQueue) PublishBytes(ps ...[]byte) error {
+	q.calls = append(q.calls, len(ps))
+	if q.fail {
+		return errors.New("unavailable")
+	}
+	return nil
+}
+
+func TestGTFSBatchCommitAfterSuccess(t *testing.T) {
+	q := &batchTestQueue{fail: true}
+	cache := new(gtfsObservationCache)
+	now := time.Now()
+	run := func() error {
+		b := gtfsBatch{cache: cache, queue: q, feed: gtfsObservationFeed("feed")}
+		for i := range 130 {
+			e := vehicletracker.VehicleUpdateEvent{MessageType: vehicletracker.VehicleUpdateEventTypeTrip, LocalID: fmt.Sprint(i), VehicleLocationUpdate: &vehicletracker.VehicleLocationUpdate{VehicleIdentifier: "test"}}
+			if _, err := b.add("feed", &e, false, true, now); err != nil {
+				return err
+			}
+		}
+		return b.flush()
+	}
+	if run() == nil {
+		t.Fatal("publish failure ignored")
+	}
+	q.fail = false
+	for range 2 {
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fmt.Sprint(q.calls) != "[128 128 2]" {
+		t.Fatal(q.calls)
+	}
+}
+
+func TestGTFSRetainsUntimedServiceChanges(t *testing.T) {
+	d := datasets.DataSet{Identifier: t.Name(), LinkedDataset: "schedule"}
+	d.SupportedObjects.RealtimeJourneys = true
+	trip := func(id string) *gtfsrt.TripDescriptor {
+		return &gtfsrt.TripDescriptor{TripId: proto.String(id), StartDate: proto.String(time.Now().Format("20060102"))}
+	}
+	c := trip("cancel")
+	c.ScheduleRelationship = gtfsrt.TripDescriptor_CANCELED.Enum()
+	feed := &gtfsrt.FeedMessage{Header: &gtfsrt.FeedHeader{GtfsRealtimeVersion: proto.String("2.0")}, Entity: []*gtfsrt.FeedEntity{
+		{Id: proto.String("1"), TripUpdate: &gtfsrt.TripUpdate{Trip: c}},
+		{Id: proto.String("2"), TripUpdate: &gtfsrt.TripUpdate{Trip: trip("skip"), StopTimeUpdate: []*gtfsrt.TripUpdate_StopTimeUpdate{{StopSequence: proto.Uint32(7), ScheduleRelationship: gtfsrt.TripUpdate_StopTimeUpdate_SKIPPED.Enum()}}}},
+	}}
+	raw, err := proto.Marshal(feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := rmq.NewTestQueue("queue")
+	for range 2 {
+		if _, err := (&Realtime{reader: bytes.NewReader(raw), queue: q}).Import(d, &ctdf.DataSourceReference{DatasetID: d.Identifier}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(q.LastDeliveries) != 4 {
+		t.Fatal(len(q.LastDeliveries))
+	}
+	for i, p := range q.LastDeliveries {
+		e, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := e.VehicleLocationUpdate
+		if i%2 == 0 {
+			if u.IdentifyingInformation[vehicletracker.GTFSChange] != "cancelled" {
+				t.Fatal(u)
+			}
+		} else if len(u.StopUpdates) != 1 || !u.StopUpdates[0].ExcludeForecast || u.StopUpdates[0].StopSequence != 7 || u.IdentifyingInformation[vehicletracker.GTFSSkippedKey(0)] != "true" {
+			t.Fatal(u)
+		}
+	}
+}
+
+func (cache *gtfsObservationCache) publish(queue rmq.Queue, dataset string, event *vehicletracker.VehicleUpdateEvent, sourceTime, deduplicate bool, now time.Time) (bool, error) {
+	b := gtfsBatch{cache: cache, queue: queue, feed: gtfsObservationFeed(dataset)}
+	lock := &gtfsPollLocks[b.feed%256]
+	lock.Lock()
+	defer lock.Unlock()
+	sent, err := b.add(dataset, event, sourceTime, deduplicate, now)
+	if err != nil {
+		return false, err
+	}
+	if err = b.flush(); err != nil {
+		return false, err
+	}
+	return sent, nil
+}

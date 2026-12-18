@@ -2,6 +2,7 @@ package identifiers
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -866,5 +867,110 @@ func TestSiriStopLookupMapsNumericDirectionAndPrefersActiveTextDirection(t *test
 				}
 			}
 		})
+	}
+}
+
+func TestSiriPackedCandidatesKeepDatedCallPaths(t *testing.T) {
+	clock := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	typ, raw, err := bson.MarshalValue(siriTestCalls("a", "b", clock, clock, clock.Add(time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &siriStopCandidate{PrimaryIdentifier: "run", Calls: bson.RawValue{Type: typ, Value: raw}, Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}}}
+	rows := siriCandidateRows{count: 1, bytes: siriStopCandidateCacheMaxBytes + 1, rows: []*siriStopCandidate{row}}
+	packed, ok := rows.pack()
+	if !ok || packed.rows != nil || packed.bytes >= rows.bytes {
+		t.Fatal("oversized paths retained")
+	}
+	for range 2 {
+		c, err := packed.forStopEvent("key", time.Now(), time.Time{}, "", "a", "b")
+		if err != nil || len(c.available) != 1 || len(c.available[0].Calls) != 2 || c.available[0].Calls[1].StopRef != "b" {
+			t.Fatal(c, err)
+		}
+	}
+}
+
+func BenchmarkSiriStopDeparture(b *testing.B) {
+	clock := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	calls := make([]ctdf.JourneyCall, 60)
+	for i := range calls {
+		calls[i] = ctdf.JourneyCall{StopRef: "intermediate", Arrival: clock, Departure: clock, Start: i == 0, End: i == len(calls)-1}
+	}
+	calls[0].StopRef = "a"
+	calls[len(calls)-1].StopRef = "b"
+	typ, raw, err := bson.MarshalValue(calls)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, name := range []string{"first", "repeat"} {
+		b.Run(name, func(b *testing.B) {
+			var row *siriStopCandidate
+			b.ReportAllocs()
+			for b.Loop() {
+				if name == "first" || row == nil {
+					row = &siriStopCandidate{timesBudget: siriStopCandidateCacheMaxBytes, Calls: bson.RawValue{Type: typ, Value: raw}}
+				}
+				if ok, err := row.matchesExactDeparture(clock, "UTC", "a", "b"); err != nil || !ok {
+					b.Fatal(ok, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSiriProjectionConcurrentPathDecode(t *testing.T) {
+	clock := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	typ, raw, err := bson.MarshalValue(siriTestCalls("a", "b", clock, clock, clock.Add(time.Hour)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &siriStopCandidate{PrimaryIdentifier: "test", Calls: bson.RawValue{Type: typ, Value: raw}}
+	check := func() {
+		for _, tc := range []struct {
+			from, to string
+			want     bool
+		}{{"a", "b", true}, {"b", "a", false}, {"a", "c", false}} {
+			if ok, err := row.matchesExactDeparture(clock, "UTC", tc.from, tc.to); err != nil || ok != tc.want {
+				t.Errorf("%s to %s: %v %v", tc.from, tc.to, ok, err)
+			}
+		}
+	}
+	row.timesBudget = 1
+	check()
+	if row.times != nil {
+		t.Fatal("retained a projection beyond its budget")
+	}
+	row.timesBudget = siriStopCandidateCacheMaxBytes
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(check)
+	}
+	wg.Wait()
+	if len(row.times) != 2 {
+		t.Fatal("missing time projection")
+	}
+	for range 16 {
+		wg.Go(check)
+	}
+	if err := row.decodePath(); err != nil {
+		t.Error(err)
+	}
+	wg.Wait()
+	if row.times != nil || !row.pathLoaded {
+		t.Error("full path must replace time projection")
+	}
+	check()
+}
+
+func TestSiriTimeProjectionRejectsInvalidCall(t *testing.T) {
+	for _, bad := range []any{nil, 42, "wrong", bson.A{}} {
+		typ, raw, err := bson.MarshalValue(bson.A{bad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := &siriStopCandidate{Calls: bson.RawValue{Type: typ, Value: raw}}
+		if _, err := row.matchesExactDeparture(time.Now(), "UTC", "a", "b"); err == nil {
+			t.Errorf("accepted invalid call %#v", bad)
+		}
 	}
 }

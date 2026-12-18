@@ -36,7 +36,7 @@ func fingerprintFixture() *fingerprintUpdate {
 }
 
 func TestTypedObservationFingerprintChangesWithWireFields(t *testing.T) {
-	if !gtfsTypedFingerprintSupported {
+	if _, ok := vehicletracker.TypedObservationFingerprint(fingerprintFixture(), vehicletracker.VehicleUpdateEventTypeTrip); !ok {
 		t.Fatal("wire layout guard disabled the typed fingerprint")
 	}
 	for _, tc := range []struct {
@@ -99,8 +99,8 @@ func TestTypedObservationFingerprintChangesWithWireFields(t *testing.T) {
 			compareTypedFingerprints(t, a, b, false)
 		})
 	}
-	plain, ok := typedObservationFingerprint(fingerprintFixture(), vehicletracker.VehicleUpdateEventTypeTrip)
-	location, ok2 := typedObservationFingerprint(fingerprintFixture(), vehicletracker.VehicleUpdateEventTypeLocationOnly)
+	plain, ok := vehicletracker.TypedObservationFingerprint(fingerprintFixture(), vehicletracker.VehicleUpdateEventTypeTrip)
+	location, ok2 := vehicletracker.TypedObservationFingerprint(fingerprintFixture(), vehicletracker.VehicleUpdateEventTypeLocationOnly)
 	if !ok || !ok2 || plain == location {
 		t.Fatal("message kind not distinguished")
 	}
@@ -119,8 +119,8 @@ func compareTypedFingerprints(t *testing.T, a, b *fingerprintUpdate, wantEqual b
 	if bytes.Equal(wireA, wireB) != wantEqual {
 		t.Fatal("incorrect fixture wire equality")
 	}
-	fpA, okA := typedObservationFingerprint(a, vehicletracker.VehicleUpdateEventTypeTrip)
-	fpB, okB := typedObservationFingerprint(b, vehicletracker.VehicleUpdateEventTypeTrip)
+	fpA, okA := vehicletracker.TypedObservationFingerprint(a, vehicletracker.VehicleUpdateEventTypeTrip)
+	fpB, okB := vehicletracker.TypedObservationFingerprint(b, vehicletracker.VehicleUpdateEventTypeTrip)
 	if !okA || !okB || (fpA == fpB) != wantEqual {
 		t.Fatalf("typed equality did not match wire equality: supported %t/%t", okA, okB)
 	}
@@ -152,7 +152,7 @@ func TestTypedObservationPreservesJSONFallback(t *testing.T) {
 	u := fingerprintFixture()
 	event := &vehicletracker.VehicleUpdateEvent{LocalID: "malformed", MessageType: vehicletracker.VehicleUpdateEventTypeTrip, VehicleLocationUpdate: u}
 	u.VehicleRegistration = "\xff"
-	if _, ok := typedObservationFingerprint(u, event.MessageType); ok {
+	if _, ok := vehicletracker.TypedObservationFingerprint(u, event.MessageType); ok {
 		t.Fatal("invalid UTF-8 must fall back to JSON")
 	}
 	if wrote, err := cache.publish(queue, "feed", event, false, true, now); !wrote || err != nil {
@@ -178,7 +178,7 @@ func TestTypedObservationPreservesJSONFallback(t *testing.T) {
 	}
 	u.PositionRecordedAt = nil
 	u.DetailedRailInformation = &ctdf.JourneyDetailedRail{Trains: []ctdf.RailTrain{{ID: "setup"}}}
-	if _, ok := typedObservationFingerprint(u, event.MessageType); ok {
+	if _, ok := vehicletracker.TypedObservationFingerprint(u, event.MessageType); ok {
 		t.Fatal("formation must fall back to JSON")
 	}
 	if wrote, err := cache.publish(queue, "feed", event, false, true, now); !wrote || err != nil {
@@ -194,7 +194,7 @@ func BenchmarkObservationFingerprints(b *testing.B) {
 	b.Run("typed", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			typedObservationFingerprint(u, vehicletracker.VehicleUpdateEventTypeTrip)
+			vehicletracker.TypedObservationFingerprint(u, vehicletracker.VehicleUpdateEventTypeTrip)
 		}
 	})
 	b.Run("json", func(b *testing.B) {

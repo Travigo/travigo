@@ -41,7 +41,11 @@ func matchJourneyTrack(journey *ctdf.Journey, vehicle ctdf.Location, mapGlobalPr
 		if path == nil || len(path.Track) < 2 {
 			continue
 		}
-		distance, progress, ok := closestTrackPosition(vehicle, path.Track)
+		limit := math.Inf(1)
+		if found {
+			limit = best.DistanceMetres
+		}
+		distance, progress, ok := closestTrackPositionBelow(vehicle, path.Track, limit)
 		if !ok || (found && distance >= best.DistanceMetres) {
 			continue
 		}
@@ -144,10 +148,15 @@ func pathForGlobalProgress(journey *ctdf.Journey, globalProgress float64) (int, 
 }
 
 func closestTrackPosition(location ctdf.Location, track []ctdf.Location) (float64, float64, bool) {
+	return closestTrackPositionBelow(location, track, math.Inf(1))
+}
+
+func closestTrackPositionBelow(location ctdf.Location, track []ctdf.Location, limit float64) (float64, float64, bool) {
 	if len(location.Coordinates) < 2 {
 		return 0, 0, false
 	}
-	closestDistance := math.Inf(1)
+	lon, lat := location.Coordinates[0], location.Coordinates[1]
+	closestDistance := limit
 	closestAlong := 0.0
 	along := 0.0
 	lengths := cachedTrackLengths(track)
@@ -155,6 +164,19 @@ func closestTrackPosition(location ctdf.Location, track []ctdf.Location) (float6
 		start, end := track[index], track[index+1]
 		if len(start.Coordinates) < 2 || len(end.Coordinates) < 2 {
 			continue
+		}
+		// A clamped projection lies inside the segment's coordinate bounds.
+		// Longitude uses the chord lower bound at latitudes up to 60 degrees
+		// (2R*cos(60)/180 > 35 km/degree). Avoid it across the antimeridian.
+		if lengths != nil {
+			x, y := start.Coordinates, end.Coordinates
+			if (lat-math.Max(x[1], y[1]))*110000 > closestDistance || (math.Min(x[1], y[1])-lat)*110000 > closestDistance {
+				continue
+			}
+			if math.Abs(lat) <= 60 && math.Abs(x[1]) <= 60 && math.Abs(y[1]) <= 60 && math.Abs(lon-x[0]) <= 180 && math.Abs(lon-y[0]) <= 180 &&
+				((lon-math.Max(x[0], y[0]))*35000 > closestDistance || (math.Min(x[0], y[0])-lon)*35000 > closestDistance) {
+				continue
+			}
 		}
 		fraction := projectOntoTrackSegment(location, start, end)
 		coordinates := [2]float64{start.Coordinates[0] + fraction*(end.Coordinates[0]-start.Coordinates[0]), start.Coordinates[1] + fraction*(end.Coordinates[1]-start.Coordinates[1])}
@@ -173,7 +195,10 @@ func closestTrackPosition(location ctdf.Location, track []ctdf.Location) (float6
 		}
 		along += segmentLength
 	}
-	if along <= 0 || math.IsInf(closestDistance, 1) {
+	if lengths != nil {
+		along = lengths[len(lengths)-1]
+	}
+	if along <= 0 || closestDistance >= limit {
 		return 0, 0, false
 	}
 	return closestDistance, closestAlong / along, true

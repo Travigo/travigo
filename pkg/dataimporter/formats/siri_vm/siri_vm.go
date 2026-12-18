@@ -1,6 +1,7 @@
 package siri_vm
 
 import (
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,9 +12,12 @@ import (
 	"github.com/adjust/rmq/v5"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/realtime/vehicledataprovider/dvlaves"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker"
+	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
+	"github.com/travigo/travigo/pkg/redis_client"
 	"golang.org/x/net/html/charset"
 )
 
@@ -332,6 +336,44 @@ func (s *SiriVM) ParseFile(reader io.Reader) error {
 	return nil
 }
 
+// RecordedAtTime normally precedes the journey. Consume the rest of stale
+// activities without reflecting over journey fields. Unordered and undated
+// activities still go through the ordinary vehicleUpdate checks.
+func readActivity(d *xml.Decoder, now time.Time) (*VehicleActivity, error) {
+	var a VehicleActivity
+	for {
+		token, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		switch t := token.(type) {
+		case xml.EndElement:
+			if a.MonitoredVehicleJourney == nil {
+				return nil, nil
+			}
+			return &a, nil
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "RecordedAtTime":
+				if err = d.DecodeElement(&a.RecordedAtTime, &t); err == nil {
+					if at, e := parseSiriDateTime(a.RecordedAtTime); e == nil && now.Sub(at) > 20*time.Minute {
+						return nil, d.Skip()
+					}
+				}
+			case "MonitoredVehicleJourney":
+				err = d.DecodeElement(&a.MonitoredVehicleJourney, &t)
+			case "Extensions":
+				err = d.DecodeElement(&a.Extensions, &t)
+			default:
+				err = d.Skip()
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
 func (s *SiriVM) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	if !dataset.SupportedObjects.RealtimeJourneys {
 		return datasets.DataImportReport{}, errors.New("This format requires realtimejourneys to be enabled")
@@ -340,6 +382,16 @@ func (s *SiriVM) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 	var retrievedRecords int64
 	observations := observationBatch{latest: make(map[observationRun]int)}
 
+	// Use the same publication namespace as the tracker. A missing or failed
+	// lookup disables early filtering for this poll.
+	if redis_client.Client != nil && database.Instance != nil && database.Instance.Database != nil && dataset.LinkedDataset != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		versions, err := identifiers.PublishedVersions(ctx)
+		cancel()
+		if err == nil {
+			observations.publication = versions[dataset.LinkedDataset]
+		}
+	}
 	d := xml.NewDecoder(s.reader)
 	d.CharsetReader = charset.NewReaderLabel
 	for {
@@ -354,14 +406,16 @@ func (s *SiriVM) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 		if !ok || element.Name.Local != "VehicleActivity" {
 			continue
 		}
-		var activity VehicleActivity
-		if err := d.DecodeElement(&activity, &element); err != nil {
+		activity, err := readActivity(d, time.Now())
+		if err != nil {
 			return datasets.DataImportReport{}, fmt.Errorf("decode SIRI-VM vehicle: %w", err)
 		}
 		retrievedRecords++
-		if event := vehicleUpdate(&activity, dataset, datasource); event != nil {
-			if err := observations.add(event); err != nil {
-				log.Error().Err(err).Str("localID", event.LocalID).Msg("Failed to encode SIRI-VM location, skipping")
+		if activity != nil {
+			if event := vehicleUpdate(activity, dataset, datasource); event != nil {
+				if err := observations.add(event); err != nil {
+					log.Error().Err(err).Str("localID", event.LocalID).Msg("Failed to encode SIRI-VM location, skipping")
+				}
 			}
 		}
 		if retrievedRecords%observationBatchSize == 0 {
@@ -380,6 +434,8 @@ func (s *SiriVM) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 		Int64("withlocation", observations.submitted).
 		Int64("submitted", observations.submitted).
 		Int64("total", retrievedRecords).
+		Int64("gtfs_owned", observations.owned).
+		Int64("cached_misses", observations.missed).
 		Int64("repeated_observations", observations.repeated).
 		Int64("superseded_observations", observations.replaced).
 		Msg("Submitted vehicle updates")

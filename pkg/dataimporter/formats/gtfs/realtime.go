@@ -76,9 +76,12 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	withLocation := 0
 	withTripUpdate := 0
 	serviceAlertCount := 0
-	submitted, unchanged, malformed := 0, 0, 0
+	submitted, unchanged, malformed, empty := 0, 0, 0, 0
 
-	observationFeed := gtfsObservationFeed(dataset.Identifier)
+	batch := gtfsBatch{queue: r.queue, cache: &recentGTFSObservations, feed: gtfsObservationFeed(dataset.Identifier)}
+	lock := &gtfsPollLocks[batch.feed%256]
+	lock.Lock()
+	defer lock.Unlock()
 	fullSnapshot := feed.Header.GetIncrementality() == gtfs.FeedHeader_FULL_DATASET
 	for _, entity := range feed.Entity {
 		if alertsOnly && entity.GetAlert() == nil {
@@ -215,6 +218,9 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				payload, err := vehicletracker.EncodeRealtimeQueueEvent(&updateEvent)
 				if err != nil {
 					return datasets.DataImportReport{}, fmt.Errorf("encode GTFS-RT alert: %w", err)
+				}
+				if err := batch.flush(); err != nil {
+					return datasets.DataImportReport{}, fmt.Errorf("publish GTFS-RT batch: %w", err)
 				}
 				if err := r.queue.PublishBytes(payload); err != nil {
 					return datasets.DataImportReport{}, fmt.Errorf("publish GTFS-RT alert: %w", err)
@@ -401,11 +407,23 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 			deduplicate := fullSnapshot && !entity.GetIsDeleted() && trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED
 			if tripUpdate != nil {
-				if trip.GetScheduleRelationship() == gtfs.TripDescriptor_SCHEDULED && len(tripUpdate.GetStopTimeUpdate()) == 0 {
+				info := locationEvent.VehicleLocationUpdate.IdentifyingInformation
+				relationship := trip.GetScheduleRelationship()
+				if !entity.GetIsDeleted() && relationship == gtfs.TripDescriptor_CANCELED {
+					info[vehicletracker.GTFSChange] = "cancelled"
+				}
+				if relationship == gtfs.TripDescriptor_SCHEDULED && len(tripUpdate.GetStopTimeUpdate()) == 0 {
+					// Only omit a truly empty scheduled update. Zero delay is explicit,
+					// and skipped stops and cancellations need no prediction to be useful.
+					if fullSnapshot && !entity.GetIsDeleted() && vehiclePosition == nil && tripUpdate.Delay == nil && tripUpdate.Vehicle == nil && dataset.VehicleDataProvider == "" {
+						empty++
+						continue
+					}
 					locationEvent.VehicleLocationUpdate.TripDelaySeconds = tripUpdate.Delay
 				}
 				for _, stopTimeUpdate := range tripUpdate.GetStopTimeUpdate() {
-					if matchPlatformChanges && (trip.GetScheduleRelationship() != gtfs.TripDescriptor_SCHEDULED ||
+					skipped := !entity.GetIsDeleted() && relationship == gtfs.TripDescriptor_SCHEDULED && stopTimeUpdate.GetScheduleRelationship() == gtfs.TripUpdate_StopTimeUpdate_SKIPPED
+					if matchPlatformChanges && !skipped && (trip.GetScheduleRelationship() != gtfs.TripDescriptor_SCHEDULED ||
 						stopTimeUpdate.GetScheduleRelationship() != gtfs.TripUpdate_StopTimeUpdate_SCHEDULED) {
 						continue
 					}
@@ -453,10 +471,17 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 							}
 						}
 					}
-					if !isGTFSRealtimePredictionTime(stopUpdate.ArrivalTime) && !isGTFSRealtimePredictionTime(stopUpdate.DepartureTime) &&
+					if skipped {
+						info[vehicletracker.GTFSChange] = "skipped"
+						info[vehicletracker.GTFSSkippedKey(len(locationEvent.VehicleLocationUpdate.StopUpdates))] = "true"
+					}
+					if !skipped && !isGTFSRealtimePredictionTime(stopUpdate.ArrivalTime) && !isGTFSRealtimePredictionTime(stopUpdate.DepartureTime) &&
 						!stopUpdate.HasArrivalOffset && !stopUpdate.HasDepartureOffset && stopUpdate.Occupancy == nil && !stopUpdate.ClearOccupancy &&
 						!(matchPlatformChanges && assigned != "" && rawStopID == assigned && stopTimeUpdate.StopSequence != nil) {
 						continue
+					}
+					if locationEvent.VehicleLocationUpdate.StopUpdates == nil {
+						locationEvent.VehicleLocationUpdate.StopUpdates = make([]vehicletracker.VehicleLocationEventStopUpdate, 0, min(64, len(tripUpdate.GetStopTimeUpdate())))
 					}
 					locationEvent.VehicleLocationUpdate.StopUpdates = append(locationEvent.VehicleLocationUpdate.StopUpdates, stopUpdate)
 				}
@@ -481,7 +506,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				update.VehicleRegistration = bodsVehicleRegistration(tripUpdate.GetVehicle(), positionVehicle)
 			}
 			// Keep trip lifecycle messages on the normal publish path.
-			published, err := recentGTFSObservations.publishForFeed(r.queue, dataset.Identifier, observationFeed, &locationEvent,
+			published, err := batch.add(dataset.Identifier, &locationEvent,
 				hasObservationTime, deduplicate, time.Now())
 			if errors.Is(err, errGTFSObservationEncoding) {
 				if malformed == 0 {
@@ -502,14 +527,19 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		}
 	}
 
+	if err := batch.flush(); err != nil {
+		return datasets.DataImportReport{}, fmt.Errorf("publish GTFS-RT batch: %w", err)
+	}
 	log.Info().
 		Str("dataset", dataset.Identifier).
 		Int("withtrip", withTripID).
 		Int("withlocation", withLocation).
 		Int("withtripupdate", withTripUpdate).
 		Int("submitted", submitted).
+		Int("trip_queue_writes", batch.writes).
 		Int("unchanged_observations", unchanged).
 		Int("malformed_observations", malformed).
+		Int("empty_observations", empty).
 		Int("servicealert", serviceAlertCount).
 		Int("total", len(feed.Entity)).
 		Msg("Submitted vehicle updates")

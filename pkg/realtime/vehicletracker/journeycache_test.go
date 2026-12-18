@@ -1,17 +1,19 @@
 package vehicletracker
 
 import (
-	"github.com/adjust/rmq/v5"
-	"github.com/travigo/travigo/pkg/database"
-	"github.com/travigo/travigo/pkg/redis_client"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/adjust/rmq/v5"
+	"github.com/klauspost/compress/s2"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/redis_client"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
 
 func TestJourneyStopOccurrencesPreserveRepeatedAndTerminalStops(t *testing.T) {
@@ -146,6 +148,12 @@ func TestConsumersShareJourneyLoadAndHydration(t *testing.T) {
 				mt.Fatal("consumers received separate cache entries")
 			}
 		}
+		// All concurrent reads can join a single in-flight load. Force a
+		// subsequent hit before checking protected-segment accounting.
+		e, err := processTrackedJourneyCache.getCachedTrackedJourney(identifier, time.Now())
+		if err != nil || e != entries[0] || e.matching.journey == nil || processTrackedJourneyCache.bytes != e.bytes || processTrackedJourneyCache.reusedBytes != e.bytes {
+			mt.Fatalf("hydration accounting: cache=%d protected=%d entry=%d err=%v", processTrackedJourneyCache.bytes, processTrackedJourneyCache.reusedBytes, entries[0].bytes, err)
+		}
 		if got := len(mt.GetAllStartedEvents()); got != 3 {
 			mt.Fatalf("got %d database commands, want one journey, service and stop load", got)
 		}
@@ -226,4 +234,82 @@ func TestCompactJourneyCacheReusesEvictedSchedules(t *testing.T) {
 			mt.Fatalf("second scan read MongoDB, %d total commands", reads)
 		}
 	})
+}
+
+func BenchmarkCompactJourneyRestore(b *testing.B) {
+	clock := time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)
+	journey := ctdf.Journey{PrimaryIdentifier: "bench", Calls: make([]ctdf.JourneyCall, 60)}
+	for i := range journey.Calls {
+		journey.Calls[i] = ctdf.JourneyCall{StopRef: strconv.Itoa(i), Start: i == 0, End: i == 59, Arrival: clock, Departure: clock, HasGTFSStopSequence: true, GTFSStopSequence: i + 1}
+	}
+	raw, err := bson.Marshal(journey)
+	if err != nil {
+		b.Fatal(err)
+	}
+	cache := &trackedJourneyCache{maxBytes: 1 << 20}
+	cache.keepPackedLocked("bench", s2.Encode(nil, raw), len(journey.Calls))
+	b.ReportAllocs()
+	for b.Loop() {
+		entry, err := cache.getCachedTrackedJourney("bench", clock)
+		if err != nil || len(entry.Journey.Calls) != 60 {
+			b.Fatal(err)
+		}
+		cache.recent.Remove(entry.cachePosition)
+		delete(cache.journeyCache, "bench")
+		cache.bytes = 0
+	}
+}
+
+func TestPackedJourneyMatchesBSON(t *testing.T) {
+	clock := time.Date(0, 1, 1, 23, 55, 0, 0, time.UTC)
+	journey := ctdf.Journey{PrimaryIdentifier: "trip", DepartureTimezone: "Europe/London", OtherIdentifiers: map[string]string{"BlockNumber": "bus"}, Calls: []ctdf.JourneyCall{
+		{Start: true, StopRef: "A", Departure: clock, Outgoing: &ctdf.JourneyLeg{Distance: 432, TrackRef: "track", PassingPath: []string{"via"}, OriginFareLocationRef: "zone"}},
+		{StopRef: "B", Arrival: clock.Add(time.Hour), GTFSStopSequence: 42, HasGTFSStopSequence: true, Platform: "2", End: true},
+		{Start: true, StopRef: "A", Departure: clock.Add(2 * time.Hour)},
+		{End: true, StopRef: "C", FormationID: "formation"},
+	}}
+	raw, err := bson.Marshal(journey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, got ctdf.Journey
+	if err = bson.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if err = decodePackedJourney(raw, len(journey.Calls), &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("compact restore differs: %v, %+v", err, got)
+	}
+	for _, count := range []int{3, 5} {
+		if err := decodePackedJourney(raw, count, new(ctdf.Journey)); err == nil {
+			t.Fatalf("accepted count %d", count)
+		}
+	}
+}
+
+func TestStopViewUpgradePreservesReadersAndExpiry(t *testing.T) {
+	for _, perLeg := range []bool{false, true} {
+		ref := t.Name() + strconv.FormatBool(perLeg)
+		point := ctdf.Location{Type: "Point", Coordinates: []float64{1, 52}}
+		processJourneyTrackCache.put(ref, ctdf.JourneyTrack{Track: []ctdf.Location{point, point}}, false, time.Now())
+		j := &ctdf.Journey{Calls: []ctdf.JourneyCall{{Start: true, StopRef: "A", Outgoing: &ctdf.JourneyLeg{}}, {End: true, StopRef: "B", Stop: &ctdf.Stop{Location: &point}}}}
+		if perLeg {
+			j.Calls[0].Outgoing.TrackRef = ref
+		} else {
+			j.TrackRef = ref
+		}
+		entry := &cachedTrackedJourney{Journey: j}
+		stops := entry.hydratedJourney(false)
+		expiry := time.Now().Add(time.Second)
+		entry.matching.expires = expiry
+		full := entry.journeyForMatching()
+		if full == stops || entry.matching.stopsOnly || !entry.matching.expires.Equal(expiry) || entry.hydratedJourney(false) != full {
+			t.Fatal("lost cached stops or prolonged their lifetime")
+		}
+		if len(stops.Track) != 0 || len(stops.Calls[0].Outgoing.Track) != 0 || len(j.Calls[0].Outgoing.Track) != 0 {
+			t.Fatal("track hydration mutated earlier readers")
+		}
+		if perLeg && len(full.Calls[0].Outgoing.Track) != 2 || !perLeg && len(full.Track) != 2 {
+			t.Fatal("track missing from upgraded view")
+		}
+	}
 }

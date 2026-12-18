@@ -222,3 +222,29 @@ func TestLocationSiriEndpointPrefilterRequiresOrderedConnectedCalls(t *testing.T
 		t.Fatal("GPS prefilter accepted endpoints separated by a journey gap")
 	}
 }
+
+func TestUndatedLocationPreservesGTFSClockAcrossSpringChange(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("service day starts before midnight", func(mt *mtest.T) {
+		old := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = old })
+		// On 29 March 2026 the GTFS origin (local noon minus 12 hours)
+		// is 23:00 UTC on the 28th. A 00:30 departure is five minutes away.
+		observed := time.Date(2026, 3, 28, 23, 25, 0, 0, time.UTC)
+		clock := time.Date(0, 1, 1, 0, 30, 0, 0, time.UTC)
+		row := bson.D{{Key: "primaryidentifier", Value: "run"}, {Key: "departuretimezone", Value: "Europe/London"}, {Key: "datasource", Value: bson.M{"originalformat": "gtfs-schedule"}}, {Key: "calls", Value: []ctdf.JourneyCall{{Start: true, StopRef: "a", Departure: clock}, {End: true, StopRef: "b", Arrival: clock.Add(20 * time.Minute)}}}}
+		for range 2 {
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, row))
+		}
+		matches, err := loadLocationCandidates([]string{"service"}, time.Time{}, "GTFS-RT", nil, observed)
+		if err != nil || len(matches) != 1 {
+			mt.Fatalf("expected one matching run, got %v, %v", matches, err)
+		}
+		for _, event := range mt.GetAllStartedEvents() {
+			if event.Command.Lookup("projection", "datasource.originalformat").IsZero() {
+				mt.Fatal("query omitted the GTFS clock convention")
+			}
+		}
+	})
+}

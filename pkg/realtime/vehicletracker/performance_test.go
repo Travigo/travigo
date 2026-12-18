@@ -65,7 +65,7 @@ func TestPerformanceEvidence(t *testing.T) {
 	}
 }
 
-func TestLocationOnlyArrivalDoesNotLoadGeometry(t *testing.T) {
+func TestArrivalDoesNotLoadGeometry(t *testing.T) {
 	setupIdentificationTestRedis(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	point := ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
@@ -80,6 +80,14 @@ func TestLocationOnlyArrivalDoesNotLoadGeometry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !entry.matching.stopsOnly || redis_client.Client.XLen(t.Context(), journeyperformance.ObservationStream).Val() != 1 {
+		t.Fatal("expected location-only evidence without track lookup")
+	}
+	// A normal trip may also contribute arrival evidence without ever
+	// entering GPS matching (for example when the fix is stale).
+	entry.matching = journeyView{}
+	event.MessageType = VehicleUpdateEventTypeTrip
+	consumer.recordVehicleArrival("bus", event, entry)
+	if !entry.matching.stopsOnly || redis_client.Client.XLen(t.Context(), journeyperformance.ObservationStream).Val() != 2 {
 		t.Fatal("expected GPS evidence without track lookup")
 	}
 }

@@ -28,6 +28,12 @@ import (
 
 const numConsumers = 10
 const batchSize = 200
+
+// RMQ sleeps after each prefetch pass, even with a backlog. Give partial
+// batches two more polls to fill before processing what is available.
+const trackerPollInterval = 100 * time.Millisecond
+const trackerBatchWait = 250 * time.Millisecond
+
 const identificationCacheTTL = 90 * time.Minute
 const suppressedSiriMatchTTL = 90 * time.Minute
 const identificationMissTTL = 10 * time.Minute
@@ -113,7 +119,7 @@ func StartConsumers(ctx context.Context, workers int, cacheBytes int64) {
 	if err != nil {
 		panic(err)
 	}
-	if err := queue.StartConsuming(int64(workers)*batchSize, 1*time.Second); err != nil {
+	if err := queue.StartConsuming(int64(workers)*batchSize, trackerPollInterval); err != nil {
 		panic(err)
 	}
 
@@ -127,7 +133,7 @@ func startRealtimeConsumer(queue rmq.Queue, id int, vehicleEnrichmentEnabled boo
 
 	consumer := NewBatchConsumer(id)
 	consumer.vehicleEnrichmentEnabled = vehicleEnrichmentEnabled
-	if _, err := queue.AddBatchConsumer(fmt.Sprintf("realtime-queue-%d", id), batchSize, 2*time.Second, consumer); err != nil {
+	if _, err := queue.AddBatchConsumer(fmt.Sprintf("realtime-queue-%d", id), batchSize, trackerBatchWait, consumer); err != nil {
 		panic(err)
 	}
 }
@@ -247,6 +253,9 @@ func (consumer *BatchConsumer) Consume(batch rmq.Deliveries) {
 
 			recordDatasetProcessing(vehicleUpdateEvent, outcome)
 			if identifiedJourneyID != "" {
+				if liveEvent.SourceType == "GTFS-RT" {
+					bindGTFSStops(liveEvent.VehicleLocationUpdate, identifiedJourneyID)
+				}
 				updateStarted := time.Now()
 				if vehicleUpdateEvent.MessageType == VehicleUpdateEventTypeTrip {
 					err := consumer.updateRealtimeJourney(identifiedJourneyID, liveEvent)
@@ -588,7 +597,7 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				return "", telemetry.DatasetEventLookupFailed
 			}
 			var locationJourneyID string
-			if err != identifiers.ErrInactiveTrip {
+			if err != identifiers.ErrInactiveTrip && identifyingInformation[GTFSChange] == "" {
 				var lookupErr error
 				locationJourneyID, lookupErr = consumer.identifyJourneyFromLocation(vehicleUpdateEvent, sourceType, identifyingInformation)
 				if lookupErr != nil {
@@ -867,7 +876,7 @@ func observationStream(event *VehicleUpdateEvent) string {
 		return "last_updated"
 	}
 	u := event.VehicleLocationUpdate
-	if u.TripDelaySeconds != nil {
+	if u.TripDelaySeconds != nil || u.IdentifyingInformation[GTFSChange] != "" {
 		return "prediction"
 	}
 	for _, stop := range u.StopUpdates {

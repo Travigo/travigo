@@ -82,8 +82,47 @@ func suppressibleObservation(event *vehicletracker.VehicleUpdateEvent) bool {
 	return true
 }
 
-func (cache *gtfsObservationCache) publish(queue rmq.Queue, dataset string, event *vehicletracker.VehicleUpdateEvent, sourceTime, deduplicate bool, now time.Time) (bool, error) {
-	return cache.publishForFeed(queue, dataset, gtfsObservationFeed(dataset), event, sourceTime, deduplicate, now)
+// Serialise overlapping polls of the same feed. Shards are never held during
+// Redis I/O. Different feeds sharing a cache set may evict, never suppress,
+// each other's entries.
+var gtfsPollLocks [256]sync.Mutex
+
+type pendingGTFSObservation struct {
+	stream             [sha256.Size]byte
+	kind               int
+	slot               gtfsObservation
+	publishedAt        int64
+	replacesPrediction bool
+}
+
+type gtfsBatch struct {
+	cache        *gtfsObservationCache
+	queue        rmq.Queue
+	feed         uint64
+	pending      []pendingGTFSObservation
+	payloads     [][]byte
+	payloadBytes int
+	writes       int
+	seen         map[[sha256.Size]byte]bool
+}
+
+func (b *gtfsBatch) flush() error {
+	if len(b.payloads) == 0 {
+		return nil
+	}
+	if err := b.queue.PublishBytes(b.payloads...); err != nil {
+		return err
+	}
+	b.writes++
+	for _, item := range b.pending {
+		b.cache.commit(b.feed, item)
+	}
+	b.payloadBytes = 0
+	clear(b.payloads)
+	b.payloads = b.payloads[:0]
+	b.pending = b.pending[:0]
+	clear(b.seen)
+	return nil
 }
 
 func gtfsObservationFeed(dataset string) uint64 {
@@ -91,11 +130,14 @@ func gtfsObservationFeed(dataset string) uint64 {
 	return binary.LittleEndian.Uint64(id[:8])
 }
 
-func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset string, feed uint64, event *vehicletracker.VehicleUpdateEvent, sourceTime, deduplicate bool, now time.Time) (bool, error) {
+func (b *gtfsBatch) add(dataset string, event *vehicletracker.VehicleUpdateEvent, sourceTime, deduplicate bool, now time.Time) (bool, error) {
 	stream := sha256.Sum256([]byte(dataset + "\x00" + event.LocalID))
-	index := binary.LittleEndian.Uint32(stream[:4])
-	shard := &cache[index%uint32(len(cache))]
-	set := &shard.sets[index/uint32(len(cache))%uint32(len(shard.sets))]
+	// Preserve ordering and invalidation when a run occurs twice in one poll.
+	if b.seen[stream] || len(b.pending) >= 128 {
+		if err := b.flush(); err != nil {
+			return false, err
+		}
+	}
 	update := event.VehicleLocationUpdate
 	hasPosition := update != nil && update.Location.Type != ""
 	hasPredictions := update != nil && (len(update.StopUpdates) != 0 || update.TripDelaySeconds != nil)
@@ -115,7 +157,7 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 	var content [sha256.Size]byte
 	if deduplicate {
 		var typed bool
-		content, typed = typedObservationFingerprint(update, event.MessageType)
+		content, typed = vehicletracker.TypedObservationFingerprint(update, event.MessageType)
 		if !typed {
 			// The fallback fingerprint still uses the preexisting JSON bytes.
 			// Only the queue payload uses the wire codec.
@@ -128,6 +170,56 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 	}
 	nowNS := now.UnixNano()
 
+	if deduplicate {
+		cache := b.cache
+		index := binary.LittleEndian.Uint32(stream[:4])
+		shard := &cache[index%uint32(len(cache))]
+		set := &shard.sets[index/uint32(len(cache))%uint32(len(shard.sets))]
+		shard.Lock()
+		for i := range set {
+			run := &set[i]
+			if run.publishedAt != 0 && run.stream == stream {
+				slot := run.entries[kind]
+				if nowNS < slot.refreshAfter && slot.content == content && slot.observedAt == observedAt {
+					shard.Unlock()
+					return false, nil
+				}
+				break
+			}
+		}
+		shard.Unlock()
+	}
+	submission := *event
+	submission.SubmittedAt = now
+	payload, err := vehicletracker.EncodeRealtimeQueueEvent(&submission)
+	if err != nil {
+		return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
+	}
+	if b.seen == nil {
+		b.seen = make(map[[sha256.Size]byte]bool, 128)
+	}
+	b.seen[stream] = true
+	item := pendingGTFSObservation{stream: stream, kind: kind, publishedAt: nowNS, replacesPrediction: hasPosition && event.MessageType == vehicletracker.VehicleUpdateEventTypeTrip}
+	if deduplicate {
+		item.slot = gtfsObservation{content, observedAt, gtfsRefreshAfter(stream, now)}
+	}
+	b.pending = append(b.pending, item)
+	b.payloads = append(b.payloads, payload)
+	b.payloadBytes += len(payload)
+	// Avoid retaining a full batch of exceptionally large trip updates.
+	if b.payloadBytes >= 1<<20 {
+		if err := b.flush(); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (cache *gtfsObservationCache) commit(feed uint64, item pendingGTFSObservation) {
+	stream, kind := item.stream, item.kind
+	index := binary.LittleEndian.Uint32(stream[:4])
+	shard := &cache[index%uint32(len(cache))]
+	set := &shard.sets[index/uint32(len(cache))%uint32(len(shard.sets))]
 	shard.Lock()
 	defer shard.Unlock()
 	var run *gtfsObservationRun
@@ -137,27 +229,11 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 			break
 		}
 	}
-	if deduplicate && run != nil {
-		slot := run.entries[kind]
-		if nowNS < slot.refreshAfter && slot.content == content && slot.observedAt == observedAt {
-			return false, nil
-		}
-	}
-	submission := *event
-	submission.SubmittedAt = now
-	payload, err := vehicletracker.EncodeRealtimeQueueEvent(&submission)
-	if err != nil {
-		return false, fmt.Errorf("%w: %w", errGTFSObservationEncoding, err)
-	}
-	if err := queue.PublishBytes(payload); err != nil {
-		return false, err
-	}
-	// Only successful admission can invalidate or commit a cached message.
-	if !deduplicate {
+	if item.slot.refreshAfter == 0 {
 		if run != nil {
 			forgetGTFSObservationRun(shard.datasetEntries, run)
 		}
-		return true, nil
+		return
 	}
 	if run == nil {
 		atLimit := shard.datasetEntries[feed] >= gtfsObservationFeedLimit
@@ -173,7 +249,7 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 			}
 		}
 		if run == nil {
-			return true, nil
+			return
 		}
 		if shard.datasetEntries == nil {
 			shard.datasetEntries = make(map[uint64]int)
@@ -182,17 +258,16 @@ func (cache *gtfsObservationCache) publishForFeed(queue rmq.Queue, dataset strin
 		*run = gtfsObservationRun{stream: stream, dataset: feed}
 		shard.datasetEntries[feed]++
 	}
-	run.publishedAt = nowNS
+	run.publishedAt = item.publishedAt
 	run.entries[gtfsCombinedObservation] = gtfsObservation{}
 	if kind == gtfsCombinedObservation {
 		run.entries[gtfsPositionObservation] = gtfsObservation{}
 		run.entries[gtfsPredictionObservation] = gtfsObservation{}
-	} else if kind == gtfsPositionObservation && hasPosition && event.MessageType == vehicletracker.VehicleUpdateEventTypeTrip {
+	} else if kind == gtfsPositionObservation && item.replacesPrediction {
 		// A position-only trip can replace the previous explicit forecasts.
 		run.entries[gtfsPredictionObservation] = gtfsObservation{}
 	}
-	run.entries[kind] = gtfsObservation{content, observedAt, gtfsRefreshAfter(stream, now)}
-	return true, nil
+	run.entries[kind] = item.slot
 }
 
 func forgetGTFSObservationRun(counts map[uint64]int, run *gtfsObservationRun) {

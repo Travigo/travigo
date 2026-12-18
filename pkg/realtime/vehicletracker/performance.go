@@ -59,7 +59,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 		if u.AtStop != nil {
 			index = performanceStopIndex(cached, *u.AtStop)
 		} else {
-			index = nearbyArrival(cached.hydratedJourney(event.MessageType != VehicleUpdateEventTypeLocationOnly), u.Location)
+			index = nearbyArrival(cached.hydratedJourney(false), u.Location)
 			evidence = journeyperformance.EvidenceGPS
 		}
 		if index > 0 && evidence == journeyperformance.EvidenceGPS && len(cached.StopOccurrences[cached.stopCall(journey, index).StopRef]) != 1 {

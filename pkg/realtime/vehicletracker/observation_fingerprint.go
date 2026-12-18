@@ -1,4 +1,4 @@
-package gtfs
+package vehicletracker
 
 import (
 	"crypto/sha256"
@@ -14,15 +14,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/travigo/travigo/pkg/ctdf"
-	"github.com/travigo/travigo/pkg/realtime/vehicletracker"
 )
 
 // Fingerprints of ordinary observations use a typed, length-delimited
-// encoding instead of allocating JSON. The wire payload is still JSON. Keep
-// the schema guard in step with additions: an unfamiliar wire shape must use
+// encoding instead of allocating JSON. Keep the schema guard in step with additions: an unfamiliar wire shape must use
 // the original JSON path rather than accidentally suppress a new field.
-var gtfsTypedFingerprintSupported = wireFields[vehicletracker.VehicleLocationUpdate]("Location:ctdf.Location;Bearing:float64;Timeframe:string;IdentifyingInformation:map[string]string;TripDelaySeconds:*int32:,omitempty;PositionRecordedAt:*time.Time:,omitempty;AtStop:*vehicletracker.VehicleLocationEventStopUpdate:,omitempty;StopUpdates:[]vehicletracker.VehicleLocationEventStopUpdate;ActualStopUpdates:[]vehicletracker.VehicleLocationEventActualStopUpdate;Occupancy:ctdf.RealtimeJourneyOccupancy;DetailedRailInformation:*ctdf.JourneyDetailedRail;ClearVehicleOccupancy:bool;ClearRailCarriageOccupancy:bool;VehicleIdentifier:string;VehicleDataProvider:string:,omitempty;VehicleRegistration:string:,omitempty") &&
-	wireFields[vehicletracker.VehicleLocationEventStopUpdate]("StopID:string;JourneyStopIndex:int;HasJourneyStopIndex:bool;StopSequence:uint32;HasStopSequence:bool;Occupancy:*ctdf.RealtimeJourneyStopOccupancy;ClearOccupancy:bool;ClearOccupancyTiming:string;ClearBoardingRestriction:bool;ArrivalTime:time.Time;DepartureTime:time.Time;ExcludeForecast:bool:,omitempty;ArrivalOffset:int;DepartureOffset:int;HasArrivalOffset:bool;HasDepartureOffset:bool") &&
+var typedFingerprintSupported = wireFields[VehicleLocationUpdate]("Location:ctdf.Location;Bearing:float64;Timeframe:string;IdentifyingInformation:map[string]string;TripDelaySeconds:*int32:,omitempty;PositionRecordedAt:*time.Time:,omitempty;AtStop:*vehicletracker.VehicleLocationEventStopUpdate:,omitempty;StopUpdates:[]vehicletracker.VehicleLocationEventStopUpdate;ActualStopUpdates:[]vehicletracker.VehicleLocationEventActualStopUpdate;Occupancy:ctdf.RealtimeJourneyOccupancy;DetailedRailInformation:*ctdf.JourneyDetailedRail;ClearVehicleOccupancy:bool;ClearRailCarriageOccupancy:bool;VehicleIdentifier:string;VehicleDataProvider:string:,omitempty;VehicleRegistration:string:,omitempty") &&
+	wireFields[VehicleLocationEventStopUpdate]("StopID:string;JourneyStopIndex:int;HasJourneyStopIndex:bool;StopSequence:uint32;HasStopSequence:bool;Occupancy:*ctdf.RealtimeJourneyStopOccupancy;ClearOccupancy:bool;ClearOccupancyTiming:string;ClearBoardingRestriction:bool;ArrivalTime:time.Time;DepartureTime:time.Time;ExcludeForecast:bool:,omitempty;ArrivalOffset:int;DepartureOffset:int;HasArrivalOffset:bool;HasDepartureOffset:bool") &&
 	wireFields[ctdf.Location]("Type:string:point;Coordinates:[]float64:coordinates") &&
 	wireFields[ctdf.RealtimeJourneyOccupancy]("OccupancyAvailable:bool;ActualValues:bool;WheelchairInformation:bool;SeatedInformation:bool;TotalPercentageOccupancy:int;Capacity:int;SeatedCapacity:int;WheelchairCapacity:int;Occupancy:int;SeatedOccupancy:int;WheelchairOccupancy:int") &&
 	wireFields[ctdf.RealtimeJourneyStopOccupancy]("Status:string;Percentage:*int:,omitempty;PercentageType:string;Timing:string") &&
@@ -60,21 +58,23 @@ func wireFields[T any](expected string) bool {
 
 // Reuse the encoder's scratch space on misses too. Do not keep a large
 // backing allocation for an unusually long journey.
-var gtfsFingerprintBuffers = sync.Pool{New: func() any {
+var fingerprintBuffers = sync.Pool{New: func() any {
 	return &fingerprintBuffer{b: make([]byte, 0, 4096)}
 }}
 
-func typedObservationFingerprint(u *vehicletracker.VehicleLocationUpdate, messageType vehicletracker.VehicleUpdateEventType) ([sha256.Size]byte, bool) {
-	if !gtfsTypedFingerprintSupported || u == nil || u.DetailedRailInformation != nil || len(u.ActualStopUpdates) != 0 {
+// TypedObservationFingerprint returns false when the producer should fall
+// back to JSON to include an unfamiliar or unsupported field.
+func TypedObservationFingerprint(u *VehicleLocationUpdate, messageType VehicleUpdateEventType) ([sha256.Size]byte, bool) {
+	if !typedFingerprintSupported || u == nil || u.DetailedRailInformation != nil || len(u.ActualStopUpdates) != 0 {
 		// JSON for a formation-bearing update is distinct from a nil
 		// formation. Actual evidence never takes the suppression path.
 		return [sha256.Size]byte{}, false
 	}
 
-	out := gtfsFingerprintBuffers.Get().(*fingerprintBuffer)
+	out := fingerprintBuffers.Get().(*fingerprintBuffer)
 	defer func() {
 		if cap(out.b) <= 16*1024 {
-			gtfsFingerprintBuffers.Put(out)
+			fingerprintBuffers.Put(out)
 		}
 	}()
 	// Domain separator: successful JSON for the update would start with '{'.
@@ -88,7 +88,7 @@ func typedObservationFingerprint(u *vehicletracker.VehicleLocationUpdate, messag
 	out.float(u.Bearing)
 	out.text(u.Timeframe)
 	out.collection(len(u.IdentifyingInformation), u.IdentifyingInformation == nil)
-	var keyScratch [12]string
+	var keyScratch [16]string
 	keys := keyScratch[:0]
 	for key := range u.IdentifyingInformation {
 		keys = append(keys, key)
@@ -196,7 +196,7 @@ func (f *fingerprintBuffer) clock(t time.Time) {
 	f.flag(offset == 0)
 }
 
-func (f *fingerprintBuffer) stop(s *vehicletracker.VehicleLocationEventStopUpdate) {
+func (f *fingerprintBuffer) stop(s *VehicleLocationEventStopUpdate) {
 	f.text(s.StopID)
 	f.number(int64(s.JourneyStopIndex))
 	f.flag(s.HasJourneyStopIndex)

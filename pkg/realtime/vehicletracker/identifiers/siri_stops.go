@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/klauspost/compress/s2"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/departuregraph"
@@ -40,18 +42,21 @@ type siriStopCandidate struct {
 	Availability       *ctdf.Availability
 	Calls              bson.RawValue
 
-	size       int
-	pathOnce   sync.Once
-	pathMutex  sync.RWMutex
-	pathLoaded bool
-	path       []ctdf.JourneyCall
-	pathErr    error
+	size        int
+	timesBudget int
+	times       []*siriStopTimeCall
+	pathOnce    sync.Once
+	pathMutex   sync.RWMutex
+	pathLoaded  bool
+	path        []ctdf.JourneyCall
+	pathErr     error
 }
 
 type siriCandidateRows struct {
 	rows              []*siriStopCandidate
 	count, bytes      int
 	missingCallArrays bool
+	packed            []byte
 }
 
 var errSiriStopScanRequired = errors.New("SIRI stop lookup requires a direct query")
@@ -122,9 +127,18 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 		if rows.count == 0 {
 			siriStopCandidates.store(storeKey, rows, errSiriJourney)
 		} else if !rows.missingCallArrays && rows.count == len(rows.rows) && rows.bytes <= siriStopCandidateCacheMaxBytes {
+			// Keep projected times within the space left by the raw rows.
+			// Packed or uncached rows are short-lived and need no projection cache.
+			for _, row := range rows.rows {
+				row.timesBudget = (siriStopCandidateCacheMaxBytes - rows.bytes) / len(rows.rows)
+			}
 			siriStopCandidates.store(storeKey, rows, nil)
 		} else if rows.bytes > siriStopCandidateCacheMaxBytes {
-			telemetry.Add(telemetry.SiriStopCandidateCacheOversize, 1)
+			if packed, ok := rows.pack(); ok {
+				siriStopCandidates.store(storeKey, packed, nil)
+			} else {
+				telemetry.Add(telemetry.SiriStopCandidateCacheOversize, 1)
+			}
 		}
 		return rows, nil
 	})
@@ -210,8 +224,38 @@ func readSiriStopRows(collection *mongo.Collection, filter bson.M, opts ...*opti
 	return rows, err
 }
 
+// Large day-specific results mainly contain repeated stop sequences.
+// Bound both the retained bytes and temporary decompression. Never retain
+// expanded paths in the cache for these oversized results.
+func (rows siriCandidateRows) pack() (siriCandidateRows, bool) {
+	if rows.missingCallArrays || rows.count != len(rows.rows) || rows.bytes > 4*siriStopCandidateCacheMaxBytes {
+		return siriCandidateRows{}, false
+	}
+	raw, err := bson.Marshal(struct{ Rows []*siriStopCandidate }{rows.rows})
+	if err != nil || len(raw) > 4*siriStopCandidateCacheMaxBytes {
+		return siriCandidateRows{}, false
+	}
+	packed := s2.Encode(nil, raw)
+	if len(packed) > siriStopCandidateCacheMaxBytes {
+		return siriCandidateRows{}, false
+	}
+	return siriCandidateRows{packed: slices.Clone(packed), count: rows.count, bytes: len(packed)}, true
+}
+
 func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, direction, origin, destination string) (siriJourneyCandidates, error) {
 	candidates := siriJourneyCandidates{count: rows.count}
+	if rows.packed != nil {
+		var decoded struct{ Rows []*siriStopCandidate }
+		raw, err := s2.Decode(nil, rows.packed)
+		if err == nil {
+			err = bson.Unmarshal(raw, &decoded)
+		}
+		if err != nil {
+			siriStopCandidates.remove(key)
+			return candidates, err
+		}
+		rows.rows = decoded.Rows
+	}
 	activeByID := make(map[string]*siriStopCandidate, len(rows.rows))
 	for _, row := range rows.rows {
 		if row.Availability == nil || !row.Availability.MatchDate(date) {
@@ -287,6 +331,7 @@ func (row *siriStopCandidate) decodePath() error {
 			row.pathLoaded = true
 			row.pathErr = (&ctdf.Journey{PrimaryIdentifier: row.PrimaryIdentifier, Calls: row.path}).ValidatePath()
 		}
+		row.times = nil
 		row.Calls = bson.RawValue{}
 	})
 	return row.pathErr
@@ -336,8 +381,8 @@ type siriStopTimeCall struct {
 }
 
 func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, origin, destination string) (bool, error) {
-	row.pathMutex.RLock()
-	defer row.pathMutex.RUnlock()
+	row.pathMutex.Lock()
+	defer row.pathMutex.Unlock()
 	if row.pathLoaded {
 		journey := &ctdf.Journey{
 			PrimaryIdentifier: row.PrimaryIdentifier, DepartureTime: row.DepartureTime,
@@ -348,20 +393,24 @@ func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, o
 	if row.Calls.Type != bson.TypeArray {
 		return false, fmt.Errorf("journey has no calls array")
 	}
-	values, err := bson.Raw(row.Calls.Array()).Values()
-	if err != nil {
-		return false, err
-	}
-	calls := make([]siriStopTimeCall, 0, len(values))
-	for index, value := range values {
-		if value.Type != bson.TypeEmbeddedDocument {
-			return false, fmt.Errorf("call %d is not a document", index)
+	calls := row.times
+	if calls == nil {
+		var decoded []*siriStopTimeCall
+		if err := row.Calls.Unmarshal(&decoded); err != nil {
+			return false, err
 		}
-		var call siriStopTimeCall
-		if err := bson.Unmarshal(value.Document(), &call); err != nil {
-			return false, fmt.Errorf("decode call %d: %w", index, err)
+		calls = decoded
+		// Charge the pointer slice, projected structs and stop identifiers.
+		bytes := cap(calls) * 8
+		for i, call := range calls {
+			if call == nil {
+				return false, fmt.Errorf("call %d is not a document", i)
+			}
+			bytes += 80 + len(call.StopRef)
 		}
-		calls = append(calls, call)
+		if bytes <= row.timesBudget {
+			row.times = calls
+		}
 	}
 	if origin == "" {
 		if destination != "" {
@@ -393,7 +442,7 @@ func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, o
 	return false, nil
 }
 
-func siriStopTimeCallsConnect(calls []siriStopTimeCall, originIndex int, destination string) bool {
+func siriStopTimeCallsConnect(calls []*siriStopTimeCall, originIndex int, destination string) bool {
 	if originIndex < 0 || originIndex >= len(calls) || calls[originIndex].End {
 		return false
 	}

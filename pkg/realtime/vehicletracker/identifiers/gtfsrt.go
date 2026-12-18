@@ -254,6 +254,21 @@ func (r *GTFSRT) activeTrips(rows []ctdf.Journey, date time.Time) []*ctdf.Journe
 	return active
 }
 
+// Regional feeds reference the schedule pattern until the trip is matched.
+// Bind only to the candidate's own dataset, never a suffix-only stop match.
+func GTFSStopForJourney(stop, journeyID string) string {
+	const pattern = "us-nyc-mta-bus-*-gtfs-schedule-stop-"
+	raw, ok := strings.CutPrefix(stop, pattern)
+	if !ok || raw == "" {
+		return stop
+	}
+	dataset, _, found := strings.Cut(journeyID, "-journey-")
+	if !found || !strings.HasPrefix(dataset, "us-nyc-mta-bus-") || !strings.HasSuffix(dataset, "-gtfs-schedule") {
+		return stop
+	}
+	return dataset + "-stop-" + raw
+}
+
 func (r *GTFSRT) resolveTrips(rows []*ctdf.Journey) (string, error) {
 	var selected *ctdf.Journey
 	for _, j := range rows {
@@ -262,7 +277,7 @@ func (r *GTFSRT) resolveTrips(rows []*ctdf.Journey) (string, error) {
 		}
 		next := 0
 		for _, call := range j.Calls {
-			if next < len(r.StopIDs) && call.StopRef == r.StopIDs[next] {
+			if next < len(r.StopIDs) && call.StopRef == GTFSStopForJourney(r.StopIDs[next], j.PrimaryIdentifier) {
 				next++
 			}
 		}

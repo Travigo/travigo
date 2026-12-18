@@ -74,14 +74,14 @@ func TestRealtimeQueueConsumesBinaryActualAndRejectsLegacyJSON(t *testing.T) {
 		if err := queue.PublishBytes(rmq.PayloadBytesWithHeader(binary, http.Header{"Trace-Id": {"binary"}}), legacy); err != nil {
 			mt.Fatal(err)
 		}
-		if err := queue.StartConsuming(2, time.Millisecond); err != nil {
+		if err := queue.StartConsuming(batchSize, trackerPollInterval); err != nil {
 			mt.Fatal(err)
 		}
 		entry := &cachedTrackedJourney{Journey: journey, journeyID: "schedule-trip", StopOccurrences: journeyStopOccurrences(journey)}
 		consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"schedule-trip": entry}}}
 		seen := telemetry.Snapshot().Counters["malformed"]
 		done := make(chan struct{})
-		if _, err := queue.AddBatchConsumerFunc("binary-test", 2, time.Second, func(ds rmq.Deliveries) {
+		if _, err := queue.AddBatchConsumerFunc("binary-test", batchSize, trackerBatchWait, func(ds rmq.Deliveries) {
 			consumer.Consume(ds)
 			close(done)
 		}); err != nil {

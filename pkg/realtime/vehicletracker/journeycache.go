@@ -24,6 +24,10 @@ import (
 // journeys and coalesce loads. Mutable realtime state stays outside this cache.
 const trackedJourneyCacheMaxEntries = 100000
 
+// Keep the existing 512-byte estimate per fully hydrated call. Reserve the
+// matching copy only for entries that actually need location matching.
+const matchingBytesPerCall = 192
+
 var processTrackedJourneyCache = &trackedJourneyCache{}
 
 type trackedJourneyCache struct {
@@ -47,6 +51,7 @@ type cachedTrackedJourney struct {
 	LastUsed          time.Time
 	journeyID         string
 	bytes             int64
+	cache             *trackedJourneyCache
 	hydrationMu       sync.Mutex
 	matching          journeyView
 	cachePosition     *list.Element
@@ -116,9 +121,9 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 		if existing != nil {
 			cache.touchJourneyCacheLocked(existing)
 		}
-		var packed []byte
+		var packed packedJourney
 		if e := cache.compact[cacheKey]; e != nil {
-			packed = e.Value.(packedJourney).data
+			packed = e.Value.(packedJourney)
 			cache.compactLRU.MoveToFront(e)
 		}
 		cache.journeyCacheMu.Unlock()
@@ -128,22 +133,25 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 
 		var raw bson.Raw
 		var err error
-		if packed != nil {
-			raw, err = s2.Decode(nil, packed)
+		journey := new(ctdf.Journey)
+		if packed.data != nil {
+			raw, err = s2.Decode(nil, packed.data)
+			if err == nil {
+				err = decodePackedJourney(raw, packed.calls, journey)
+			}
 			telemetry.Add(telemetry.CacheHit, 1)
 			telemetry.Add(telemetry.CompactCacheHit, 1)
 		} else {
 			telemetry.Add(telemetry.CacheMiss, 1)
 			raw, err = loadTrackedJourney(journeyID)
+			if err == nil {
+				err = bson.Unmarshal(raw, journey)
+			}
 		}
 		if err != nil {
 			return nil, err
 		}
-		journey := new(ctdf.Journey)
 		bsonBytes := len(raw)
-		if err := bson.Unmarshal(raw, journey); err != nil {
-			return nil, err
-		}
 		if len(journey.Calls) == 0 {
 			return nil, fmt.Errorf("tracked journey %q has no path", journeyID)
 		}
@@ -161,9 +169,10 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 			StopKeys:          journeyDestinationKeys(journey),
 			LastUsed:          now,
 			journeyID:         cacheKey,
-			// Include decoded calls, occurrence maps, and the optional matching
-			// view's copied calls. Shared stop and track caches have separate limits.
-			bytes: int64(bsonBytes)*2 + int64(len(journey.Calls))*512 + int64(schedule.EncodedSize()) + 1024,
+			cache:             cache,
+			// Include decoded calls, occurrence maps, and indexes. Charge the optional
+			// matching view only when materialised. Shared stop and track caches have separate limits.
+			bytes: int64(bsonBytes)*2 + int64(len(journey.Calls))*(512-matchingBytesPerCall) + int64(schedule.EncodedSize()) + 1024,
 		}
 		// Keep processing the current event if the service database is temporarily
 		// unavailable, but retry the lookup on the next event for this journey.
@@ -171,12 +180,12 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 			return entry, nil
 		}
 		var encoded []byte
-		if packed == nil && cache.maxBytes > 0 {
+		if packed.data == nil && cache.maxBytes > 0 {
 			encoded = s2.Encode(nil, raw)
 		}
 		cache.journeyCacheMu.Lock()
 		if encoded != nil {
-			cache.keepPackedLocked(cacheKey, encoded)
+			cache.keepPackedLocked(cacheKey, encoded, len(journey.Calls))
 		}
 		if cache.journeyCache == nil {
 			cache.journeyCache = map[string]*cachedTrackedJourney{}
@@ -195,10 +204,13 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 }
 
 func journeyGTFSStopSequences(journey *ctdf.Journey) map[uint32]int {
-	sequences := make(map[uint32]int)
+	var sequences map[uint32]int
 	for index, call := range journey.StopCalls() {
 		if !call.HasGTFSStopSequence || call.GTFSStopSequence < 0 {
 			continue
+		}
+		if sequences == nil {
+			sequences = make(map[uint32]int, len(journey.Calls))
 		}
 		sequence := uint32(call.GTFSStopSequence)
 		if _, exists := sequences[sequence]; exists {
@@ -212,8 +224,14 @@ func journeyGTFSStopSequences(journey *ctdf.Journey) map[uint32]int {
 
 func journeyStopOccurrences(journey *ctdf.Journey) map[string][]int {
 	occurrences := make(map[string][]int, len(journey.Calls))
+	indices := make([]int, len(journey.Calls))
 	for index, call := range journey.StopCalls() {
-		occurrences[call.StopRef] = append(occurrences[call.StopRef], index)
+		indices[index] = index
+		if prev := occurrences[call.StopRef]; prev != nil {
+			occurrences[call.StopRef] = append(prev, index)
+		} else {
+			occurrences[call.StopRef] = indices[index : index+1 : index+1]
+		}
 	}
 	return occurrences
 }
@@ -250,19 +268,42 @@ func (entry *cachedTrackedJourney) journeyForMatching() *ctdf.Journey {
 	return entry.hydratedJourney(true)
 }
 
-// Location-only observations need stop coordinates for punctuality but do
-// not project onto a track. Never mutate a view already held by a reader.
+// Arrival evidence needs only stop coordinates. Never mutate a view already held by a reader.
 func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journey {
 	entry.hydrationMu.Lock()
 	defer entry.hydrationMu.Unlock()
-	if entry.matching.expires.After(time.Now()) && (!withTracks || !entry.matching.stopsOnly) {
+	fresh := entry.matching.expires.After(time.Now())
+	if fresh && (!withTracks || !entry.matching.stopsOnly) {
 		return entry.matching.journey
 	}
 
-	journey := cloneJourneyPath(entry.Journey)
-	stopsComplete, stopErr := hydrateDestinationStops(journey)
-	if stopErr != nil {
-		log.Warn().Err(stopErr).Str("journey", entry.journeyID).Msg("Failed to hydrate journey destination stops")
+	var journey *ctdf.Journey
+	var stopErr error
+	stopsComplete := true
+	if fresh {
+		// Upgrade the stop view without fetching the same stops again.
+		// A whole-journey track only changes the header. Per-leg tracks
+		// need private calls and legs so earlier readers keep their view.
+		view := *entry.matching.journey
+		journey = &view
+		for _, call := range view.Calls {
+			if call.Outgoing != nil && call.Outgoing.TrackRef != "" {
+				journey = cloneJourneyPath(&view)
+				break
+			}
+		}
+	} else {
+		if withTracks {
+			journey = cloneJourneyPath(entry.Journey)
+		} else {
+			view := *entry.Journey
+			view.Calls = slices.Clone(view.Calls)
+			journey = &view
+		}
+		stopsComplete, stopErr = hydrateDestinationStops(journey)
+		if stopErr != nil {
+			log.Warn().Err(stopErr).Str("journey", entry.journeyID).Msg("Failed to hydrate journey destination stops")
+		}
 	}
 	tracksOK, tracksComplete := true, true
 	if withTracks {
@@ -273,7 +314,28 @@ func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journe
 		if tracksComplete && stopsComplete {
 			ttl = journeyTrackCacheTTL
 		}
-		entry.matching = journeyView{journey: journey, stopsOnly: !withTracks, expires: time.Now().Add(ttl)}
+		// Prediction-only entries never clone the path. Charge once, including
+		// the protected segment, and recheck both limits before retaining it.
+		if entry.matching.journey == nil && entry.cache != nil {
+			cache := entry.cache
+			cache.journeyCacheMu.Lock()
+			if cache.journeyCache[entry.journeyID] == entry {
+				extra := int64(len(journey.Calls)) * matchingBytesPerCall
+				entry.bytes += extra
+				cache.bytes += extra
+				if entry.reused {
+					cache.reusedBytes += extra
+					cache.trimReusedLocked()
+				}
+				cache.pruneJourneyCacheLocked()
+			}
+			cache.journeyCacheMu.Unlock()
+		}
+		expires := time.Now().Add(ttl)
+		if fresh && entry.matching.expires.Before(expires) {
+			expires = entry.matching.expires
+		}
+		entry.matching = journeyView{journey: journey, stopsOnly: !withTracks, expires: expires}
 	}
 	return journey
 }
@@ -336,6 +398,10 @@ func (consumer *trackedJourneyCache) touchJourneyCacheLocked(entry *cachedTracke
 	entry.reused = true
 	entry.cachePosition = consumer.reused.PushFront(entry)
 	consumer.reusedBytes += entry.bytes
+	consumer.trimReusedLocked()
+}
+
+func (consumer *trackedJourneyCache) trimReusedLocked() {
 	for consumer.reused.Len() > trackedJourneyCacheMaxEntries/2 ||
 		(consumer.maxBytes > 0 && consumer.reusedBytes > consumer.maxBytes/2) {
 		oldest := consumer.reused.Back()
@@ -351,13 +417,14 @@ func (consumer *trackedJourneyCache) touchJourneyCacheLocked(entry *cachedTracke
 // projected BSON under the same publication key, using at most one fifth
 // of the existing byte budget. Stops and geometry retain their own TTLs.
 type packedJourney struct {
-	key  string
-	data []byte
+	key   string
+	data  []byte
+	calls int
 }
 
 func (j packedJourney) size() int64 { return int64(len(j.key) + cap(j.data) + 160) }
 
-func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte) {
+func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte, calls int) {
 	limit := cache.maxBytes / 5
 	if int64(len(encoded)+len(key)+160) > limit {
 		return
@@ -366,7 +433,7 @@ func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte) {
 		cache.compact = make(map[string]*list.Element)
 	}
 	// s2.Encode reserves space for incompressible input. Retain only the result.
-	item := packedJourney{key: key, data: slices.Clone(encoded)}
+	item := packedJourney{key: key, calls: calls, data: slices.Clone(encoded)}
 	cache.compact[key] = cache.compactLRU.PushFront(item)
 	cache.compactBytes += item.size()
 	for cache.compactBytes > limit || len(cache.compact) > trackedJourneyCacheMaxEntries {

@@ -75,9 +75,10 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if vehicleUpdateEvent.SourceType == "GTFS-RT" && update.IdentifyingInformation["MatchPlatformChanges"] == "true" {
 		lookup = lookupTrackedStops
 	}
-	isSIRITimetable := siriLifecycle(vehicleUpdateEvent)
+	hasLifecycle := siriLifecycle(vehicleUpdateEvent)
 	resolvedStopUpdates := resolveStopUpdates(cachedJourney, update.StopUpdates, lookup)
-	if isSIRITimetable && update.IdentifyingInformation[SIRICancellationOnly] == "true" {
+	discardSkippedTimes(update.IdentifyingInformation, resolvedStopUpdates)
+	if hasLifecycle && update.IdentifyingInformation[SIRICancellationOnly] == "true" {
 		zone := consumer.loadLocation(cachedJourney.Journey.DepartureTimezone)
 		update, resolvedStopUpdates = constrainSIRICancellationSnapshot(cachedJourney, update, resolvedStopUpdates, serviceDate, zone, time.Now(), vehicleUpdateEvent.RecordedAt)
 		if update == nil {
@@ -132,15 +133,32 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	}
 	realtimeJourney := snapshot.Journey
 	sourceDatasetID, sourceID := crowdingSourceIDs(vehicleUpdateEvent.DataSource)
+	var cancellationTimes map[string]time.Time
+	var prefix string
+	hasDatedState := !realtimeJourney.DatedCancellationDeadline().IsZero()
+	gtfsChange := vehicleUpdateEvent.SourceType == "GTFS-RT" && performanceDateValid &&
+		(update.IdentifyingInformation[GTFSChange] != "" || hasDatedState)
+	if hasLifecycle || gtfsChange {
+		prefix = cancellationPrefix + vehicleUpdateEvent.SourceType + ":" + sourceID + "\x00"
+	}
+	if gtfsChange {
+		update, hasLifecycle = gtfsLifecycle(cachedJourney, update, resolvedStopUpdates, realtimeJourney, prefix)
+	}
 	if lookup != nil && realtimeJourney != nil && currentTime.Before(realtimeJourney.VehicleRefObservedAt[sourceDatasetID]) {
 		// The persisted source watermark also covers platform-only assignments
 		// and reinstatements, unlike the timing freshness timestamp.
 		return nil
 	}
-	if isSIRITimetable && realtimeJourney != nil && !currentTime.After(realtimeJourney.VehicleRefObservedAt[sourceDatasetID]) {
+	if hasLifecycle && realtimeJourney != nil && !currentTime.After(realtimeJourney.VehicleRefObservedAt[sourceDatasetID]) {
 		return nil
 	}
-	if isSIRITimetable {
+	if hasLifecycle {
+		update, cancellationTimes = mergeCancellationClaims(cachedJourney, realtimeJourney, update, resolvedStopUpdates, prefix, currentTime)
+	}
+	// Predictions from other feeds must respect existing cancellations
+	// before they can refresh the journey timestamp or reset the offset.
+	checkCancellations := hasLifecycle || hasDatedState
+	if checkCancellations {
 		wholeCancelled := update.IdentifyingInformation[SIRIJourneyCancellation] == SIRICancelled ||
 			(realtimeJourney != nil && realtimeJourney.Cancelled && update.IdentifyingInformation[SIRIJourneyCancellation] != SIRIReinstated)
 		hasTimingPredictions = false
@@ -175,7 +193,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			return nil
 		}
 	}
-	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !hasPlatformObservation && !isSIRITimetable && !tripForecast && !hasPositiveCrowdingData(cachedJourney, update) {
+	if realtimeJourney == nil && update.Location.Type == "" && !hasTimingPredictions && !hasPlatformObservation && !hasLifecycle && !tripForecast && !hasPositiveCrowdingData(cachedJourney, update) {
 		recordDatasetProcessing(vehicleUpdateEvent, telemetry.DatasetEventNoResolvedPrediction)
 		return nil
 	}
@@ -207,7 +225,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if realtimeJourney == nil {
 		realtimeJourney = &ctdf.RealtimeJourney{
 			PrimaryIdentifier:      realtimeJourneyIdentifier,
-			ActivelyTracked:        (!hasPlatformObservation && !isSIRITimetable) || hasTimingPredictions || update.Location.Type != "" || tripForecast,
+			ActivelyTracked:        (!hasPlatformObservation && !hasLifecycle) || hasTimingPredictions || update.Location.Type != "" || tripForecast,
 			TimeoutDurationMinutes: 10,
 			Journey:                journey,
 			Service:                journey.Service,
@@ -224,7 +242,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		if !hasTimingPredictions {
 			realtimeJourneyReliability = realtimeJourney.Reliability
 		}
-		if (lookup != nil || isSIRITimetable) && (hasTimingPredictions || tripForecast || update.Location.Type != "") {
+		if (lookup != nil || hasLifecycle) && (hasTimingPredictions || tripForecast || update.Location.Type != "") {
 			realtimeJourney.ActivelyTracked = true
 		}
 		realtimeJourney.Journey = journey
@@ -337,7 +355,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	} else if hasTimingPredictions {
 		for _, resolved := range resolvedStopUpdates {
 			stopUpdate := resolved.update
-			if !stopUpdateHasTimePrediction(stopUpdate) || (isSIRITimetable && !lifecycleForecastUpdate(cachedJourney, realtimeJourney, update, resolved, false)) {
+			if !stopUpdateHasTimePrediction(stopUpdate) || (checkCancellations && !lifecycleForecastUpdate(cachedJourney, realtimeJourney, update, resolved, false)) {
 				continue
 			}
 			journeyStopIndex := resolved.journeyStopIndex
@@ -469,8 +487,11 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if realtimeJourney.Stops == nil {
 		realtimeJourney.Stops = map[string]*ctdf.RealtimeJourneyStops{}
 	}
-	if isSIRITimetable {
-		applySIRILifecycle(cachedJourney, realtimeJourney, update, journeyStopUpdates, resolvedStopUpdates, serviceDate, journeyTimezone)
+	if cancellationTimes != nil {
+		realtimeJourney.VehicleRefObservedAt = cancellationTimes
+	}
+	if checkCancellations {
+		applyDatedLifecycle(cachedJourney, realtimeJourney, update, journeyStopUpdates, resolvedStopUpdates, serviceDate, journeyTimezone)
 	}
 
 	for key, stop := range journeyStopUpdates {
@@ -492,7 +513,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			nextStopIndex = inferred
 		}
 	}
-	if nextStopIndex >= 0 {
+	if nextStopIndex >= 0 && !realtimeJourney.Cancelled {
 		realtimeJourney.NextStopIndex = nextStopIndex
 		realtimeJourney.DepartedStopRef = ""
 		if nextStopIndex == 0 {
@@ -589,7 +610,7 @@ func tripDelayForecast(j *ctdf.Journey, date, now time.Time, delay time.Duration
 }
 
 func hasRealtimeUpdateData(update *VehicleLocationUpdate) bool {
-	return update != nil && (update.TripDelaySeconds != nil || len(update.StopUpdates) > 0 || len(update.ActualStopUpdates) > 0 || update.IdentifyingInformation[SIRIJourneyCancellation] != "" || update.Location.Type != "" ||
+	return update != nil && (update.IdentifyingInformation[GTFSChange] != "" || update.TripDelaySeconds != nil || len(update.StopUpdates) > 0 || len(update.ActualStopUpdates) > 0 || update.IdentifyingInformation[SIRIJourneyCancellation] != "" || update.Location.Type != "" ||
 		hasRealtimeOccupancyData(update.Occupancy) || hasRailCarriageData(update) || update.ClearVehicleOccupancy)
 }
 
@@ -761,6 +782,8 @@ func sameGTFSStopGroup(scheduled, reported *ctdf.Stop) bool {
 }
 
 func stopUpdateHasTimePrediction(update VehicleLocationEventStopUpdate) bool {
+	// ExcludeForecast concerns arrival statistics. SIRI can still report
+	// a valid departure without an expected arrival.
 	return isRealtimePredictionTime(update.ArrivalTime) || isRealtimePredictionTime(update.DepartureTime) ||
 		update.ArrivalOffset != 0 || update.DepartureOffset != 0 || update.HasArrivalOffset || update.HasDepartureOffset
 }

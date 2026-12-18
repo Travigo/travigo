@@ -18,6 +18,7 @@ import (
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker/identifiers"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
 )
 
 const locationCandidateDistanceMetres = 150
@@ -135,6 +136,48 @@ func matchLocationJourney(serviceIDs []string, serviceDate *time.Time, location 
 	return winner, nil
 }
 
+// Screening only. Read two timestamps without decoding hundreds of calls.
+// Missing or unfamiliar fields fall through to the existing full checks.
+func outsideLocationWindow(raw bson.Raw, day, observed time.Time) bool {
+	if day.IsZero() || observed.IsZero() {
+		return false
+	}
+	calls, ok := raw.Lookup("calls").ArrayOK()
+	if !ok || len(calls) < 5 {
+		return false
+	}
+	rest := calls[4:]
+	var first, last bsoncore.Document
+	for len(rest) > 1 {
+		element, next, ok := bsoncore.ReadElement(rest)
+		if !ok {
+			return false
+		}
+		doc, ok := element.Value().DocumentOK()
+		if !ok {
+			return false
+		}
+		if first == nil {
+			first = doc
+		}
+		last = doc
+		rest = next
+	}
+	if first == nil {
+		return false
+	}
+	start, ok := first.Lookup("departure").TimeOK()
+	if !ok {
+		return false
+	}
+	end, ok := last.Lookup("arrival").TimeOK()
+	if !ok {
+		return false
+	}
+	zone, _ := raw.Lookup("departuretimezone").StringValueOK()
+	return !plausibleRun(&ctdf.Journey{DepartureTimezone: zone, Calls: []ctdf.JourneyCall{{Departure: start.UTC()}, {Arrival: end.UTC()}}}, day, observed)
+}
+
 func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceType string, information map[string]string, observed time.Time) ([]*ctdf.Journey, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.LocationCandidateQuery, time.Since(started)) }()
@@ -144,9 +187,11 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 	// references are loaded in a second, narrower query after date and journey
 	// structure checks leave at most maxLocationCandidates rows.
 	projection := bson.M{
-		"_id": 0, "primaryidentifier": 1, "availability": 1, "trackref": 1,
-		"departuretime": 1, "departuretimezone": 1, "datasource.originalformat": 1, "direction": 1, "otheridentifiers.BlockNumber": 1,
-		"calls.stopref": 1, "calls.start": 1, "calls.end": 1,
+		"_id": 0, "primaryidentifier": 1, "availability": 1,
+		"departuretime": 1, "departuretimezone": 1, "direction": 1,
+		// Undated GTFS trips use elapsed service clocks across DST in both passes.
+		"datasource.originalformat": 1,
+		"calls.stopref":             1, "calls.start": 1, "calls.end": 1,
 		"calls.arrival": 1, "calls.departure": 1,
 	}
 	query := bson.M{
@@ -159,6 +204,9 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 			dates = []time.Time{utc.AddDate(0, 0, -2), utc.AddDate(0, 0, -1), utc, utc.AddDate(0, 0, 1), utc.AddDate(0, 0, 2)}
 		}
 		query["$or"] = bson.A{bson.M{"availability": nil}, departuregraph.ServiceDateMongoFilter(dates)}
+	}
+	if direction := information["DirectionID"]; sourceType == "GTFS-RT" && direction != "" {
+		query["direction"] = bson.M{"$in": bson.A{nil, "", direction}}
 	}
 	if sourceType == "siri-vm" {
 		if origin := locationSIRIStopRef(information["OriginRef"]); origin != "" {
@@ -182,6 +230,9 @@ func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceTy
 			// Do not consume an unbounded historical service set or select from
 			// an arbitrary prefix when the configured safety budget is exceeded.
 			return nil, nil
+		}
+		if outsideLocationWindow(cursor.Current, serviceDate, observed) {
+			continue
 		}
 		var journey ctdf.Journey
 		if err := cursor.Decode(&journey); err != nil {

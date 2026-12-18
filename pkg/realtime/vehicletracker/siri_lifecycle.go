@@ -3,6 +3,7 @@ package vehicletracker
 import (
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -155,14 +156,101 @@ func lifecycleForecastUpdate(cached *cachedTrackedJourney, previous *ctdf.Realti
 		(!departure && (isRealtimePredictionTime(resolved.update.DepartureTime) || resolved.update.HasDepartureOffset || resolved.update.DepartureOffset != 0))
 }
 
-func applySIRILifecycle(cached *cachedTrackedJourney, realtime *ctdf.RealtimeJourney, update *VehicleLocationUpdate, updates map[string]*ctdf.RealtimeJourneyStops, resolved []resolvedStopUpdate, serviceDate time.Time, zone *time.Location) {
+// Like the dated deadline, keep claims in the snapshot's internal timestamp
+// map. DataSource can change on unrelated GPS or crowding observations.
+const cancellationPrefix = "\x00cancelled:"
+
+func mergeCancellationClaims(cached *cachedTrackedJourney, previous *ctdf.RealtimeJourney, u *VehicleLocationUpdate, resolved []resolvedStopUpdate, prefix string, at time.Time) (*VehicleLocationUpdate, map[string]time.Time) {
+	var observed, times map[string]time.Time
+	var others map[string]bool
+	if previous != nil {
+		observed = previous.VehicleRefObservedAt
+		for key := range observed {
+			if !strings.HasPrefix(key, cancellationPrefix) || strings.HasPrefix(key, prefix) {
+				continue
+			}
+			if _, scope, ok := strings.Cut(key[len(cancellationPrefix):], "\x00"); ok {
+				if others == nil {
+					others = make(map[string]bool)
+				}
+				others[scope] = true
+			}
+		}
+	}
+	var info map[string]string
+	set := func(scope, state string) {
+		if state == "" {
+			return
+		}
+		key := prefix + scope
+		if state == SIRICancelled || !observed[key].IsZero() {
+			if times == nil {
+				times = maps.Clone(observed)
+				if times == nil {
+					times = make(map[string]time.Time)
+				}
+			}
+			if state == SIRICancelled {
+				times[key] = at
+			} else {
+				delete(times, key)
+			}
+		}
+		if state == SIRIReinstated && others[scope] {
+			if info == nil {
+				info = maps.Clone(u.IdentifyingInformation)
+			}
+			info[scope] = SIRICancelled
+		}
+	}
+	set(SIRIJourneyCancellation, u.IdentifyingInformation[SIRIJourneyCancellation])
+	for _, r := range resolved {
+		stop := r.update
+		call := cached.stopCall(cached.Journey, r.journeyStopIndex)
+		if call == nil || call.StopRef != stop.StopID || stop.JourneyStopIndex != r.journeyStopIndex {
+			continue
+		}
+		state := siriCallStatus(u, stop)
+		if state == (siriCallLifecycle{}) {
+			continue
+		}
+		// A whole-call change applies to both sides unless SIRI explicitly
+		// overrides one direction on reinstatement.
+		if state.whole == SIRICancelled || state.arrival == "" {
+			state.arrival = state.whole
+		}
+		if state.whole == SIRICancelled || state.departure == "" {
+			state.departure = state.whole
+		}
+		set(SIRIArrivalCancellationKey(call.StopRef, r.journeyStopIndex), state.arrival)
+		set(SIRIDepartureCancellationKey(call.StopRef, r.journeyStopIndex), state.departure)
+	}
+	if info == nil {
+		return u, times
+	}
+	copy := *u
+	copy.IdentifyingInformation = info
+	return &copy, times
+}
+
+func applyDatedLifecycle(cached *cachedTrackedJourney, realtime *ctdf.RealtimeJourney, update *VehicleLocationUpdate, updates map[string]*ctdf.RealtimeJourneyStops, resolved []resolvedStopUpdate, serviceDate time.Time, zone *time.Location) {
 	switch update.IdentifyingInformation[SIRIJourneyCancellation] {
 	case SIRICancelled:
 		realtime.Cancelled = true
-		realtime.ActivelyTracked = false
-		realtime.NextStopRef, realtime.DepartedStopRef = "", ""
 	case SIRIReinstated:
 		realtime.Cancelled = false
+	}
+	// A GPS or trip-delay estimate can replace stops absent from the
+	// provider message. Keep dated cancellations until a resolved update
+	// explicitly changes their state below.
+	if !realtime.DatedCancellationDeadline().IsZero() {
+		for _, stop := range updates {
+			prior := realtime.RealtimeStop(stop.StopRef, stop.JourneyStopIndex)
+			if prior.IsArrivalCancelled() || prior.IsDepartureCancelled() {
+				stop.ArrivalCancelled, stop.DepartureCancelled = prior.IsArrivalCancelled(), prior.IsDepartureCancelled()
+				stop.Cancelled = stop.ArrivalCancelled && stop.DepartureCancelled
+			}
+		}
 	}
 	for _, r := range resolved {
 		call := cached.stopCall(cached.Journey, r.journeyStopIndex)
@@ -193,34 +281,30 @@ func applySIRILifecycle(cached *cachedTrackedJourney, realtime *ctdf.RealtimeJou
 		}
 		stop.ArrivalCancelled, stop.DepartureCancelled = arrival, departure
 		stop.Cancelled = arrival && departure
-		if stop.TimeType == ctdf.RealtimeJourneyStopTimeEstimatedFuture {
-			if arrival {
-				stop.ArrivalTime = time.Time{}
-			}
-			if departure {
-				stop.DepartureTime = time.Time{}
-			}
-		}
 		updates[key] = stop
 	}
 	if realtime.Cancelled {
+		realtime.ActivelyTracked = false
+		realtime.NextStopRef, realtime.DepartedStopRef = "", ""
 		for key, earlier := range realtime.Stops {
 			if earlier == nil || earlier.TimeType != ctdf.RealtimeJourneyStopTimeEstimatedFuture || updates[key] != nil {
 				continue
 			}
 			copy := *earlier
-			copy.ArrivalTime, copy.DepartureTime = time.Time{}, time.Time{}
 			updates[key] = &copy
-		}
-		for _, stop := range updates {
-			if stop.TimeType == ctdf.RealtimeJourneyStopTimeEstimatedFuture {
-				stop.ArrivalTime, stop.DepartureTime = time.Time{}, time.Time{}
-			}
 		}
 	}
 
 	hasCancellation := realtime.Cancelled
 	for _, stop := range updates {
+		if stop.TimeType == ctdf.RealtimeJourneyStopTimeEstimatedFuture {
+			if realtime.Cancelled || stop.IsArrivalCancelled() {
+				stop.ArrivalTime = time.Time{}
+			}
+			if realtime.Cancelled || stop.IsDepartureCancelled() {
+				stop.DepartureTime = time.Time{}
+			}
+		}
 		hasCancellation = hasCancellation || stop.IsArrivalCancelled() || stop.IsDepartureCancelled()
 	}
 	if !hasCancellation || !realtime.DatedCancellationDeadline().IsZero() {
