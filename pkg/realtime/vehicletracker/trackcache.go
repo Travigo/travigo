@@ -8,7 +8,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
+	"github.com/cespare/xxhash/v2"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
@@ -19,6 +21,7 @@ import (
 
 const (
 	journeyTrackCacheMaxEntries = 1024
+	sharedTrackSlots            = 1 << 17 // 1 MiB on 64-bit platforms
 	journeyTrackCacheMaxBytes   = 64 << 20
 	journeyTrackCacheTTL        = 5 * time.Minute
 	journeyTrackMissCacheTTL    = 15 * time.Second
@@ -26,13 +29,17 @@ const (
 
 type journeyTrackCacheEntry struct {
 	reference string
-	track     ctdf.JourneyTrack
+	ctdf.JourneyTrack
 	expiresAt time.Time
 	bytes     int64
 	missing   bool
 }
 
 type journeyTrackCache struct {
+	// An evicted shape can still be in use by a hydrated journey. Index
+	// those records without extending their lifetime. A collision loses
+	// only a possible hit, never the identity or expiry check.
+	shared  []weak.Pointer[journeyTrackCacheEntry]
 	mu      sync.Mutex
 	entries map[string]*list.Element
 	lru     list.List
@@ -44,7 +51,7 @@ var (
 	journeyTrackFetches      singleflight.Group
 )
 
-func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (bool, bool) {
+func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) ([]*journeyTrackCacheEntry, bool, bool) {
 	var refs []string
 	seen := make(map[string]struct{})
 	add := func(ref string) {
@@ -55,7 +62,7 @@ func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (bool, bool) {
 	}
 	for _, journey := range journeys {
 		if journey == nil {
-			return false, false
+			return nil, false, false
 		}
 		add(journey.TrackRef)
 		for _, call := range journey.Calls {
@@ -65,10 +72,10 @@ func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (bool, bool) {
 		}
 	}
 	if len(refs) == 0 {
-		return true, true
+		return nil, true, true
 	}
 
-	tracks := make(map[string]ctdf.JourneyTrack, len(refs))
+	tracks := make(map[string]*journeyTrackCacheEntry, len(refs))
 	missingRefs := make([]string, 0, len(refs))
 	now := time.Now()
 	for _, reference := range refs {
@@ -90,16 +97,14 @@ func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (bool, bool) {
 		}
 		for _, reference := range batch {
 			track, found := loadedTracks[reference]
-			if !found {
-				if err == nil {
-					track, found = processJourneyTrackCache.put(reference, ctdf.JourneyTrack{}, true, time.Now())
-				} else if cachedTrack, cached, missing := processJourneyTrackCache.get(reference, time.Now()); cached && !missing {
-					track, found = cachedTrack, true
+			if !found && err != nil {
+				if existing, cached, missing := processJourneyTrackCache.get(reference, time.Now()); cached && !missing {
+					tracks[reference] = existing
 				}
+				continue
 			}
-			if found {
-				track, _ = processJourneyTrackCache.put(reference, track, false, time.Now())
-				tracks[reference] = track
+			if entry, ok := processJourneyTrackCache.put(reference, track, !found, time.Now()); ok {
+				tracks[reference] = entry
 			}
 		}
 	}
@@ -110,10 +115,17 @@ func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (bool, bool) {
 	for _, journey := range journeys {
 		applyCachedJourneyTracks(journey, tracks)
 	}
-	return queryErr == nil, len(tracks) == len(refs)
+	var retained []*journeyTrackCacheEntry
+	if len(journeys) == 1 {
+		retained = make([]*journeyTrackCacheEntry, 0, len(tracks))
+		for _, entry := range tracks {
+			retained = append(retained, entry)
+		}
+	}
+	return retained, queryErr == nil, len(tracks) == len(refs)
 }
 
-func applyCachedJourneyTracks(journey *ctdf.Journey, tracks map[string]ctdf.JourneyTrack) {
+func applyCachedJourneyTracks(journey *ctdf.Journey, tracks map[string]*journeyTrackCacheEntry) {
 	if journey.TrackRef != "" {
 		if track, ok := tracks[journey.TrackRef]; ok {
 			journey.Track = track.Track
@@ -170,37 +182,47 @@ func loadJourneyTracks(refs []string) (map[string]ctdf.JourneyTrack, error) {
 	return tracks, loadErr
 }
 
-func (cache *journeyTrackCache) get(reference string, now time.Time) (ctdf.JourneyTrack, bool, bool) {
+func (cache *journeyTrackCache) sharedLocked(reference string, now time.Time) *journeyTrackCacheEntry {
+	if cache.shared == nil {
+		return nil
+	}
+	entry := cache.shared[xxhash.Sum64String(reference)%sharedTrackSlots].Value()
+	if entry == nil || entry.reference != reference || !entry.expiresAt.After(now) {
+		return nil
+	}
+	return entry
+}
+
+func (cache *journeyTrackCache) get(reference string, now time.Time) (*journeyTrackCacheEntry, bool, bool) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if cache.entries == nil {
-		return ctdf.JourneyTrack{}, false, false
+	if element := cache.entries[reference]; element != nil {
+		entry := element.Value.(*journeyTrackCacheEntry)
+		if entry.expiresAt.After(now) {
+			cache.lru.MoveToFront(element)
+			if entry.missing {
+				telemetry.Add(telemetry.TrackCacheNegative, 1)
+			} else {
+				telemetry.Add(telemetry.TrackCacheHit, 1)
+			}
+			return entry, true, entry.missing
+		}
+	} else if entry := cache.sharedLocked(reference, now); entry != nil {
+		telemetry.Add(telemetry.TrackCacheReused, 1)
+		return entry, true, false
 	}
-	element := cache.entries[reference]
-	if element == nil {
-		return ctdf.JourneyTrack{}, false, false
-	}
-	entry := element.Value.(*journeyTrackCacheEntry)
-	if !entry.expiresAt.After(now) {
-		// Leave within the existing LRU budget until a refresh can compare
-		// the geometry. Expired tracks are never served by this lookup.
-		return ctdf.JourneyTrack{}, false, false
-	}
-	cache.lru.MoveToFront(element)
-	return entry.track, true, entry.missing
+	telemetry.Add(telemetry.TrackCacheMiss, 1)
+	return nil, false, false
 }
 
 // put returns the retained positive entry when a concurrent fetch has already
 // populated it; an in-flight miss never replaces a still-fresh positive value.
-func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, missing bool, now time.Time) (ctdf.JourneyTrack, bool) {
+func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, missing bool, now time.Time) (*journeyTrackCacheEntry, bool) {
 	entryBytes := int64(64)
 	ttl := journeyTrackMissCacheTTL
 	if !missing {
 		entryBytes = journeyTrackApproxBytes(track)
 		ttl = journeyTrackCacheTTL
-		if entryBytes > journeyTrackCacheMaxBytes {
-			return track, true
-		}
 	}
 
 	cache.mu.Lock()
@@ -211,35 +233,43 @@ func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, m
 	if existing := cache.entries[reference]; existing != nil {
 		current := existing.Value.(*journeyTrackCacheEntry)
 		if current.expiresAt.After(now) {
-			if !current.missing && (missing || !track.ModificationDateTime.After(current.track.ModificationDateTime)) {
+			if !current.missing && (missing || !track.ModificationDateTime.After(current.ModificationDateTime)) {
 				cache.lru.MoveToFront(existing)
-				return current.track, true
+				return current, true
 			}
 			if missing {
 				cache.lru.MoveToFront(existing)
-				return ctdf.JourneyTrack{}, false
+				return nil, false
 			}
 		}
-		if !missing && !current.missing && slices.EqualFunc(current.track.Track, track.Track, func(a, b ctdf.Location) bool {
+		if !missing && !current.missing && slices.EqualFunc(current.Track, track.Track, func(a, b ctdf.Location) bool {
 			return a.Type == b.Type && slices.Equal(a.Coordinates, b.Coordinates)
 		}) {
 			// Keep the shape identity for cached lengths and stop projections.
 			// The refreshed record still supplies the latest provenance.
-			track.Track = current.track.Track
+			track.Track = current.Track
 		}
 		cache.removeLocked(existing)
+	} else if old := cache.sharedLocked(reference, now); old != nil {
+		if missing || !track.ModificationDateTime.After(old.ModificationDateTime) {
+			return old, true
+		}
+		cache.shared[xxhash.Sum64String(reference)%sharedTrackSlots] = weak.Pointer[journeyTrackCacheEntry]{}
 	}
 	entry := &journeyTrackCacheEntry{
-		reference: reference,
-		track:     track,
-		expiresAt: now.Add(ttl),
-		bytes:     entryBytes,
-		missing:   missing,
+		reference:    reference,
+		JourneyTrack: track,
+		expiresAt:    now.Add(ttl),
+		bytes:        entryBytes,
+		missing:      missing,
+	}
+	if entryBytes > journeyTrackCacheMaxBytes {
+		return entry, true
 	}
 	cache.entries[reference] = cache.lru.PushFront(entry)
 	cache.bytes += entryBytes
 	cache.pruneLocked()
-	return track, !missing
+	return entry, !missing
 }
 
 func (cache *journeyTrackCache) pruneLocked() {
@@ -248,6 +278,14 @@ func (cache *journeyTrackCache) pruneLocked() {
 		if oldest == nil {
 			return
 		}
+		entry := oldest.Value.(*journeyTrackCacheEntry)
+		if !entry.missing {
+			if cache.shared == nil {
+				cache.shared = make([]weak.Pointer[journeyTrackCacheEntry], sharedTrackSlots)
+			}
+			cache.shared[xxhash.Sum64String(entry.reference)%sharedTrackSlots] = weak.Make(entry)
+		}
+		telemetry.Add(telemetry.TrackCacheEvicted, 1)
 		cache.removeLocked(oldest)
 	}
 }

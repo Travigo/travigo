@@ -137,26 +137,37 @@ func prepareTrackerSchedule(journey *ctdf.Journey, binary bool) *TrackerSchedule
 		return nil
 	}
 	stored := storedJourneyFromCTDF(journey, "")
-	encoded, err := json.Marshal(stored)
+	if binary {
+		if data, err := encodeMsgpTimetable(stored); err == nil && len(data) > 0 {
+			// Msgsize is an upper bound. Avoid retaining substantial unused
+			// capacity for every cached schedule.
+			if cap(data)-len(data) > len(data)/4 {
+				data = bytes.Clone(data)
+			}
+			return &TrackerSchedule{timetable: journey, encodedMsgp: data}
+		}
+	}
+	data, err := json.Marshal(stored)
 	if err != nil {
 		return nil
 	}
-	schedule := &TrackerSchedule{timetable: journey, encoded: encoded}
-	if binary {
-		// Keep JSON available for existing snapshots and ineligible writes.
-		// A timetable the new codec cannot represent continues to use JSON.
-		if encodedMsgp, err := encodeMsgpTimetable(stored); err == nil {
-			schedule.encodedMsgp = encodedMsgp
-		}
+	return &TrackerSchedule{timetable: journey, encoded: data}
+}
+
+// Keep one encoding in the cache. Legacy reads and unsupported binary
+// writes can still reproduce the same JSON from the immutable timetable.
+func (schedule *TrackerSchedule) jsonTimetable() (json.RawMessage, error) {
+	if len(schedule.encoded) != 0 {
+		return schedule.encoded, nil
 	}
-	return schedule
+	return json.Marshal(storedJourneyFromCTDF(schedule.timetable, ""))
 }
 
 func (schedule *TrackerSchedule) EncodedSize() int {
 	if schedule == nil {
 		return 0
 	}
-	return len(schedule.encoded) + len(schedule.encodedMsgp)
+	return cap(schedule.encoded) + cap(schedule.encodedMsgp)
 }
 
 // The raw field shadows the normal timetable while preserving the JSON Redis format.
@@ -188,7 +199,8 @@ func decodeTrackerSnapshot(ctx context.Context, data []byte, schedule *TrackerSc
 	if err := json.Unmarshal(data, &stored); err != nil || stored.PrimaryIdentifier == "" {
 		return decodeStoredRealtimeJourney(ctx, data, false)
 	}
-	if !bytes.Equal(stored.Timetable, schedule.encoded) {
+	encoded, err := schedule.jsonTimetable()
+	if err != nil || !bytes.Equal(stored.Timetable, encoded) {
 		if len(stored.Timetable) != 0 {
 			if err := json.Unmarshal(stored.Timetable, &stored.Journey); err != nil {
 				return decodeStoredRealtimeJourney(ctx, data, false)

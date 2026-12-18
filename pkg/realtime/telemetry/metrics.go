@@ -90,6 +90,12 @@ const (
 	CompactCacheHit
 	AckPipelines
 	AckPipelineCommands
+	CompactCacheEvicted
+	TrackCacheHit
+	TrackCacheReused
+	TrackCacheMiss
+	TrackCacheNegative
+	TrackCacheEvicted
 	counterCount
 )
 
@@ -98,6 +104,7 @@ var counterNames = [counterCount]string{
 	"redis_commands", "redis_errors", "siri_gtfs_suppressed_fresh", "siri_gtfs_suppressed_cached",
 	"service_alerts", "service_alert_references", "service_alert_journey_lookups",
 	"siri_candidate_documents", "siri_exact_probe_documents", "siri_exact_matches", "alert_journey_cache_hits", "tracked_journey_bson_bytes", "siri_stop_candidate_cache_hit", "siri_stop_candidate_cache_oversize", "cache_compact_hit", "ack_pipelines", "ack_pipeline_commands",
+	"cache_compact_evicted", "track_cache_hit", "track_cache_reused", "track_cache_miss", "track_cache_negative", "track_cache_evicted",
 }
 var counters [counterCount]atomic.Int64
 

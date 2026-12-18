@@ -127,7 +127,7 @@ func TestRealtimeDetailsMixedMigrationPreservesCASAndTTL(t *testing.T) {
 		t.Fatal("legacy fixture did not leave compact JSON")
 	}
 	binarySchedule := PrepareTrackerSchedule(run.Journey)
-	if len(binarySchedule.encodedMsgp) == 0 || binarySchedule.EncodedSize() != len(binarySchedule.encoded)+len(binarySchedule.encodedMsgp) {
+	if len(binarySchedule.encodedMsgp) == 0 || len(binarySchedule.encoded) != 0 || binarySchedule.EncodedSize() != cap(binarySchedule.encodedMsgp) {
 		t.Fatal("eligible prepared bus timetable is missing its counted binary form")
 	}
 	jsonSchedule := prepareTrackerSchedule(run.Journey, false)

@@ -156,3 +156,53 @@ from 92,395 to 79,148 and from 35,339 to 16,784 respectively. A repeat
 check on the same retained SIRI row took 0.12 µs with zero allocations.
 That case excludes cache lookup, MongoDB and all other candidates. Its
 frequency in production is unknown.
+
+## Cache checks after c0bdbdef
+
+The tracker reserves up to one third of its existing journey byte budget for
+compressed schedules, with a ceiling of 256,000 compressed entries. Decoded
+schedules keep one wire representation. A binary schedule generates JSON
+on demand for legacy reads or fallback writes.
+
+The shared track cache retains its 64 MiB and 1,024-entry limits. A bounded
+weak index can recover evicted tracks that hydrated journeys still use.
+Reusing a track preserves its original expiry. The index occupies about
+1 MiB per tracker on a 64-bit system once allocated.
+
+SIRI stop candidates share a 64 MiB estimated budget across up to 8,192
+keys. Larger results are compressed. Intersections above 128 trip IDs use
+the service date in the MongoDB query and the cache key. The tracker still
+checks full availability rules before matching.
+
+The following local comparisons count mocked MongoDB commands on the first
+repeat scan against c0bdbdef. The journey tests shuffled 40-call schedules
+under an 8 MiB budget. The track test scanned 1,600 distinct shapes in the
+same order twice, keeping half the first scan's journeys alive across GC.
+The SIRI test shuffled 512 one-sided service and stop lookups, each returning
+16 synthetic 40-call candidates. Each test started with a cold cache.
+
+| Repeat scan | Before | After |
+| --- | ---: | ---: |
+| 700 journeys | 0 | 0 |
+| 1,300 journeys | 678 | 0 |
+| 2,500 journeys | 2,234 | 1,675 |
+| 5,000 journeys | 4,871 | 4,640 |
+| 1,600 tracks | 1,600 | 289 |
+| 512 SIRI lookups | 500 | 0 |
+
+The test data deliberately spans cache capacities. Hit rates depend on
+reuse distance, GC, data sizes, expiry and the mix of feeds. These counts
+cannot predict MongoDB CPU savings.
+
+After rollout, compare counter deltas per 1,000 handled events across all
+replicas during comparable feed cycles. Check the following together.
+
+- Compare `cache_miss`, `cache_compact_hit`, `cache_compact_evicted` and
+  `tracked_journey_bson_bytes` with decoded hits and tracker memory.
+- `track_cache_hit` counts positive LRU hits. `track_cache_reused` counts
+  weak-index hits. Compare `track_cache_negative`, `track_cache_evicted` and
+  `track_cache_miss` with `journey_track_query.count`. A query can load
+  multiple tracks and concurrent lookups can share one query.
+- Compare `siri_stop_candidate_cache_hit`, `siri_candidate_documents` and
+  `siri_candidate_query.count` against SIRI volume, matching outcomes,
+  queue wait and MongoDB CPU.

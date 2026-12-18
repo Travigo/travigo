@@ -226,7 +226,7 @@ func TestCompactJourneyCacheReusesEvictedSchedules(t *testing.T) {
 			if err != nil || got.Journey.PrimaryIdentifier != id || got.Journey.Service.PrimaryIdentifier != service || got.StopOccurrences["B"][0] != 1 {
 				mt.Fatal("restore", id, err)
 			}
-			if cache.bytes+cache.compactBytes > cache.maxBytes || cache.compactBytes > cache.maxBytes/5 {
+			if cache.bytes+cache.compactBytes > cache.maxBytes || cache.compactBytes > cache.maxBytes/3 {
 				mt.Fatal("exceeded cache budget")
 			}
 		}

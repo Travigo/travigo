@@ -30,16 +30,19 @@ type siriCacheEntry[T any] struct {
 	value T
 	err   error
 	until time.Time
+	bytes int
 }
 
 type lookupCache[T any] struct {
-	mu      sync.Mutex
-	entries map[string]*list.Element
-	recent  list.List
-	loads   singleflight.Group
-	limit   int
-	ttl     time.Duration
-	missTTL time.Duration
+	mu              sync.Mutex
+	entries         map[string]*list.Element
+	recent          list.List
+	loads           singleflight.Group
+	limit           int
+	bytes, maxBytes int
+	size            func(T) int
+	ttl             time.Duration
+	missTTL         time.Duration
 }
 
 func lookupKey(parts ...string) string {
@@ -78,19 +81,25 @@ func (c *lookupCache[T]) store(key string, value T, err error) siriCacheEntry[T]
 		}
 	}
 	entry := siriCacheEntry[T]{key: key, value: value, err: err, until: time.Now().Add(ttl)}
+	if c.maxBytes > 0 {
+		entry.bytes = len(key) + 160 + c.size(value)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
 		c.entries = make(map[string]*list.Element)
 	}
-	if previous, ok := c.entries[key]; ok {
-		c.recent.Remove(previous)
-	} else if len(c.entries) >= c.limit {
-		oldest := c.recent.Back()
-		delete(c.entries, oldest.Value.(siriCacheEntry[T]).key)
-		c.recent.Remove(oldest)
+	if previous := c.entries[key]; previous != nil {
+		c.removeLocked(previous)
+	}
+	if entry.bytes > c.maxBytes {
+		return entry
 	}
 	c.entries[key] = c.recent.PushFront(entry)
+	c.bytes += entry.bytes
+	for len(c.entries) > c.limit || c.bytes > c.maxBytes {
+		c.removeLocked(c.recent.Back())
+	}
 	return entry
 }
 
@@ -103,8 +112,7 @@ func (c *lookupCache[T]) lookup(key string) (siriCacheEntry[T], bool) {
 	}
 	entry := element.Value.(siriCacheEntry[T])
 	if !entry.until.After(time.Now()) {
-		delete(c.entries, key)
-		c.recent.Remove(element)
+		c.removeLocked(element)
 		return siriCacheEntry[T]{}, false
 	}
 	c.recent.MoveToFront(element)
@@ -115,9 +123,14 @@ func (c *lookupCache[T]) remove(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if element := c.entries[key]; element != nil {
-		delete(c.entries, key)
-		c.recent.Remove(element)
+		c.removeLocked(element)
 	}
+}
+
+func (c *lookupCache[T]) removeLocked(element *list.Element) {
+	entry := c.recent.Remove(element).(siriCacheEntry[T])
+	delete(c.entries, entry.key)
+	c.bytes -= entry.bytes
 }
 
 // ScheduleLocation shares immutable IANA location data across candidate scans.

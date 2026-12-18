@@ -2,6 +2,7 @@ package vehicletracker
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
 
@@ -60,7 +61,7 @@ func TestJourneyTrackCacheBoundsEntriesAndExpiresNegativeMisses(t *testing.T) {
 	if len(cache.entries) != journeyTrackCacheMaxEntries {
 		t.Fatalf("cache entries = %d, want %d", len(cache.entries), journeyTrackCacheMaxEntries)
 	}
-	if _, found, _ := cache.get("track-0", now); found {
+	if cache.entries["track-0"] != nil {
 		t.Fatal("expected the least recently used track to be evicted")
 	}
 
@@ -88,4 +89,63 @@ func TestCloneJourneyPathCopiesPathsWithoutChangingBase(t *testing.T) {
 	if base.Calls[1].StopRef != "destination" || len(base.Calls[0].Outgoing.Track) != 0 {
 		t.Fatalf("event view mutation changed cached schedule: %#v", base.Calls)
 	}
+}
+
+func TestEvictedTrackReuseRespectsExpiryAndReplacement(t *testing.T) {
+	var cache journeyTrackCache
+	now := time.Now()
+	shape := ctdf.JourneyTrack{Track: []ctdf.Location{{Type: "Point", Coordinates: []float64{0, 51}}}, ModificationDateTime: now}
+	first, _ := cache.put("a", shape, false, now)
+	evict := func(ref string) {
+		t.Helper()
+		for i := range journeyTrackCacheMaxEntries {
+			cache.put(fmt.Sprintf("%s-%d", ref, i), ctdf.JourneyTrack{}, true, now)
+		}
+	}
+	evict("missing")
+	if cache.entries["a"] != nil {
+		t.Fatal("shape still in strong cache")
+	}
+	runtime.GC()
+	got, hit, miss := cache.get("a", now.Add(time.Minute))
+	if !hit || miss || got != first {
+		t.Fatal("did not reuse geometry still in use")
+	}
+	if _, hit, _ := cache.get("a", now.Add(journeyTrackCacheTTL)); hit {
+		t.Fatal("weak lookup extended expiry")
+	}
+	if got, ok := cache.put("a", ctdf.JourneyTrack{}, true, now); !ok || got != first {
+		t.Fatal("concurrent miss replaced a live track")
+	}
+	shape.ModificationDateTime = now.Add(time.Second)
+	shape.Track = []ctdf.Location{{Type: "Point", Coordinates: []float64{1, 52}}}
+	replacement, _ := cache.put("a", shape, false, now)
+	evict("second")
+	if got, ok, _ := cache.get("a", now); !ok || got != replacement || got == first {
+		t.Fatal("stale track resurfaced")
+	}
+	runtime.KeepAlive(first)
+}
+
+func TestTrackReuseAcrossHydratedJourneys(t *testing.T) {
+	ref := t.Name()
+	now := time.Now()
+	processJourneyTrackCache.put(ref, ctdf.JourneyTrack{Track: []ctdf.Location{{Type: "Point", Coordinates: []float64{1, 52}}}}, false, now)
+	first := &cachedTrackedJourney{Journey: &ctdf.Journey{TrackRef: ref}}
+	view := first.journeyForMatching()
+	for i := range journeyTrackCacheMaxEntries {
+		processJourneyTrackCache.put(fmt.Sprintf("%s-%d", ref, i), ctdf.JourneyTrack{}, true, now)
+	}
+	runtime.GC()
+	if _, ok, _ := processJourneyTrackCache.get(ref, time.Now()); !ok {
+		t.Fatal("view failed to retain shared track")
+	}
+	second := &cachedTrackedJourney{Journey: &ctdf.Journey{TrackRef: ref}}
+	if &second.journeyForMatching().Track[0] != &view.Track[0] {
+		t.Fatal("shape was duplicated")
+	}
+	if !second.matching.expires.Equal(now.Add(journeyTrackCacheTTL)) {
+		t.Fatal("shape expiry extended by reuse")
+	}
+	runtime.KeepAlive(first)
 }

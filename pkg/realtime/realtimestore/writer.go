@@ -423,9 +423,13 @@ func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSc
 			log.Debug().Err(err).Msg("Using JSON for unsupported tracker details")
 		}
 	}
+	encoded, err := schedule.jsonTimetable()
+	if err != nil {
+		return nil, err
+	}
 	return json.Marshal(storedTrackerSnapshot{
 		storedRealtimeJourney: stored,
-		Timetable:             schedule.encoded,
+		Timetable:             encoded,
 	})
 }
 

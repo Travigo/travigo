@@ -86,7 +86,7 @@ func matchLocationJourney(serviceIDs []string, serviceDate *time.Time, location 
 	const geometryBatchSize = 16
 	candidates := make([]locationJourneyCandidate, 0, 8)
 	for batch := range slices.Chunk(journeys, geometryBatchSize) {
-		ok, _ := hydrateJourneyTracksWithCache(batch...)
+		_, ok, _ := hydrateJourneyTracksWithCache(batch...)
 		if !ok {
 			// An incomplete database read can hide another plausible match.
 			return "", errors.New("incomplete journey track lookup")

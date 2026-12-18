@@ -24,7 +24,12 @@ import (
 const siriStopIDLimit = 1024
 
 // Share projected candidates across directions and departure times on one service day.
-var siriStopCandidates = lookupCache[siriCandidateRows]{limit: 128, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL}
+// The old 128-entry ceiling discarded even tiny results during a single
+// poll. Share the same 64 MiB allowance across different endpoint sizes.
+var siriStopCandidates = lookupCache[siriCandidateRows]{
+	limit: 8192, maxBytes: 128 * siriStopCandidateCacheMaxBytes, ttl: siriPositiveCacheTTL, missTTL: siriNegativeCacheTTL,
+	size: func(rows siriCandidateRows) int { return rows.bytes },
+}
 
 const siriStopCandidateCacheMaxBytes = 512 << 10
 
@@ -92,7 +97,11 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 		var rows siriCandidateRows
 		err := errSiriStopScanRequired
 		if hasOrigin && hasDestination {
-			rows, err = loadSiriStopRows(collection, query["serviceref"], origin, destination)
+			var dated bool
+			rows, dated, err = loadSiriStopRows(collection, query["serviceref"], origin, destination, date)
+			if dated {
+				storeKey = dayKey
+			}
 		}
 		if errors.Is(err, errSiriStopScanRequired) {
 			// One-sided and very busy endpoints used to decode every timetable
@@ -120,21 +129,22 @@ func getSiriStopJourneys(collection *mongo.Collection, date time.Time, query bso
 					rows.bytes -= row.size
 				}
 			}
-			clear(rows.rows[len(active):])
-			rows.rows = active
+			rows.rows = slices.Clone(active)
 			rows.count = len(active)
 		}
 		if rows.count == 0 {
-			siriStopCandidates.store(storeKey, rows, errSiriJourney)
-		} else if !rows.missingCallArrays && rows.count == len(rows.rows) && rows.bytes <= siriStopCandidateCacheMaxBytes {
-			// Keep projected times within the space left by the raw rows.
-			// Packed or uncached rows are short-lived and need no projection cache.
-			for _, row := range rows.rows {
-				row.timesBudget = (siriStopCandidateCacheMaxBytes - rows.bytes) / len(rows.rows)
-			}
-			siriStopCandidates.store(storeKey, rows, nil)
-		} else if rows.bytes > siriStopCandidateCacheMaxBytes {
-			if packed, ok := rows.pack(); ok {
+			siriStopCandidates.store(storeKey, siriCandidateRows{}, errSiriJourney)
+		} else if rows.count == len(rows.rows) && !rows.missingCallArrays {
+			// Keep small results decoded for repeated departure checks.
+			// Large sets contain many copies of the same stop sequence.
+			if rows.bytes <= 32<<10 {
+				for _, row := range rows.rows {
+					row.timesBudget = row.size
+				}
+				charged := rows
+				charged.bytes = rows.bytes*3 + 512*rows.count + 8*cap(rows.rows)
+				siriStopCandidates.store(storeKey, charged, nil)
+			} else if packed, ok := rows.pack(); ok {
 				siriStopCandidates.store(storeKey, packed, nil)
 			} else {
 				telemetry.Add(telemetry.SiriStopCandidateCacheOversize, 1)
@@ -157,28 +167,28 @@ func originString(value any) string {
 	return valueString
 }
 
-func loadSiriStopRows(collection *mongo.Collection, services, origin, destination any) (siriCandidateRows, error) {
+func loadSiriStopRows(collection *mongo.Collection, services, origin, destination any, date time.Time) (siriCandidateRows, bool, error) {
 	origins, covered, err := findSiriStopIDs(collection, bson.M{
 		"serviceref": services, "originstoprefs": origin,
 	}, database.JourneyOriginStopServiceIDsIndex)
 	if err != nil {
-		return siriCandidateRows{}, err
+		return siriCandidateRows{}, false, err
 	}
 	if !covered {
-		return siriCandidateRows{}, errSiriStopScanRequired
+		return siriCandidateRows{}, false, errSiriStopScanRequired
 	}
 	if len(origins) == 0 {
-		return siriCandidateRows{}, nil
+		return siriCandidateRows{}, false, nil
 	}
 
 	destinations, covered, err := findSiriStopIDs(collection, bson.M{
 		"serviceref": services, "destinationstoprefs": destination,
 	}, database.JourneyDestinationStopServiceIDsIndex)
 	if err != nil {
-		return siriCandidateRows{}, err
+		return siriCandidateRows{}, false, err
 	}
 	if !covered {
-		return siriCandidateRows{}, errSiriStopScanRequired
+		return siriCandidateRows{}, false, errSiriStopScanRequired
 	}
 
 	// The stops can be on different legs of the same journey.
@@ -193,7 +203,7 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 		}
 	}
 	if len(matches) == 0 {
-		return siriCandidateRows{}, nil
+		return siriCandidateRows{}, false, nil
 	}
 
 	// Recheck both stops in case a timetable import updated a journey between
@@ -204,7 +214,16 @@ func loadSiriStopRows(collection *mongo.Collection, services, origin, destinatio
 		"originstoprefs":      origin,
 		"destinationstoprefs": destination,
 	}
-	return readSiriStopRows(collection, fetch, options.Find().SetHint("_id_"))
+	// For busy pairs avoid transferring every weekday's call arrays.
+	// MatchDate still checks exceptions and conditions in Go.
+	dated := len(matches) > 128
+	if dated {
+		for k, v := range departuregraph.ServiceDateMongoFilter([]time.Time{date}) {
+			fetch[k] = v
+		}
+	}
+	rows, err := readSiriStopRows(collection, fetch, options.Find().SetHint("_id_"))
+	return rows, dated, err
 }
 
 func readSiriStopRows(collection *mongo.Collection, filter bson.M, opts ...*options.FindOptions) (siriCandidateRows, error) {
@@ -239,7 +258,8 @@ func (rows siriCandidateRows) pack() (siriCandidateRows, bool) {
 	if len(packed) > siriStopCandidateCacheMaxBytes {
 		return siriCandidateRows{}, false
 	}
-	return siriCandidateRows{packed: slices.Clone(packed), count: rows.count, bytes: len(packed)}, true
+	packed = slices.Clone(packed)
+	return siriCandidateRows{packed: packed, count: rows.count, bytes: cap(packed)}, true
 }
 
 func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, direction, origin, destination string) (siriJourneyCandidates, error) {

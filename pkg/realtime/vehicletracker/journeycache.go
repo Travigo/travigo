@@ -24,6 +24,10 @@ import (
 // journeys and coalesce loads. Mutable realtime state stays outside this cache.
 const trackedJourneyCacheMaxEntries = 100000
 
+// A regional feed sweep can exceed 100k distinct runs between visits.
+// Keep a separate ceiling for the much smaller compressed entries.
+const compactJourneyCacheMaxEntries = 256000
+
 // Keep the existing 512-byte estimate per fully hydrated call. Reserve the
 // matching copy only for entries that actually need location matching.
 const matchingBytesPerCall = 192
@@ -259,6 +263,8 @@ func loadTrackedJourney(journeyID string) (bson.Raw, error) {
 }
 
 type journeyView struct {
+	// Keep the track records discoverable while this view uses their geometry.
+	tracks    []*journeyTrackCacheEntry
 	stopsOnly bool
 	journey   *ctdf.Journey
 	expires   time.Time
@@ -305,9 +311,10 @@ func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journe
 			log.Warn().Err(stopErr).Str("journey", entry.journeyID).Msg("Failed to hydrate journey destination stops")
 		}
 	}
+	var tracks []*journeyTrackCacheEntry
 	tracksOK, tracksComplete := true, true
 	if withTracks {
-		tracksOK, tracksComplete = hydrateJourneyTracksWithCache(journey)
+		tracks, tracksOK, tracksComplete = hydrateJourneyTracksWithCache(journey)
 	}
 	if stopErr == nil && tracksOK {
 		ttl := journeyTrackMissCacheTTL
@@ -335,7 +342,13 @@ func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journe
 		if fresh && entry.matching.expires.Before(expires) {
 			expires = entry.matching.expires
 		}
-		entry.matching = journeyView{journey: journey, stopsOnly: !withTracks, expires: expires}
+		// Sharing an older shape must not renew its freshness window.
+		for _, track := range tracks {
+			if track.expiresAt.Before(expires) {
+				expires = track.expiresAt
+			}
+		}
+		entry.matching = journeyView{tracks: tracks, journey: journey, stopsOnly: !withTracks, expires: expires}
 	}
 	return journey
 }
@@ -414,7 +427,7 @@ func (consumer *trackedJourneyCache) trimReusedLocked() {
 }
 
 // A large feed can cycle through more journeys than fit decoded. Keep the
-// projected BSON under the same publication key, using at most one fifth
+// projected BSON under the same publication key, using at most one third
 // of the existing byte budget. Stops and geometry retain their own TTLs.
 type packedJourney struct {
 	key   string
@@ -425,7 +438,7 @@ type packedJourney struct {
 func (j packedJourney) size() int64 { return int64(len(j.key) + cap(j.data) + 160) }
 
 func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte, calls int) {
-	limit := cache.maxBytes / 5
+	limit := cache.maxBytes / 3
 	if int64(len(encoded)+len(key)+160) > limit {
 		return
 	}
@@ -436,11 +449,12 @@ func (cache *trackedJourneyCache) keepPackedLocked(key string, encoded []byte, c
 	item := packedJourney{key: key, calls: calls, data: slices.Clone(encoded)}
 	cache.compact[key] = cache.compactLRU.PushFront(item)
 	cache.compactBytes += item.size()
-	for cache.compactBytes > limit || len(cache.compact) > trackedJourneyCacheMaxEntries {
+	for cache.compactBytes > limit || len(cache.compact) > compactJourneyCacheMaxEntries {
 		e := cache.compactLRU.Back()
 		old := cache.compactLRU.Remove(e).(packedJourney)
 		delete(cache.compact, old.key)
 		cache.compactBytes -= old.size()
+		telemetry.Add(telemetry.CompactCacheEvicted, 1)
 	}
 }
 

@@ -974,3 +974,34 @@ func TestSiriTimeProjectionRejectsInvalidCall(t *testing.T) {
 		}
 	}
 }
+
+func TestBusySiriStopIntersectionIsDated(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("busy", func(mt *mtest.T) {
+		namespace := mt.DB.Name() + "." + mt.Coll.Name()
+		var ids []bson.D
+		for range 129 {
+			ids = append(ids, bson.D{{Key: "_id", Value: primitive.NewObjectID()}})
+		}
+		for range 2 {
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, ids...), mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch, ids...), mtest.CreateCursorResponse(0, namespace, mtest.FirstBatch))
+		}
+		query := bson.M{"serviceref": primitive.NewObjectID().Hex(), "originstoprefs": "a", "destinationstoprefs": "b"}
+		day := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+		for _, delta := range []int{0, 0, 1} {
+			if _, err := getSiriStopJourneys(mt.Coll, day.AddDate(0, 0, delta), query, time.Time{}, ""); err != nil {
+				mt.Fatal(err)
+			}
+		}
+		events := mt.GetAllStartedEvents()
+		if len(events) != 6 {
+			mt.Fatalf("expected one set of reads per day, got %d", len(events))
+		}
+		for i := range 2 {
+			filter := events[3*i+2].Command.Lookup("filter").Document()
+			if !strings.Contains(filter.Lookup("$or").String(), day.AddDate(0, 0, i).Format(ctdf.YearMonthDayFormat)) || filter.Lookup("_id", "$in").Type != bson.TypeArray {
+				mt.Fatal(filter)
+			}
+		}
+	})
+}

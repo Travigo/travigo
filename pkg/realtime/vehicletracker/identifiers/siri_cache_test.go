@@ -59,3 +59,28 @@ func TestSiriCacheReusesMissesAndKeepsRecentlyUsedEntries(t *testing.T) {
 		t.Fatal("recently used entry was evicted")
 	}
 }
+
+func TestSiriByteLimitEvictsByRecency(t *testing.T) {
+	c := lookupCache[int]{limit: 10, maxBytes: 800, size: func(i int) int { return i }, ttl: time.Hour}
+	c.store("a", 100, nil)
+	c.store("b", 100, nil)
+	c.lookup("a")
+	c.store("c", 200, nil)
+	if _, ok := c.lookup("b"); ok || c.bytes != 622 {
+		t.Fatalf("unexpected eviction: %d", c.bytes)
+	}
+	c.store("a", 90, nil)
+	c.remove("c")
+	if c.bytes != 251 {
+		t.Fatal("replacement or removal double charged", c.bytes)
+	}
+	c.store("large", 900, nil)
+	if c.bytes != 251 {
+		t.Fatal("oversized row evicted healthy rows")
+	}
+	c.ttl = -time.Second
+	c.store("e", 20, nil)
+	if _, ok := c.lookup("e"); ok || c.bytes != 251 {
+		t.Fatal("expired row still charged")
+	}
+}
