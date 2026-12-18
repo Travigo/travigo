@@ -219,7 +219,7 @@ func TestStandaloneStopTransferRetirementRebuild(t *testing.T) {
 				mtest.CreateCursorResponse(0, mt.DB.Name()+".stop_service_state", mtest.FirstBatch),
 			)
 			if linked {
-				success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
+				success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1})
 				stop := func(id string, latitude float64) bson.D {
 					return bson.D{
 						{Key: "primaryidentifier", Value: id},
@@ -229,7 +229,7 @@ func TestStandaloneStopTransferRetirementRebuild(t *testing.T) {
 				mt.AddMockResponses(
 					mtest.CreateCursorResponse(0, mt.DB.Name()+".stops", mtest.FirstBatch,
 						stop("retained-a", 51.5), stop("retained-b", 51.5001)),
-					success, success, success,
+					success, success, success, success, success, success, success,
 				)
 			}
 			err := buildStandaloneStopTransfers(StopTransferBuildConfig{})
@@ -243,17 +243,17 @@ func TestStandaloneStopTransferRetirementRebuild(t *testing.T) {
 			if err != nil {
 				mt.Fatal(err)
 			}
-			if len(events) != 7 || events[4].CommandName != "update" || events[5].CommandName != "delete" || events[6].CommandName != "update" {
+			if len(events) != 11 || events[6].CommandName != "update" || events[7].CommandName != "delete" || events[8].CommandName != "update" || events[9].CommandName != "update" || events[10].CommandName != "delete" {
 				mt.Fatalf("expected transfer upsert, stale-transfer delete, then checkpoint, got %v", events)
 			}
-			transfer := events[4].Command.Lookup("updates", "0", "u").Document()
-			filter := events[5].Command.Lookup("deletes", "0", "q").Document()
+			transfer := events[6].Command.Lookup("updates", "0", "u").Document()
+			filter := events[7].Command.Lookup("deletes", "0", "q").Document()
 			if filter.Lookup("datasource.originalformat").StringValue() != stopTransferGeneratorFormat ||
 				filter.Lookup("modificationdatetime", "$lt").DateTime() != transfer.Lookup("modificationdatetime").DateTime() ||
 				filter.Lookup("$or").Type != 0 {
 				mt.Fatalf("expected age-based pruning of all generated transfers, got %s", filter)
 			}
-			checkpoint := events[6].Command.Lookup("updates", "0").Document()
+			checkpoint := events[8].Command.Lookup("updates", "0").Document()
 			if checkpoint.Lookup("q", "dataset").StringValue() != datasetversion.StopTransfersDataset ||
 				!checkpoint.Lookup("q", "rebuildafter").Time().Equal(requestedAt) ||
 				checkpoint.Lookup("u", "$unset", "rebuildafter").Type == 0 {

@@ -21,24 +21,48 @@ only expands states inside that corridor. This is a safe superset rather than a
 fixed guessed path, so timetable-valid alternatives are not discarded. Up to
 eight single-destination corridors are cached on the active graph generation.
 
-The graph is deliberately non-blocking:
+The graph refreshes from published dataset versions:
 
-- Snapshot restore runs before the graph service starts listening. The readiness
-  endpoint stays unavailable until both timetable and topology are ready;
-  journey planning has no MongoDB calculation fallback.
+- Snapshot restore runs before the graph service starts listening. The graph
+  checks `dataset_versions` every minute, comparing published journey versions
+  and the linked-stop and transfer checkpoints with the versions it stores.
+- Changed journey datasets are scanned and replaced together with their
+  departure and routing indexes. Removed datasets are withdrawn. Stop and
+  transfer changes rebuild the topology. Publication state is checked again
+  before installing staged changes, and a failed refresh retains the serving
+  generation for retry.
+- Journey and transfer publishers hold a durable per-input marker while
+  changing live data. Failed writes retain the marker until a successful
+  retry. A concurrent publisher cannot take over an active marker. Direct
+  GTFS transfer writes also advance a topology revision.
+- Day rollover scans only missing days into a separate staging graph. The
+  previous generation continues serving during the scan and remains available
+  if publication changes before installation.
+- Snapshots without version metadata need one full baseline build. A full
+  journey collection replacement also requires a full build. During either
+  build, boards read live journeys from MongoDB and planning returns 503 until
+  the graph is ready. A versioned snapshot resumes with its saved versions.
+- Snapshot restore and refreshes retain one complete graph. Changed datasets
+  and topology are staged separately. Installing them holds the graph
+  write lock, during which boards use MongoDB and planning returns 503.
 - A request for an incomplete stop/date performs the existing indexed MongoDB
   lookup, adds those journeys to the graph, and marks only that stop complete.
 - Adding a journey indexes all of its origin stops, but propagated stops remain
   incomplete until directly filled or a full scan finishes.
 - One background cursor slowly scans the journeys collection and constructs the
   configured rolling service-date window.
-- A partial generation restored after a restart remains available while its
-  background scan resumes after the last checkpointed MongoDB `_id`. A later
-  refresh replaces a complete generation in place, so the process never retains
-  two complete graphs.
+- A partial scan can resume after the last checkpointed MongoDB `_id` when
+  its recorded input versions still match.
 - The active generation is periodically checkpointed as a versioned,
   zstd-compressed snapshot using a temporary file and atomic rename. A final
   checkpoint is attempted during graceful shutdown.
+
+If a publisher crashes while holding a marker, stop every journey and transfer
+publisher and importer before running
+`travigo data-linker stop-services recover-writers --confirm-no-publishers`.
+This makes the markers retryable and invalidates the stop-service baseline.
+Retry the interrupted publications and refresh pending stop services before
+expecting the graph to advance.
 
 Snapshot v9 encodes arrays and bucket contents in chunks of at most 4096
 records, avoiding a whole-graph gob buffer. Checkpoints capture array prefixes
@@ -49,7 +73,7 @@ Append-only scans and fills continue during checkpoint I/O. Compaction and
 topology replacement wait on a separate maintenance barrier, without holding
 the graph lock while they wait.
 
-Versions 1–8 remain readable and are rewritten as v9 on the next checkpoint.
+Versions 1–10 remain readable and are rewritten as v11 on the next checkpoint.
 Their first restore still uses the legacy whole-value decoder. Complete
 snapshots no longer allocate construction-only string/journey lookup maps.
 An empty or structurally inconsistent restored topology is invalidated and
@@ -97,7 +121,7 @@ days and compact the retained generation when the scan completes.
 | `TRAVIGO_DEPARTURE_GRAPH_BATCH_SIZE` | `1000` | Journeys processed between pauses. |
 | `TRAVIGO_DEPARTURE_GRAPH_BATCH_PAUSE` | `250ms` | Background throttle pause. |
 | `TRAVIGO_DEPARTURE_GRAPH_INITIAL_BUILD_DELAY` | `30s` | Delay before an uncached initial build. |
-| `TRAVIGO_DEPARTURE_GRAPH_REFRESH_INTERVAL` | `24h` | Delay between completed full rebuilds. |
+| `TRAVIGO_DEPARTURE_GRAPH_REFRESH_INTERVAL` | `24h` | Refresh interval for loaders without dataset version tracking. MongoDB versions are checked every minute. |
 | `TRAVIGO_DEPARTURE_GRAPH_RETRY_INTERVAL` | `1m` | Delay before resuming a failed background scan. |
 | `TRAVIGO_DEPARTURE_GRAPH_SNAPSHOT_INTERVAL` | `15m` | Interval between restart checkpoints. |
 
@@ -105,8 +129,9 @@ The web API Helm chart keeps the API as its existing stateless Deployment and
 adds a separate, single-replica graph StatefulSet plus an internal headless
 Service. The graph pod has a restart-stable `ReadWriteOnce` claim, avoiding
 concurrent snapshot writers and duplicate background MongoDB scans. It requests
-10 GiB of memory and has a 12 GiB limit by default. Size these using measured
-build, checkpoint and restore peaks; `GOMEMLIMIT` is a soft runtime target.
+10 GiB of memory and has a 22 GiB limit by default. Size these using measured
+build, checkpoint and restore peaks. The default 12 GiB `GOMEMLIMIT` is a soft
+runtime target.
 The pod runs as UID/GID 1000 and mounts the claim with `fsGroup: 1000`, allowing
 atomic snapshot creation on a newly provisioned volume.
 
@@ -148,6 +173,8 @@ The endpoint calculates metrics from counters and current runtime state; it does
 not traverse the graph. `GET /livez` reports that the service process is alive
 and is used for startup and liveness probes. `GET /healthz` reports graph
 readiness and returns 503 while topology, timetable, or static routing indexes
-are still being built. Health and stats never wait for the graph lock: during
+are still being built. Kubernetes uses `GET /readyz`, which also accepts a
+working live MongoDB departure fallback during graph builds. Health and stats
+never wait for the graph lock. During
 write-lock contention, counters use the latest cached observation and readiness
 is conservatively reported as unavailable.

@@ -63,6 +63,23 @@ func TestIncrementalMergePipelineDoesNotReplaceTheLiveCollection(t *testing.T) {
 	}
 }
 
+func TestPendingJourneyDatasetsRetriesQuarantinedVersion(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("retry equal checkpoint", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		stamp := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "lastmodified", Value: stamp},
+				{Key: "publishedjourneysversion", Value: stamp}, {Key: "departuregraphjourneypending", Value: "failed:active:old"}}))
+		pending, err := pendingJourneyDatasets(mt.Context(), mt.DB.Collection("dataset_versions"), "linker-journeys")
+		if err != nil || len(pending) != 1 || pending[0].Dataset != "feed" {
+			mt.Fatalf("pending=%+v err=%v", pending, err)
+		}
+	})
+}
+
 func TestSkipStagingIsRejectedForOtherLinkers(t *testing.T) {
 	app := cli.NewApp()
 	app.Commands = []*cli.Command{RegisterCLI()}
@@ -127,9 +144,11 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		}
 		replySourceWriteStart := func() {
 			mt.AddMockResponses(
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // ensure state document
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // register dataset
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // mark source write active
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}), // acquire writer
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // quarantine graph input
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // ensure state document
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // register dataset
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // mark source write active
 			)
 		}
 		replySourceWriteFinish := func() {
@@ -145,7 +164,8 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 3}))
 		}
 		replyCheckpoint := func() {
-			mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}))
+			success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
+			mt.AddMockResponses(success, success) // checkpoint or quarantine, then release writer
 		}
 		checkCheckpoint := func(dataset string) {
 			mt.Helper()
@@ -160,6 +180,9 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 				update := updates[0].Document()
 				gotDataset, ok := update.Lookup("q", "dataset").StringValueOK()
 				if !ok || gotDataset == "" {
+					continue
+				}
+				if _, err := update.LookupErr("u", "$max", "publishedjourneysversion"); err != nil {
 					continue
 				}
 				if gotDataset != dataset {
@@ -201,12 +224,13 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		replyMerge()
 		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "cleanup failed"}))
 		replySourceWriteFinish()
+		replyCheckpoint() // retain a retryable quarantine
 
 		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
 		if err == nil || !strings.Contains(err.Error(), "publish journey dataset b: delete stale journeys") {
 			mt.Fatalf("expected cleanup failure for b, got %v", err)
 		}
-		checkCommands("find", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update")
+		checkCommands("find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete")
 		checkCheckpoint("a")
 
 		mt.ClearEvents()
@@ -221,7 +245,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		if err != nil {
 			mt.Fatal(err)
 		}
-		checkCommands("find", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update")
+		checkCommands("find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete")
 		checkCheckpoint("b")
 	})
 }
@@ -238,6 +262,8 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
 				bson.D{{Key: "dataset", Value: "dataset-a"}, {Key: "lastmodified", Value: importedAt}},
 			),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}), // quarantine graph input
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // mark dataset
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
@@ -245,6 +271,8 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys_raw", mtest.FirstBatch),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "marker finish failed"}),
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // retain quarantine
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // release writer
 		)
 
 		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
@@ -263,11 +291,11 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 				mt.Fatalf("expected one update command operation, got %v, %v", updates, err)
 			}
 			update := updates[0].Document()
-			if datasetID, ok := update.Lookup("q", "dataset").StringValueOK(); ok && datasetID == "dataset-a" {
+			if _, err := update.LookupErr("u", "$max", "publishedjourneysversion"); err == nil {
 				mt.Fatal("journey dataset was checkpointed after source marker finish failed")
 			}
 		}
-		wantCommands := []string{"find", "update", "update", "update", "distinct", "aggregate", "delete", "update"}
+		wantCommands := []string{"find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete"}
 		if !reflect.DeepEqual(commands, wantCommands) {
 			mt.Fatalf("MongoDB commands = %v, expected %v", commands, wantCommands)
 		}

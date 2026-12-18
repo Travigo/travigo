@@ -2,8 +2,10 @@ package datalinker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/database"
@@ -25,7 +27,7 @@ func removeRetiredDatasets(ctx context.Context) error {
 	// Keep internal checkpoints and every configured ID, including datasets
 	// excluded from the batch plan or from a manually selected import.
 	keep := []string{"", datasetversion.LinkerDataset("stop"), datasetversion.LinkerDataset("service"),
-		datasetversion.LinkerDataset("journey"), datasetversion.StopTransfersDataset}
+		datasetversion.LinkerDataset("journey"), datasetversion.StopTransfersDataset, datasetversion.GraphRetirementDataset}
 	for _, dataset := range registered {
 		keep = append(keep, dataset.Identifier)
 	}
@@ -88,8 +90,46 @@ func removeRetiredDatasets(ctx context.Context) error {
 	return nil
 }
 
-func deleteRetiredDatasetData(ctx context.Context, ids []string) error {
+func deleteRetiredDatasetData(ctx context.Context, ids []string) (result error) {
 	filter := bson.M{"datasource.datasetid": bson.M{"$in": ids}}
+	type marker struct {
+		dataset string
+		input   datasetversion.GraphInput
+		token   string
+	}
+	var markers []marker
+	defer func() {
+		// Retain quarantine until the retired version records are removed. A
+		// partial cleanup must be retryable if a later retirement step fails.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		for _, m := range markers {
+			if m.input == datasetversion.GraphJourneys && result == nil {
+				if err := datasetversion.CompleteGraphChange(cleanup, m.dataset, m.input, m.token, nil); err == nil {
+					continue
+				} else {
+					result = errors.Join(result, fmt.Errorf("complete retirement quarantine: %w", err))
+				}
+			}
+			if err := datasetversion.FailGraphChange(cleanup, m.dataset, m.input, m.token); err != nil {
+				result = errors.Join(result, fmt.Errorf("retain retirement quarantine: %w", err))
+			}
+		}
+	}()
+	journeyDataset := datasetversion.GraphRetirementDataset
+	token, err := datasetversion.BeginGraphChange(ctx, journeyDataset, datasetversion.GraphJourneys)
+	if err != nil {
+		return err
+	}
+	markers = append(markers, marker{journeyDataset, datasetversion.GraphJourneys, token})
+	for _, id := range ids {
+		input := datasetversion.GraphTransfers
+		token, err := datasetversion.BeginGraphChange(ctx, id, input)
+		if err != nil {
+			return err
+		}
+		markers = append(markers, marker{id, input, token})
+	}
 	for _, name := range []string{
 		"stops_raw", "stop_groups", "operators", "operator_groups", "services_raw", "stop_transfers",
 		database.JourneysRawCollectionName,
@@ -98,8 +138,16 @@ func deleteRetiredDatasetData(ctx context.Context, ids []string) error {
 			return fmt.Errorf("delete data from %s: %w", name, err)
 		}
 	}
-	if _, err := database.GetCollection(database.JourneysCollectionName).DeleteMany(ctx, filter); err != nil {
-		return fmt.Errorf("delete published journeys: %w", err)
+	if err := datasetversion.AdvanceDirectTransfers(ctx); err != nil {
+		return fmt.Errorf("advance direct transfer version: %w", err)
+	}
+	if err := runJourneySourceWrite(ctx, func() error {
+		if _, err := database.GetCollection(database.JourneysCollectionName).DeleteMany(ctx, filter); err != nil {
+			return fmt.Errorf("delete published journeys: %w", err)
+		}
+		return nil
+	}, ids...); err != nil {
+		return err
 	}
 	// Run this even when a retry finds no live journeys. The manifest may still
 	// point to the previous generation if the prior attempt stopped after deletion.

@@ -2,18 +2,162 @@ package departuregraph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/datasetversion"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
+	"github.com/travigo/travigo/pkg/stopservices"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type MongoLoader struct{}
+
+// checkLiveDepartures verifies that the board fallback can read the live
+// collection while the graph is being built or updated.
+func (MongoLoader) checkLiveDepartures(ctx context.Context) error {
+	if database.Instance == nil || database.Instance.Database == nil {
+		return errors.New("departure graph database is not connected")
+	}
+	err := database.Instance.Database.Collection(database.JourneysCollectionName).FindOne(ctx, bson.M{},
+		options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil
+	}
+	return err
+}
+
+func (MongoLoader) publicationVersions(ctx context.Context) (publicationVersions, error) {
+	db := database.Instance.Database
+	before, err := stopservices.ReadJourneyWriteRevisions(ctx, db)
+	if err != nil {
+		return publicationVersions{}, err
+	}
+	if before.Active {
+		return publicationVersions{}, errPublicationBusy
+	}
+	versions := publicationVersions{FullRevision: before.FullRevision, EventRevision: before.EventRevision, Datasets: map[string]datasetStamp{}}
+	for dataset, revision := range before.Datasets {
+		versions.Datasets[dataset] = datasetStamp{WriteRevision: revision}
+	}
+	cursor, err := db.Collection("dataset_versions").Find(ctx, bson.M{"dataset": bson.M{"$ne": ""}},
+		options.Find().SetProjection(bson.M{"_id": 0, "dataset": 1, "publishedjourneysversion": 1, "lastmodified": 1,
+			"departuregraphjourneypending": 1, "departuregraphtransferpending": 1, "departuregraphdirecttransfers": 1}))
+	if err != nil {
+		return publicationVersions{}, fmt.Errorf("read journey dataset versions: %w", err)
+	}
+	defer cursor.Close(ctx)
+	for cursor.Next(ctx) {
+		var version struct {
+			ctdf.DatasetVersion `bson:",inline"`
+			JourneyPending      string `bson:"departuregraphjourneypending"`
+			TransferPending     string `bson:"departuregraphtransferpending"`
+			DirectTransfers     int64  `bson:"departuregraphdirecttransfers"`
+		}
+		if err := cursor.Decode(&version); err != nil {
+			return publicationVersions{}, fmt.Errorf("decode journey dataset version: %w", err)
+		}
+		if version.Dataset == "" {
+			continue
+		}
+		if version.JourneyPending != "" || version.TransferPending != "" {
+			return publicationVersions{}, errPublicationBusy
+		}
+		switch version.Dataset {
+		case datasetversion.LinkerDataset("journey"), datasetversion.GraphRetirementDataset:
+			continue
+		case datasetversion.LinkerDataset("stop"):
+			if !version.LastModified.IsZero() {
+				versions.Topology.Stops = max(versions.Topology.Stops, version.LastModified.UnixMilli())
+			}
+			continue
+		case datasetversion.StopTransfersDataset:
+			versions.Topology.DirectTransfers = max(versions.Topology.DirectTransfers, version.DirectTransfers)
+			if !version.LastModified.IsZero() {
+				versions.Topology.Transfers = max(versions.Topology.Transfers, version.LastModified.UnixMilli())
+			}
+			continue
+		}
+		stamp := versions.Datasets[version.Dataset]
+		if !version.PublishedJourneysVersion.IsZero() {
+			stamp.Published = max(stamp.Published, version.PublishedJourneysVersion.UnixMilli())
+		}
+		versions.Datasets[version.Dataset] = stamp
+	}
+	if err := cursor.Err(); err != nil {
+		return publicationVersions{}, fmt.Errorf("iterate journey dataset versions: %w", err)
+	}
+	after, err := stopservices.ReadJourneyWriteRevisions(ctx, db)
+	if err != nil {
+		return publicationVersions{}, err
+	}
+	if after.Active || after.EventRevision != before.EventRevision {
+		return publicationVersions{}, errPublicationBusy
+	}
+	return versions, nil
+}
+
+// topologyFence rejects scans while published stops or transfers may be
+// changing. Rechecking it after the scan also catches completed publications.
+func (MongoLoader) topologyFence(ctx context.Context) (string, error) {
+	db := database.Instance.Database
+	var stops struct {
+		Building      bool   `bson:"building"`
+		ForceFullScan bool   `bson:"forcefullscan"`
+		Revision      string `bson:"revision"`
+		LiveToken     string `bson:"livetoken"`
+	}
+	err := db.Collection("linked_stop_change_state").FindOne(ctx, bson.M{"_id": "linked-stop-changes"}).Decode(&stops)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return "", fmt.Errorf("read stop publication state: %w", err)
+	}
+	if stops.Building || stops.ForceFullScan {
+		return "", errPublicationBusy
+	}
+	var lease struct {
+		Token     string    `bson:"token"`
+		ExpiresAt time.Time `bson:"expires_at"`
+	}
+	err = db.Collection("stop_transfer_build_state").FindOne(ctx, bson.M{"_id": "stop-transfer-build"}).Decode(&lease)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return "", fmt.Errorf("read transfer publication state: %w", err)
+	}
+	if lease.Token != "" && time.Now().Before(lease.ExpiresAt) {
+		return "", errPublicationBusy
+	}
+	var transfers struct {
+		LastModified time.Time `bson:"lastmodified"`
+		FullRepair   bool      `bson:"fullrepair"`
+		Standalone   string    `bson:"standalonerules"`
+		Direct       int64     `bson:"departuregraphdirecttransfers"`
+	}
+	err = db.Collection("dataset_versions").FindOne(ctx, bson.M{"dataset": datasetversion.StopTransfersDataset}).Decode(&transfers)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return "", fmt.Errorf("read transfer checkpoint: %w", err)
+	}
+	if transfers.FullRepair && transfers.Standalone == "" {
+		return "", errPublicationBusy
+	}
+	// A successful standalone rebuild supersedes dirty origins left by an
+	// interrupted incremental build. The incremental repair still runs when
+	// the database rejoins a replica set.
+	if transfers.Standalone == "" {
+		err = db.Collection("stop_transfer_dirty_origins").FindOne(ctx, bson.M{}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+		if err == nil {
+			return "", errPublicationBusy
+		}
+		if !errors.Is(err, mongo.ErrNoDocuments) {
+			return "", fmt.Errorf("read dirty transfer origins: %w", err)
+		}
+	}
+	return fmt.Sprintf("%s/%s/%d/%d", stops.Revision, stops.LiveToken, transfers.LastModified.UnixMilli(), transfers.Direct), nil
+}
 
 func (MongoLoader) ScanStops(ctx context.Context, visit func(*ctdf.Stop) error) error {
 	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{}, options.Find().SetProjection(bson.D{
@@ -117,6 +261,21 @@ func (MongoLoader) LoadStopJourneys(ctx context.Context, stopRefs []string, serv
 func (MongoLoader) ScanJourneys(ctx context.Context, serviceDates []time.Time, after string, visit func(*ctdf.Journey, string) error) error {
 	filter := journeyServiceDateFilter(serviceDates)
 	filter["datasource.datasetid"] = bson.M{"$ne": railutils.DarwinAmendmentDataset}
+	return scanGraphJourneys(ctx, filter, after, true, visit)
+}
+
+func (MongoLoader) scanDatasetJourneys(ctx context.Context, dataset string, serviceDates []time.Time, visit func(*ctdf.Journey) error) error {
+	if dataset == railutils.DarwinAmendmentDataset {
+		return nil
+	}
+	filter := journeyServiceDateFilter(serviceDates)
+	filter["datasource.datasetid"] = dataset
+	return scanGraphJourneys(ctx, filter, "", false, func(journey *ctdf.Journey, _ string) error {
+		return visit(journey)
+	})
+}
+
+func scanGraphJourneys(ctx context.Context, filter bson.M, after string, ordered bool, visit func(*ctdf.Journey, string) error) error {
 	if after != "" {
 		objectID, err := primitive.ObjectIDFromHex(after)
 		if err != nil {
@@ -124,11 +283,11 @@ func (MongoLoader) ScanJourneys(ctx context.Context, serviceDates []time.Time, a
 		}
 		filter["_id"] = bson.M{"$gt": objectID}
 	}
-	cursor, err := database.GetCollection(database.JourneysCollectionName).Find(
-		ctx,
-		filter,
-		departureGraphFindOptions().SetBatchSize(1000).SetSort(bson.D{{Key: "_id", Value: 1}}),
-	)
+	find := departureGraphFindOptions().SetBatchSize(1000)
+	if ordered {
+		find.SetSort(bson.D{{Key: "_id", Value: 1}})
+	}
+	cursor, err := database.GetCollection(database.JourneysCollectionName).Find(ctx, filter, find)
 	if err != nil {
 		return err
 	}
@@ -213,6 +372,7 @@ func departureGraphFindOptions() *options.FindOptions {
 		{Key: "primaryidentifier", Value: 1},
 		{Key: "otheridentifiers.BlockNumber", Value: 1},
 		{Key: "datasource.datasetid", Value: 1},
+		{Key: "datasource.originalformat", Value: 1},
 		{Key: "serviceref", Value: 1},
 		{Key: "operatorref", Value: 1},
 		{Key: "departuretime", Value: 1},

@@ -10,6 +10,9 @@ import (
 const snapshotChunkEntries = 4096
 
 func snapshotUsesField(version int, name string) bool {
+	if name == "DatasetVersions" && version < 11 {
+		return false
+	}
 	if version >= 10 {
 		switch name {
 		case "Strings", "Paths", "JourneyDays", "DayJourneys", "Departures", "ArrivalJourneyOffsets", "ArrivalJourneys":

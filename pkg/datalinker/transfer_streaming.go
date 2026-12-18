@@ -59,13 +59,13 @@ func buildStreamingTransferRepair(
 ) error {
 	versions := database.GetCollection("dataset_versions")
 	checkpointFilter := bson.M{"dataset": datasetversion.StopTransfersDataset}
-	if !cp.FullRepair {
-		if err := lease.WithBatch(ctx, func(tx context.Context) error {
-			_, err := versions.UpdateOne(tx, checkpointFilter, bson.M{"$set": bson.M{"fullrepair": true}}, options.Update().SetUpsert(true))
-			return err
-		}); err != nil {
-			return fmt.Errorf("mark stop-transfer full repair: %w", err)
-		}
+	if err := lease.WithBatch(ctx, func(tx context.Context) error {
+		_, err := versions.UpdateOne(tx, checkpointFilter, bson.M{
+			"$set": bson.M{"fullrepair": true}, "$unset": bson.M{"standalonerules": ""},
+		}, options.Update().SetUpsert(true))
+		return err
+	}); err != nil {
+		return fmt.Errorf("mark stop-transfer full repair: %w", err)
 	}
 
 	stageName := transferRepairStagePrefix + lease.token
@@ -1795,7 +1795,7 @@ func finalizeStreamingTransferRepair(ctx context.Context, lease *transferBuildLe
 			"stopservicesrevision": view.Revision,
 			"servicefilteractive":  view.Active,
 		}
-		unset := bson.M{"servicestoprefshash": "", "standalonerules": "", "fullrepair": ""}
+		unset := bson.M{"servicestoprefshash": "", "standalonerules": "", "fullrepair": "", "departuregraphtransferpending": ""}
 		if !cp.RebuildAfter.IsZero() {
 			unset["rebuildafter"] = ""
 		}

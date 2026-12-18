@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -20,6 +21,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
 	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
+	"github.com/travigo/travigo/pkg/datasetversion"
 	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -432,6 +434,69 @@ func (g *Schedule) loadShapeTracks() (map[string][]compactShapePoint, error) {
 	return shapeTracks, nil
 }
 
+func (g *Schedule) TransferFile() string { return g.fileMap["transfers.txt"] }
+
+// NeedsTransferPublication avoids fencing the graph for feeds that have no
+// transfer changes. A pending retry must still advance the revision.
+func NeedsTransferPublication(ctx context.Context, dataset string, files []string, skipCleanup, retryPending bool) (bool, error) {
+	if len(files) > 0 || retryPending {
+		return true, nil
+	}
+	if skipCleanup {
+		return false, nil
+	}
+	err := database.GetCollection("stop_transfers").FindOne(ctx, bson.M{"datasource.datasetid": dataset}).Err()
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// PublishTransfers runs after all feed parts have been imported. The manager
+// holds the graph marker until the dataset checkpoint is durable.
+func PublishTransfers(ctx context.Context, files []string, dataset datasets.DataSet, datasource *ctdf.DataSourceReference, skipCleanup bool) error {
+	transferTime := time.Now().UTC().Truncate(time.Millisecond)
+	transfers := database.GetCollection("stop_transfers")
+	filter := bson.M{"datasource.datasetid": dataset.Identifier}
+	// Advance before the first live write. A failed deletion or checkpoint
+	// remains quarantined, and a retry also advances the revision.
+	if err := datasetversion.AdvanceDirectTransfers(ctx); err != nil {
+		return err
+	}
+	for _, file := range files {
+		schedule := &Schedule{fileMap: map[string]string{"transfers.txt": file}}
+		if err := importObject[Transfer](schedule, "transfers.txt", "stop_transfers", true, func(t Transfer) (any, string) {
+			fromStopRef := gtfsStopReference(dataset.Identifier, t.FromStopID)
+			toStopRef := gtfsStopReference(dataset.Identifier, t.ToStopID)
+			identifier := fmt.Sprintf("%s-%s-%s-%s-%s-%s", fromStopRef, toStopRef, t.FromRouteID, t.ToRouteID, t.FromTripID, t.ToTripID)
+			transfer := &ctdf.StopTransfer{
+				PrimaryIdentifier: identifier,
+				FromStopRef:       fromStopRef, ToStopRef: toStopRef,
+				FromRouteRef: fmt.Sprintf("%s-service-%s", dataset.Identifier, t.FromRouteID),
+				ToRouteRef:   fmt.Sprintf("%s-service-%s", dataset.Identifier, t.ToRouteID),
+				FromTripRef:  fmt.Sprintf("%s-journey-%s", dataset.Identifier, t.FromTripID),
+				ToTripRef:    fmt.Sprintf("%s-journey-%s", dataset.Identifier, t.ToTripID),
+				Type:         convertTransferType(t.TransferType), MinChangeDurationSeconds: t.MinTransferTime,
+				CreationDateTime: transferTime, ModificationDateTime: transferTime, DataSource: datasource,
+			}
+			return transfer, identifier
+		}); err != nil {
+			return err
+		}
+	}
+	if !skipCleanup {
+		if len(files) > 0 {
+			filter["modificationdatetime"] = bson.M{"$ne": transferTime}
+		}
+		if _, err := transfers.DeleteMany(ctx, filter); err != nil {
+			return fmt.Errorf("remove stale GTFS transfers: %w", err)
+		}
+	}
+	// A second revision fences readers that observed the first revision
+	// before the writes completed.
+	return datasetversion.AdvanceDirectTransfers(ctx)
+}
+
 func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	log.Info().Msg("Converting & Importing as CTDF into MongoDB")
 
@@ -636,34 +701,6 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	pathTrackCache := newBoundedPathPatternCache(maxPathPatternCacheEntries)
 	pathPatternCacheHits := 0
 	pathPatternCacheMisses := 0
-
-	//// Transfers ////
-	// Performance Review [Set H] [PR040] [P1] (batch): Transfers are upserted but the manager never
-	// cleans stop_transfers for this dataset. Removed rules, including rules from a
-	// later feed with no transfers.txt, survive and are all loaded by the planner.
-	// Reconcile this table with the same validated full-feed generation, distinguish
-	// optional-table absence from parsing failure, and retire obsolete rules only
-	// after the new snapshot succeeds. This also bounds planner input growth.
-	if _, exists := g.fileMap["transfers.txt"]; exists {
-		if err := importObject[Transfer](g, "transfers.txt", "stop_transfers", true, func(t Transfer) (any, string) {
-			fromStopRef := gtfsStopReference(dataset.Identifier, t.FromStopID)
-			toStopRef := gtfsStopReference(dataset.Identifier, t.ToStopID)
-			identifier := fmt.Sprintf("%s-%s-%s-%s-%s-%s", fromStopRef, toStopRef, t.FromRouteID, t.ToRouteID, t.FromTripID, t.ToTripID)
-			transfer := &ctdf.StopTransfer{
-				PrimaryIdentifier: identifier,
-				FromStopRef:       fromStopRef, ToStopRef: toStopRef,
-				FromRouteRef: fmt.Sprintf("%s-service-%s", dataset.Identifier, t.FromRouteID),
-				ToRouteRef:   fmt.Sprintf("%s-service-%s", dataset.Identifier, t.ToRouteID),
-				FromTripRef:  fmt.Sprintf("%s-journey-%s", dataset.Identifier, t.FromTripID),
-				ToTripRef:    fmt.Sprintf("%s-journey-%s", dataset.Identifier, t.ToTripID),
-				Type:         convertTransferType(t.TransferType), MinChangeDurationSeconds: t.MinTransferTime,
-				CreationDateTime: time.Now(), ModificationDateTime: time.Now(), DataSource: datasource,
-			}
-			return transfer, identifier
-		}); err != nil {
-			return datasets.DataImportReport{}, err
-		}
-	}
 
 	//// Routes / Services ////
 	g.ctdfServices = map[string]*ctdf.Service{}

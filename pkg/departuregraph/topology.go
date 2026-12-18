@@ -68,6 +68,36 @@ func (d *graphData) topologyReady() bool {
 	return d.validTopologyLocked()
 }
 
+// installTopologyLocked transfers a staged topology into the live graph's
+// string table. Stop and transfer indices refer only to the staged stop array.
+func (d *graphData) installTopologyLocked(staged *graphData) {
+	remapStop := func(id stringID) stringID { return d.internStop(staged.stringView(id)) }
+	remap := func(id stringID) stringID { return d.intern(staged.stringView(id)) }
+	for i := range staged.Stops {
+		staged.Stops[i].PrimaryRef = remapStop(staged.Stops[i].PrimaryRef)
+	}
+	for i := range staged.StopIdentifiers {
+		staged.StopIdentifiers[i].Identifier = remapStop(staged.StopIdentifiers[i].Identifier)
+	}
+	sort.Slice(staged.StopIdentifiers, func(i, j int) bool {
+		return staged.StopIdentifiers[i].Identifier < staged.StopIdentifiers[j].Identifier
+	})
+	for i := range staged.StopAliases {
+		staged.StopAliases[i] = remapStop(staged.StopAliases[i])
+	}
+	for i := range staged.TransferRestrictions {
+		r := &staged.TransferRestrictions[i]
+		r.FromRouteRef, r.ToRouteRef = remap(r.FromRouteRef), remap(r.ToRouteRef)
+		r.FromTripRef, r.ToTripRef = remap(r.FromTripRef), remap(r.ToTripRef)
+	}
+	d.Stops, d.StopIdentifiers, d.StopGrid = staged.Stops, staged.StopIdentifiers, staged.StopGrid
+	d.StopAliasOffsets, d.StopAliases = staged.StopAliasOffsets, staged.StopAliases
+	d.TransferOffsets, d.Transfers, d.TransferRestrictions = staged.TransferOffsets, staged.Transfers, staged.TransferRestrictions
+	d.TopologyReady = staged.TopologyReady
+	d.buildStopIndexByStringIDLocked()
+	d.rebuildIncomingJourneyStateStopsLocked()
+}
+
 func (d *graphData) validTopologyLocked() bool {
 	return d.TopologyReady && len(d.Stops) > 0 && len(d.StopIdentifiers) > 0 &&
 		len(d.TransferOffsets) == len(d.Stops)+1 &&

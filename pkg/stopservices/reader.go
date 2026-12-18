@@ -40,6 +40,39 @@ func CurrentRevision(ctx context.Context, db *mongo.Database) (int64, bool, erro
 	return state.EventRevision, stateIsCurrent(state), nil
 }
 
+// JourneyWriteRevisions reports writes to the live journey collection, without
+// depending on whether the stop-service materialization has been built.
+type JourneyWriteRevisions struct {
+	EventRevision int64
+	FullRevision  int64
+	Datasets      map[string]int64
+	Active        bool
+}
+
+func ReadJourneyWriteRevisions(ctx context.Context, db *mongo.Database) (JourneyWriteRevisions, error) {
+	result := JourneyWriteRevisions{Datasets: map[string]int64{}}
+	if db == nil {
+		return result, errors.New("stop-service database is nil")
+	}
+	state, err := readState(ctx, db)
+	if errors.Is(err, ErrUnbuilt) {
+		return result, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	result.EventRevision, result.FullRevision = state.EventRevision, state.FullRevision
+	result.Active = state.FullActiveWriters != 0
+	for _, source := range state.Sources {
+		if source.Dataset == "" || excluded(source.Dataset) {
+			continue
+		}
+		result.Datasets[source.Dataset] = source.Revision
+		result.Active = result.Active || source.ActiveWriters != 0
+	}
+	return result, nil
+}
+
 // CurrentStopRefs returns the stop references present in the current published
 // static service view, a deterministic membership hash, and its event revision.
 // The source revision is checked again after the scan so callers never treat a

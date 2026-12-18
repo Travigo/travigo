@@ -58,15 +58,16 @@ func TestRetiredDatasetDeletionStopsOnWriteFailure(t *testing.T) {
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = previousDB })
 
-		mt.AddMockResponses(mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "delete failed"}))
+		success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1})
+		mt.AddMockResponses(success, success, success, success, mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "delete failed"}), success, success, success, success)
 		if err := deleteRetiredDatasetData(mt.Context(), []string{"retired-feed"}); err == nil {
 			mt.Fatal("expected deletion to return the write failure")
 		}
 		events := mt.GetAllStartedEvents()
-		if len(events) != 1 || events[0].Command.Lookup("delete").StringValue() != "stops_raw" {
-			mt.Fatalf("expected only the failed stops_raw deletion, got %v", events)
+		if len(events) != 9 || events[4].Command.Lookup("delete").StringValue() != "stops_raw" {
+			mt.Fatalf("expected quarantine followed by failed stops_raw deletion, got %v", events)
 		}
-		filter := events[0].Command.Lookup("deletes", "0", "q").Document()
+		filter := events[4].Command.Lookup("deletes", "0", "q").Document()
 		ids, err := filter.Lookup("datasource.datasetid", "$in").Array().Values()
 		if err != nil || len(ids) != 1 || ids[0].StringValue() != "retired-feed" {
 			mt.Fatalf("unexpected deletion filter %s", filter)
@@ -84,12 +85,16 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 		const retiredID = "retired-feed"
 		retiredKey := fmt.Sprintf("%x", sha256.Sum256([]byte(retiredID)))
 		retainedKey := fmt.Sprintf("%x", sha256.Sum256([]byte("retained-feed")))
-		success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
+		success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1})
 		nothingDeleted := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 0})
 		mt.AddMockResponses(
+			success, success, success, success, // acquire and mark journey and transfer inputs
 			nothingDeleted, nothingDeleted, nothingDeleted, nothingDeleted, nothingDeleted,
-			success,                        // imported GTFS transfers
-			nothingDeleted, nothingDeleted, // raw and published journeys
+			success,                   // imported GTFS transfers
+			nothingDeleted,            // raw journeys
+			success,                   // advance direct transfers
+			success, success, success, // establish the journey write marker
+			nothingDeleted, success, // published journeys and finish the marker
 			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+stopservices.StateCollectionName, mtest.FirstBatch,
 				bson.D{{Key: "eventRevision", Value: int64(5)}, {Key: "sources", Value: bson.M{
 					retiredKey:  bson.M{"dataset": retiredID, "generation": "old", "activeWriters": 1},
@@ -99,6 +104,7 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".journey_tracks", mtest.FirstBatch),
 			nothingDeleted, nothingDeleted,
 			success, success, // transfer and stop index rebuild checkpoints
+			success, success, success, success, // finish journey and retain transfer quarantine
 		)
 		if err := deleteRetiredDatasetData(mt.Context(), []string{retiredID}); err != nil {
 			mt.Fatal(err)
@@ -113,6 +119,9 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 				deletedTransfers = id == retiredID
 			case event.CommandName == "update" && event.Command.Lookup("update").StringValue() == stopservices.StateCollectionName:
 				update := event.Command.Lookup("updates", "0", "u").Document()
+				if _, err := update.LookupErr("$unset"); err != nil {
+					continue // Source-write marker updates precede retirement.
+				}
 				fields, err := update.Lookup("$unset").Document().Elements()
 				if err != nil || len(fields) != 1 || fields[0].Key() != "sources."+retiredKey {
 					mt.Fatalf("unexpected manifest retirement: %s", update)
@@ -126,12 +135,12 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 		if !deletedTransfers || !withdrewGeneration {
 			mt.Fatalf("retirement missed imported transfers or stop-services: transfers=%t stop-services=%t", deletedTransfers, withdrewGeneration)
 		}
-		checkpoint := events[len(events)-2].Command.Lookup("updates", "0").Document()
+		checkpoint := events[len(events)-6].Command.Lookup("updates", "0").Document()
 		if checkpoint.Lookup("q", "dataset").StringValue() != datasetversion.StopTransfersDataset ||
 			checkpoint.Lookup("u", "$max", "rebuildafter").DateTime() == 0 {
 			mt.Fatalf("expected a durable stop-transfer rebuild request, got %s", checkpoint)
 		}
-		checkpoint = events[len(events)-1].Command.Lookup("updates", "0").Document()
+		checkpoint = events[len(events)-5].Command.Lookup("updates", "0").Document()
 		if checkpoint.Lookup("q", "dataset").StringValue() != datasetversion.LinkerDataset("stop") ||
 			checkpoint.Lookup("u", "$max", "stopindexrebuildafter").DateTime() == 0 {
 			mt.Fatalf("expected a durable stop index rebuild request, got %s", checkpoint)

@@ -262,8 +262,17 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 		return PlanResponse{}, ErrGraphNotReady
 	}
 	data := g.current.Load()
-	data.mu.RLock()
+	if _, versioned := g.loader.(versionedLoader); versioned {
+		if !data.mu.TryRLock() {
+			return PlanResponse{}, ErrGraphNotReady
+		}
+	} else {
+		data.mu.RLock()
+	}
 	defer data.mu.RUnlock()
+	if _, versioned := g.loader.(versionedLoader); versioned && !data.VersionsReady {
+		return PlanResponse{}, ErrGraphNotReady
+	}
 	if !data.TopologyReady || !data.StaticRoutingReady || len(data.Stops) == 0 || len(data.TransferOffsets) != len(data.Stops)+1 || len(data.JourneyPatterns) != len(data.Journeys) || data.DepartureBuckets == nil {
 		return PlanResponse{}, ErrGraphNotReady
 	}

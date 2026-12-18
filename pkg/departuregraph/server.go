@@ -17,22 +17,30 @@ type Server struct {
 		Plan(context.Context, PlanRequest) (PlanResponse, error)
 	}
 	stats             func() Stats
+	liveReady         func(context.Context) error
 	requests          *requestTracker
 	planRequests      *requestTracker
 	departureRequests *requestTracker
 }
 
 func NewServer(graph *Graph) *Server {
-	return &Server{
+	server := &Server{
 		graph: graph, planner: graph, stats: graph.Stats,
 		requests: newRequestTracker(), planRequests: newRequestTracker(), departureRequests: newRequestTracker(),
 	}
+	if graph != nil {
+		if checker, ok := graph.loader.(interface{ checkLiveDepartures(context.Context) error }); ok {
+			server.liveReady = checker.checkLiveDepartures
+		}
+	}
+	return server
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", s.handleLive)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /readyz", s.handleReady)
 	mux.HandleFunc("GET /v1/stats", s.handleStats)
 	mux.HandleFunc("POST "+departuresPath, s.handleDepartures)
 	mux.HandleFunc("POST "+plansPath, s.handlePlans)
@@ -86,6 +94,25 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	writeGraphJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// Boards can read live departures while the graph builds. Keep the service
+// reachable during that period when MongoDB can serve those requests.
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	stats := s.stats()
+	if stats.TopologyReady && stats.StaticRoutingReady && stats.ServingToday {
+		writeGraphJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		return
+	}
+	if s.liveReady != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		if err := s.liveReady(ctx); err == nil {
+			writeGraphJSON(w, http.StatusOK, map[string]string{"status": "live departures"})
+			return
+		}
+	}
+	writeGraphJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "building"})
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, _ *http.Request) {

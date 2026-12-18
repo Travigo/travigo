@@ -28,6 +28,11 @@ import (
 // ErrDatasetSourceNotFound marks a configured dataset source that returned HTTP 404.
 var ErrDatasetSourceNotFound = errors.New("dataset source missing (HTTP 404)")
 
+type datasetVersionWithGraphState struct {
+	ctdf.DatasetVersion  `bson:",inline"`
+	GraphTransferPending string `bson:"departuregraphtransferpending"`
+}
+
 func publisherHTTPStatusError(operation string, statusCode int, status string) error {
 	if statusCode == http.StatusNotFound {
 		return fmt.Errorf("%s: unexpected HTTP status %s: %w", operation, status, ErrDatasetSourceNotFound)
@@ -80,12 +85,16 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	var version ctdf.DatasetVersion
-	err := database.GetCollection("dataset_versions").FindOne(ctx, bson.M{"dataset": dataset.Identifier}).Decode(&version)
+	var stored datasetVersionWithGraphState
+	err := database.GetCollection("dataset_versions").FindOne(ctx, bson.M{"dataset": dataset.Identifier}).Decode(&stored)
 	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 		return false, "", fmt.Errorf("load dataset version: %w", err)
 	}
 	versionFound := err == nil
+	version := stored.DatasetVersion
+	if versionFound && dataset.Format == datasets.DataSetFormatGTFSSchedule && stored.GraphTransferPending != "" {
+		forceImport = true
+	}
 	if versionFound && !forceImport {
 		forceImport, err = needsAssociationRefresh(ctx, dataset, &version)
 		if err != nil {

@@ -19,6 +19,10 @@ import (
 type snapshotFile struct {
 	Version                 int
 	WrittenAt               time.Time
+	DatasetVersions         map[string]datasetStamp // v11+
+	FullRevision            int64
+	TopologyVersion         topologyStamp
+	VersionsReady           bool
 	Strings                 []string // v1-v9
 	StringData              []byte   // v10+
 	StringOffsets           []uint32 // v10+
@@ -243,6 +247,10 @@ func (data *graphData) writeSnapshot(w io.Writer) error {
 	}
 	snapshot := snapshotFile{
 		Version:                 snapshotVersion,
+		DatasetVersions:         maps.Clone(data.DatasetVersions),
+		FullRevision:            data.FullRevision,
+		TopologyVersion:         data.TopologyVersion,
+		VersionsReady:           data.VersionsReady,
 		DatedServiceClocks:      true,
 		WrittenAt:               time.Now(),
 		StringData:              data.StringData,
@@ -318,6 +326,10 @@ func (g *Graph) restore(path string) error {
 	}
 
 	restored := &graphData{
+		DatasetVersions:         snapshot.DatasetVersions,
+		FullRevision:            snapshot.FullRevision,
+		TopologyVersion:         snapshot.TopologyVersion,
+		VersionsReady:           snapshot.VersionsReady,
 		StopIDs:                 map[string]stringID{"": 0},
 		StopIdentifiers:         snapshot.StopIdentifiers,
 		Stops:                   snapshot.Stops,

@@ -130,6 +130,7 @@ func buildStandaloneStopTransfers(config StopTransferBuildConfig) error {
 		RebuildAfter         time.Time `bson:"rebuildafter"`
 		StopServicesRevision int64     `bson:"stopservicesrevision"`
 		ServiceStopRefsHash  string    `bson:"servicestoprefshash"`
+		GraphPending         string    `bson:"departuregraphtransferpending"`
 	}
 	err := versions.FindOne(ctx, filter).Decode(&version)
 	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
@@ -157,7 +158,7 @@ func buildStandaloneStopTransfers(config StopTransferBuildConfig) error {
 			return fmt.Errorf("link stops after dataset retirement before rebuilding stop transfers")
 		}
 	}
-	stopSourcesChanged := len(changedDatasets) > 0 || version.StandaloneRules != rules
+	stopSourcesChanged := len(changedDatasets) > 0 || version.StandaloneRules != rules || version.GraphPending != ""
 
 	serviceRevision, servicesCurrent, err := stopservices.CurrentRevision(ctx, database.Instance.Database)
 	if err != nil {
@@ -231,60 +232,62 @@ func buildStandaloneStopTransfers(config StopTransferBuildConfig) error {
 	// If this database later rejoins a replica set, its previous incremental
 	// snapshots must be reconciled with any standalone writes, including a
 	// standalone refresh that failed partway through.
-	if version.IncrementalRules != "" {
-		if _, err := versions.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"fullrepair": true}}); err != nil {
+	return datasetversion.WithGraphChange(ctx, datasetversion.StopTransfersDataset, datasetversion.GraphTransfers, nil, func() error {
+		if version.IncrementalRules != "" {
+			if _, err := versions.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"fullrepair": true}}); err != nil {
+				return err
+			}
+		}
+		if err := writeStopTransfers(ctx, transfers, config); err != nil {
 			return err
 		}
-	}
-	if err := writeStopTransfers(ctx, transfers, config); err != nil {
-		return err
-	}
-	log.Info().Dur("duration", time.Since(phaseStart)).Msg("Stop transfer phase completed: write transfers")
+		log.Info().Dur("duration", time.Since(phaseStart)).Msg("Stop transfer phase completed: write transfers")
 
-	log.Info().
-		Int("stops", len(stops)).
-		Int("transfers", len(transfers)).
-		Int("max_distance_metres", config.MaxDistanceMetres).
-		Int("min_change_seconds", config.MinChangeSeconds).
-		Int("max_nearby_transfers_per_stop", config.MaxNearbyTransfersPerStop).
-		Int("worker_count", config.WorkerCount).
-		Float64("walk_speed_metres_per_second", config.WalkSpeedMetresPerSec).
-		Dur("duration", time.Since(start)).
-		Msg("Built Stop Transfers")
+		log.Info().
+			Int("stops", len(stops)).
+			Int("transfers", len(transfers)).
+			Int("max_distance_metres", config.MaxDistanceMetres).
+			Int("min_change_seconds", config.MinChangeSeconds).
+			Int("max_nearby_transfers_per_stop", config.MaxNearbyTransfersPerStop).
+			Int("worker_count", config.WorkerCount).
+			Float64("walk_speed_metres_per_second", config.WalkSpeedMetresPerSec).
+			Dur("duration", time.Since(start)).
+			Msg("Built Stop Transfers")
 
-	// lastmodified is also the source-version watermark used by ChangedDatasets.
-	// Anchor it before the source scan so an import that completes during this
-	// rebuild remains newer and is picked up by the next run. Subtract one
-	// millisecond to account for BSON date precision.
-	checkpointFields := bson.M{"lastmodified": buildStartedAt.Add(-time.Millisecond), "standalonerules": rules}
-	if serviceSnapshotCurrent {
-		checkpointFields["stopservicesrevision"] = serviceRevision
-		checkpointFields["servicestoprefshash"] = serviceStopRefsHash
-	} else {
-		// This graph was built without a stable service-stop filter. Force one
-		// filtered pass when the materialized view becomes current, even if its
-		// membership hash matches the last stable snapshot.
-		checkpointFields["servicestoprefshash"] = ""
-	}
-	if forceRebuild {
-		filter["rebuildafter"] = version.RebuildAfter
-		result, err := versions.UpdateOne(ctx, filter, bson.M{
-			"$set":   checkpointFields,
-			"$unset": bson.M{"rebuildafter": ""},
-		})
-		if err != nil {
-			return fmt.Errorf("save stop-transfer rebuild checkpoint: %w", err)
+		// lastmodified is also the source-version watermark used by ChangedDatasets.
+		// Anchor it before the source scan so an import that completes during this
+		// rebuild remains newer and is picked up by the next run. Subtract one
+		// millisecond to account for BSON date precision.
+		checkpointFields := bson.M{"lastmodified": buildStartedAt.Add(-time.Millisecond), "standalonerules": rules}
+		if serviceSnapshotCurrent {
+			checkpointFields["stopservicesrevision"] = serviceRevision
+			checkpointFields["servicestoprefshash"] = serviceStopRefsHash
+		} else {
+			// This graph was built without a stable service-stop filter. Force one
+			// filtered pass when the materialized view becomes current, even if its
+			// membership hash matches the last stable snapshot.
+			checkpointFields["servicestoprefshash"] = ""
 		}
-		if result.MatchedCount != 1 {
-			return fmt.Errorf("stop-transfer rebuild request changed during build")
+		if forceRebuild {
+			filter["rebuildafter"] = version.RebuildAfter
+			result, err := versions.UpdateOne(ctx, filter, bson.M{
+				"$set":   checkpointFields,
+				"$unset": bson.M{"rebuildafter": ""},
+			})
+			if err != nil {
+				return fmt.Errorf("save stop-transfer rebuild checkpoint: %w", err)
+			}
+			if result.MatchedCount != 1 {
+				return fmt.Errorf("stop-transfer rebuild request changed during build")
+			}
+			return nil
+		}
+		_, err = versions.UpdateOne(ctx, filter, bson.M{"$set": checkpointFields}, options.Update().SetUpsert(true))
+		if err != nil {
+			return fmt.Errorf("save stop-transfer build checkpoint: %w", err)
 		}
 		return nil
-	}
-	_, err = versions.UpdateOne(ctx, filter, bson.M{"$set": checkpointFields}, options.Update().SetUpsert(true))
-	if err != nil {
-		return fmt.Errorf("save stop-transfer build checkpoint: %w", err)
-	}
-	return nil
+	})
 }
 
 func checkpointStopServiceMembership(

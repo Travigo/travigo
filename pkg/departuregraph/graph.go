@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-const snapshotVersion = 10
+const snapshotVersion = 11
 
 const journeyUsesGTFSClock uint8 = 1 << 1
 
@@ -153,7 +153,12 @@ type graphData struct {
 	pendingGTFSClocks   []uint64
 	checkpointMu        sync.RWMutex
 	lastStats           atomic.Pointer[Stats]
+	fillGeneration      atomic.Uint64
 	rejectedJourneyDays uint64
+	DatasetVersions     map[string]datasetStamp
+	FullRevision        int64
+	TopologyVersion     topologyStamp
+	VersionsReady       bool
 
 	StringData              []byte
 	StringOffsets           []uint32
@@ -385,6 +390,9 @@ func (g *Graph) run(ctx context.Context, restored bool) {
 	}
 	if restored && g.current.Load().coversRolling(time.Now(), g.config.DaysBehind, g.config.DaysAhead) {
 		delay = g.config.RefreshInterval
+		if _, ok := g.loader.(versionedLoader); ok {
+			delay = min(delay, datasetVersionCheckInterval)
+		}
 	}
 	if delay > 0 {
 		timer := time.NewTimer(delay)
@@ -425,14 +433,20 @@ func (g *Graph) waitAfterBuild(err error, duration time.Duration) time.Duration 
 	if err != nil {
 		return g.config.RetryInterval
 	}
-	return g.config.RefreshInterval - duration
+	wait := g.config.RefreshInterval - duration
+	if _, ok := g.loader.(versionedLoader); ok {
+		return min(wait, datasetVersionCheckInterval)
+	}
+	return wait
 }
 
 type pendingStopFill struct {
-	fillKey   string
-	day       dayKey
-	canonical string
-	journeys  []*ctdf.Journey
+	data       *graphData
+	generation uint64
+	fillKey    string
+	day        dayKey
+	canonical  string
+	journeys   []*ctdf.Journey
 }
 
 func (g *Graph) JourneysForStop(ctx context.Context, stop *ctdf.Stop, serviceDate time.Time) ([]*ctdf.Journey, error) {
@@ -457,6 +471,18 @@ func (g *Graph) journeysForStopWindow(ctx context.Context, stop *ctdf.Stop, serv
 	if len(stopRefs) == 0 {
 		return nil, nil
 	}
+	if _, versioned := g.loader.(versionedLoader); versioned {
+		if !data.mu.TryRLock() {
+			journeys, err := g.loader.LoadStopJourneys(ctx, stopRefs, serviceDate)
+			return filterJourneyWindow(journeys, stopRefs, serviceDate, notBefore, limit), err
+		}
+		ready := data.VersionsReady
+		data.mu.RUnlock()
+		if !ready {
+			journeys, err := g.loader.LoadStopJourneys(ctx, stopRefs, serviceDate)
+			return filterJourneyWindow(journeys, stopRefs, serviceDate, notBefore, limit), err
+		}
+	}
 	canonical := stop.PrimaryIdentifier
 	if canonical == "" {
 		canonical = stopRefs[0]
@@ -467,8 +493,12 @@ func (g *Graph) journeysForStopWindow(ctx context.Context, stop *ctdf.Stop, serv
 		return data.materializeStopWindow(day, stopRefs, notBefore, limit), nil
 	}
 
-	fillKey := strconv.Itoa(int(day)) + "\x00" + canonical
+	generation := data.fillGeneration.Load()
+	fillKey := fmt.Sprintf("%p/%d/%d\x00%s", data, generation, day, canonical)
 	if pending, exists := g.pending.Load(fillKey); exists {
+		if data.fillGeneration.Load() != generation {
+			return g.journeysForStopWindow(ctx, stop, serviceDate, notBefore, limit)
+		}
 		return filterJourneyWindow(pending.(*pendingStopFill).journeys, stopRefs, serviceDate, notBefore, limit), nil
 	}
 
@@ -493,10 +523,12 @@ func (g *Graph) journeysForStopWindow(ctx context.Context, stop *ctdf.Stop, serv
 			return nil, fillErr
 		}
 		pending := &pendingStopFill{
-			fillKey:   fillKey,
-			day:       day,
-			canonical: canonical,
-			journeys:  journeys,
+			data:       data,
+			generation: generation,
+			fillKey:    fillKey,
+			day:        day,
+			canonical:  canonical,
+			journeys:   journeys,
 		}
 		g.pending.Store(fillKey, pending)
 		g.enqueuePendingStopFill(pending)
@@ -504,6 +536,9 @@ func (g *Graph) journeysForStopWindow(ctx context.Context, stop *ctdf.Stop, serv
 	})
 	if err != nil {
 		return nil, err
+	}
+	if g.current.Load() != data || data.fillGeneration.Load() != generation {
+		return g.journeysForStopWindow(ctx, stop, serviceDate, notBefore, limit)
 	}
 	if value != nil {
 		return filterJourneyWindow(value.(*pendingStopFill).journeys, stopRefs, serviceDate, notBefore, limit), nil
@@ -561,6 +596,14 @@ func (g *Graph) applyPendingStopFill(pending *pendingStopFill) {
 		g.beforeApplyLazyFill()
 	}
 	active := g.current.Load()
+	if pending.data != nil && pending.data != active {
+		return
+	}
+	active.checkpointMu.RLock()
+	defer active.checkpointMu.RUnlock()
+	if pending.generation != active.fillGeneration.Load() {
+		return
+	}
 	if active.stopComplete(pending.day, pending.canonical) {
 		return
 	}
@@ -582,7 +625,7 @@ func (g *Graph) applyPendingStopFill(pending *pendingStopFill) {
 		Msg("Departure graph filled requested stop")
 }
 
-func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) (err error) {
+func (g *Graph) rebuildRollingData(ctx context.Context, now time.Time) (err error) {
 	g.snapshotRevision.Add(1)
 	dates := rollingDates(now, g.config.DaysBehind, g.config.DaysAhead)
 	next := g.current.Load()
@@ -669,11 +712,6 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) (err error) {
 	}
 	next.completeRollingScan(dates)
 
-	if g.config.SnapshotPath != "" {
-		if snapshotErr := g.saveTracked(g.config.SnapshotPath, next); snapshotErr != nil {
-			log.Error().Err(snapshotErr).Str("path", g.config.SnapshotPath).Msg("Departure graph snapshot save failed")
-		}
-	}
 	stats := next.stats()
 	if stats.RejectedJourneyDays > 0 {
 		log.Warn().Uint64("rejected_journey_days", stats.RejectedJourneyDays).Msg("Departure graph has rejected journey-days with invalid path times")
@@ -712,7 +750,8 @@ func (d *graphData) hasCompleteDays() bool {
 func (d *graphData) snapshotComplete() bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	return d.validTopologyLocked() && d.StaticRoutingReady && len(d.CompleteDays) > 0 && len(d.ScanDays) == 0
+	return d.validTopologyLocked() && d.StaticRoutingReady && len(d.CompleteDays) > 0 && len(d.ScanDays) == 0 &&
+		(d.DatasetVersions == nil || d.VersionsReady)
 }
 
 func (d *graphData) scanState(dates []time.Time) (configured bool, matching bool, cursor string, processed int64, active int64) {
@@ -851,6 +890,10 @@ func clipExact[T any](values []T) []T {
 }
 
 func (d *graphData) compactRollingDaysLocked(keepDays map[dayKey]bool) map[bucketKey]struct{} {
+	return d.compactRollingDaysExcludingLocked(keepDays, 0, nil)
+}
+
+func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, discardBefore int, discardDatasets map[string]struct{}) map[bucketKey]struct{} {
 	if len(d.Journeys) == 0 {
 		d.pruneEmptyDayMapsLocked(keepDays)
 		return nil
@@ -891,6 +934,13 @@ func (d *graphData) compactRollingDaysLocked(keepDays map[dayKey]bool) map[bucke
 				}
 				word &= word - 1
 			}
+		}
+	}
+	// Replacement records are appended after discardBefore. Remove the old
+	// generation even when its primary identifiers also occur in the new one.
+	for index := 0; index < discardBefore; index++ {
+		if _, discard := discardDatasets[d.stringView(d.Journeys[index].DatasetID)]; discard {
+			active[index] = false
 		}
 	}
 
@@ -1025,6 +1075,7 @@ func (d *graphData) compactRollingDaysLocked(keepDays map[dayKey]bool) map[bucke
 		if count := uint32(len(newFlat)) - start; count > 0 {
 			newKey := bucketKey{Day: oldKey.Day, StopRef: remapStr(oldKey.StopRef)}
 			newBuckets[newKey] = departureBucket{DepartureStart: start, DepartureCount: count}
+			mergedBuckets[newKey] = struct{}{}
 		}
 	}
 	d.DepartureBuckets = newBuckets
@@ -1345,13 +1396,7 @@ func (d *graphData) internStop(value string) stringID {
 // ensureBuildIndexesLocked restores the large lookup maps only when a sealed
 // generation must accept a lazy fill or continue a later rolling build.
 func (d *graphData) ensureBuildIndexesLocked() {
-	if d.StringIDs == nil {
-		count := d.stringCount()
-		d.StringIDs = make(map[string]stringID, count)
-		for index := 0; index < count; index++ {
-			d.StringIDs[d.stringView(stringID(index))] = stringID(index)
-		}
-	}
+	d.ensureStringIndexLocked()
 	if d.JourneyIDs == nil {
 		d.JourneyIDs = make(map[journeyKey]journeyID, len(d.Journeys))
 		for index, journey := range d.Journeys {
@@ -1378,6 +1423,16 @@ func (d *graphData) ensureBuildIndexesLocked() {
 	}
 	if d.Departures == nil {
 		d.Departures = map[bucketKey][]departureEntry{}
+	}
+}
+
+func (d *graphData) ensureStringIndexLocked() {
+	if d.StringIDs == nil {
+		count := d.stringCount()
+		d.StringIDs = make(map[string]stringID, count)
+		for index := 0; index < count; index++ {
+			d.StringIDs[d.stringView(stringID(index))] = stringID(index)
+		}
 	}
 }
 
@@ -1452,9 +1507,7 @@ func (d *graphData) setJourneyOnDayLocked(day dayKey, id journeyID) {
 	words := d.DayJourneyBits[day]
 	word := int(id) >> 6
 	if word >= len(words) {
-		grown := make([]uint64, word+1)
-		copy(grown, words)
-		words = grown
+		words = append(words, make([]uint64, word+1-len(words))...)
 	}
 	words[word] |= 1 << uint(id&63)
 	d.DayJourneyBits[day] = words
@@ -1954,6 +2007,8 @@ func (d *graphData) materializeJourney(id journeyID) *ctdf.Journey {
 }
 
 type Stats struct {
+	DatasetVersions     int
+	VersionsReady       bool
 	Strings             int
 	Stops               int
 	StopIdentifiers     int
@@ -1979,6 +2034,10 @@ func (g *Graph) Stats() Stats {
 		return Stats{}
 	}
 	stats := g.current.Load().stats()
+	if _, versioned := g.loader.(versionedLoader); versioned && !stats.VersionsReady {
+		stats.StaticRoutingReady = false
+		stats.ServingToday = false
+	}
 	stats.Lookups = g.metrics.lookupStats()
 	stats.BackgroundBuild = g.metrics.build.stats()
 	stats.Snapshot = g.metrics.snapshot.stats()
@@ -1998,6 +2057,8 @@ func (d *graphData) stats() Stats {
 	}
 	defer d.mu.RUnlock()
 	stats := Stats{
+		DatasetVersions:     len(d.DatasetVersions),
+		VersionsReady:       d.VersionsReady,
 		Strings:             d.stringCount(),
 		Stops:               len(d.Stops),
 		StopIdentifiers:     len(d.StopIdentifiers),

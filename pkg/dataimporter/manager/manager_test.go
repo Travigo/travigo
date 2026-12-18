@@ -2,6 +2,8 @@ package manager
 
 import (
 	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +111,58 @@ func TestImportScheduleSkipsMatchingPublisherVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPendingGTFSTransfersBypassFreshDatasetSkip(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("retry quarantined feed", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "lastmodified", Value: time.Now()},
+				{Key: "departuregraphtransferpending", Value: "failed:active:old"}}))
+		err := ImportDataset(&datasets.DataSet{
+			Identifier: "feed", Format: datasets.DataSetFormatGTFSSchedule,
+			Source: filepath.Join(mt.TempDir(), "missing.zip"), RefreshInterval: 24 * time.Hour,
+		}, false, false)
+		if err == nil {
+			mt.Fatal("pending transfer import was skipped")
+		}
+	})
+}
+
+func TestPreparePendingGTFSTransfersBypassesAllSourceSkips(t *testing.T) {
+	const payload = "same feed"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") != "" {
+			t.Error("pending publication must use an unconditional request")
+		}
+		_, _ = io.WriteString(w, payload)
+	}))
+	defer server.Close()
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("pending feed", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		sum := sha256.Sum256([]byte(payload))
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "lastmodified", Value: time.Now()},
+				{Key: "hash", Value: hex.EncodeToString(sum[:])}, {Key: "etag", Value: "old"},
+				{Key: "departuregraphtransferpending", Value: "failed:active:old"}}))
+		file, err := os.Create(filepath.Join(mt.TempDir(), "feed"))
+		if err != nil {
+			mt.Fatal(err)
+		}
+		defer file.Close()
+		ready, _, err := PrepareDatasetSource(mt.Context(), &datasets.DataSet{
+			Identifier: "feed", Format: datasets.DataSetFormatGTFSSchedule, Source: server.URL, RefreshInterval: 24 * time.Hour,
+		}, false, file)
+		if err != nil || !ready {
+			mt.Fatalf("pending source ready=%t err=%v", ready, err)
+		}
+	})
 }
 
 func TestFilterImportReportOnlyIncludesSupportedObjects(t *testing.T) {

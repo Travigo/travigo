@@ -52,34 +52,51 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 			return err
 		}
 	} else {
-		dropCollection(stagingCollectionName)
-		defer dropCollection(stagingCollectionName)
-		if journeys {
-			if err := database.EnsureJourneyCollection(ctx, stagingCollectionName); err != nil {
-				return err
-			}
-		}
-
-		if err := copyCollection(rawCollectionName, stagingCollectionName); err != nil {
-			return err
-		}
-		if err := runJourneySourceWrite(ctx, func() error {
-			if err := copyCollection(stagingCollectionName, liveCollectionName); err != nil {
-				return err
-			}
+		stageAndPublish := func() error {
+			dropCollection(stagingCollectionName)
+			defer dropCollection(stagingCollectionName)
 			if journeys {
+				if err := database.EnsureJourneyCollection(ctx, stagingCollectionName); err != nil {
+					return err
+				}
+			}
+			if err := copyCollection(rawCollectionName, stagingCollectionName); err != nil {
+				return err
+			}
+			publish := func() error {
+				if err := copyCollection(stagingCollectionName, liveCollectionName); err != nil {
+					return err
+				}
+				if !journeys {
+					return nil
+				}
 				return database.EnsureJourneyCollection(ctx, liveCollectionName)
 			}
-			return nil
-		}); err != nil {
+			if journeys {
+				return runJourneySourceWrite(ctx, publish)
+			}
+			return publish()
+		}
+		if journeys {
+			return datasetversion.WithGraphChange(ctx, linkerDataset, datasetversion.GraphJourneys, nil, func() error {
+				if err := stageAndPublish(); err != nil {
+					return err
+				}
+				return datasetversion.Upsert(ctx, ctdf.DatasetVersion{Dataset: linkerDataset, LastModified: time.Now()})
+			})
+		}
+		if err := stageAndPublish(); err != nil {
 			return err
 		}
 	}
 
-	return datasetversion.Upsert(ctx, ctdf.DatasetVersion{
+	if err := datasetversion.Upsert(ctx, ctdf.DatasetVersion{
 		Dataset:      linkerDataset,
 		LastModified: time.Now(),
-	})
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // runJourneySourceWrite brackets changes to the published journey collection
@@ -124,21 +141,16 @@ func publishUpdatedDatasets(ctx context.Context, rawCollectionName, liveCollecti
 	log.Info().Int("datasets", len(pending)).Msg("Publishing changed journey datasets without staging")
 	for _, version := range pending {
 		log.Info().Str("dataset", version.Dataset).Time("version", version.LastModified).Msg("Publishing journey dataset")
-		deleted, err := publishJourneyDataset(ctx, rawCollection, liveCollection, version.Dataset)
-		if err != nil {
-			return fmt.Errorf("publish journey dataset %s: %w", version.Dataset, err)
-		}
-
-		// Save the observed source version, so an import that finished during
-		// publication is still picked up on the next run.
-		result, err := versions.UpdateMany(ctx, bson.M{"dataset": version.Dataset}, bson.M{
+		var deleted int64
+		err := datasetversion.WithGraphChange(ctx, version.Dataset, datasetversion.GraphJourneys, bson.M{
 			"$max": bson.M{"publishedjourneysversion": version.LastModified},
+		}, func() error {
+			var err error
+			deleted, err = publishJourneyDataset(ctx, rawCollection, liveCollection, version.Dataset)
+			return err
 		})
 		if err != nil {
-			return fmt.Errorf("checkpoint journey dataset %s: %w", version.Dataset, err)
-		}
-		if result.MatchedCount == 0 {
-			return fmt.Errorf("checkpoint journey dataset %s: source version disappeared", version.Dataset)
+			return fmt.Errorf("publish journey dataset %s: %w", version.Dataset, err)
 		}
 		log.Info().Str("dataset", version.Dataset).Int64("deleted", deleted).Msg("Published journey dataset")
 	}
@@ -146,9 +158,10 @@ func publishUpdatedDatasets(ctx context.Context, rawCollectionName, liveCollecti
 }
 
 func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, linkerDataset string) ([]ctdf.DatasetVersion, error) {
-	cursor, err := versions.Find(ctx, bson.M{"dataset": bson.M{"$nin": []string{"", linkerDataset}}},
+	cursor, err := versions.Find(ctx, bson.M{"dataset": bson.M{"$nin": []string{"", linkerDataset, datasetversion.GraphRetirementDataset}}},
 		options.Find().SetProjection(bson.M{
 			"dataset": 1, "lastmodified": 1, "rawjourneysmodified": 1, "publishedjourneysversion": 1,
+			"departuregraphjourneypending": 1,
 		}),
 	)
 	if err != nil {
@@ -158,14 +171,19 @@ func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, lin
 
 	pendingByDataset := map[string]ctdf.DatasetVersion{}
 	for cursor.Next(ctx) {
-		var version ctdf.DatasetVersion
-		if err := cursor.Decode(&version); err != nil {
+		var row struct {
+			ctdf.DatasetVersion `bson:",inline"`
+			GraphPending        string `bson:"departuregraphjourneypending"`
+		}
+		if err := cursor.Decode(&row); err != nil {
 			return nil, fmt.Errorf("decode journey dataset version: %w", err)
 		}
+		version := row.DatasetVersion
 		if version.RawJourneysModified.After(version.LastModified) {
 			version.LastModified = version.RawJourneysModified
 		}
-		if version.Dataset == "" || !version.LastModified.After(version.PublishedJourneysVersion) {
+		if version.Dataset == "" || version.LastModified.IsZero() ||
+			(row.GraphPending == "" && !version.LastModified.After(version.PublishedJourneysVersion)) {
 			continue
 		}
 		if version.LastModified.After(pendingByDataset[version.Dataset].LastModified) {

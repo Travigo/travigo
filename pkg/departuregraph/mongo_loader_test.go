@@ -2,6 +2,7 @@ package departuregraph
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,11 +10,139 @@ import (
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/stopservices"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
+
+func TestMongoPublicationVersionsUsePublishedCheckpoints(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("stable publication", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		state := bson.D{{Key: "_id", Value: "static"}, {Key: "eventRevision", Value: int64(8)}, {Key: "fullRevision", Value: int64(2)},
+			{Key: "sources", Value: bson.M{"key": bson.M{"dataset": "feed-a", "revision": int64(4)}}}}
+		published := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+		states := mt.DB.Name() + "." + stopservices.StateCollectionName
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, states, mtest.FirstBatch, state),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+				bson.D{{Key: "dataset", Value: "feed-a"}, {Key: "publishedjourneysversion", Value: published}, {Key: "lastmodified", Value: published.Add(time.Hour)}},
+				bson.D{{Key: "dataset", Value: "linker-stops"}, {Key: "lastmodified", Value: published}},
+				bson.D{{Key: "dataset", Value: "stop-transfers"}, {Key: "lastmodified", Value: published.Add(time.Minute)}}),
+			mtest.CreateCursorResponse(0, states, mtest.FirstBatch, state),
+		)
+		got, err := (MongoLoader{}).publicationVersions(context.Background())
+		if err != nil || got.FullRevision != 2 || got.EventRevision != 8 || len(got.Datasets) != 1 ||
+			got.Datasets["feed-a"] != (datasetStamp{Published: published.UnixMilli(), WriteRevision: 4}) ||
+			got.Topology != (topologyStamp{Stops: published.UnixMilli(), Transfers: published.Add(time.Minute).UnixMilli()}) {
+			mt.Fatalf("versions = %+v, err=%v", got, err)
+		}
+	})
+	mt.Run("active publication", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+"."+stopservices.StateCollectionName, mtest.FirstBatch,
+			bson.D{{Key: "_id", Value: "static"}, {Key: "fullActiveWriters", Value: int64(1)}}))
+		if _, err := (MongoLoader{}).publicationVersions(context.Background()); !errors.Is(err, errPublicationBusy) {
+			mt.Fatalf("expected busy publication, got %v", err)
+		}
+	})
+	mt.Run("failed journey publication remains quarantined", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+"."+stopservices.StateCollectionName, mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+				bson.D{{Key: "dataset", Value: "linker-journeys"}, {Key: "departuregraphjourneypending", Value: "failed"}}),
+		)
+		if _, err := (MongoLoader{}).publicationVersions(context.Background()); !errors.Is(err, errPublicationBusy) {
+			mt.Fatalf("expected quarantined publication, got %v", err)
+		}
+	})
+}
+
+func TestMongoTopologyFenceRejectsIncompletePublications(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("stop linker active", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".linked_stop_change_state", mtest.FirstBatch,
+			bson.D{{Key: "building", Value: true}}))
+		if _, err := (MongoLoader{}).topologyFence(context.Background()); !errors.Is(err, errPublicationBusy) {
+			mt.Fatalf("expected busy stop linker, got %v", err)
+		}
+	})
+	mt.Run("dirty transfer origins", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".linked_stop_change_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".stop_transfer_build_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".stop_transfer_dirty_origins", mtest.FirstBatch, bson.D{{Key: "_id", Value: "stop-a"}}),
+		)
+		if _, err := (MongoLoader{}).topologyFence(context.Background()); !errors.Is(err, errPublicationBusy) {
+			mt.Fatalf("expected dirty transfers, got %v", err)
+		}
+	})
+	mt.Run("standalone checkpoint supersedes incremental full repair", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".linked_stop_change_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".stop_transfer_build_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+				bson.D{{Key: "fullrepair", Value: true}, {Key: "standalonerules", Value: "current"}, {Key: "departuregraphdirecttransfers", Value: int64(4)}}),
+		)
+		if _, err := (MongoLoader{}).topologyFence(context.Background()); err != nil {
+			mt.Fatalf("completed standalone build blocked topology: %v", err)
+		}
+	})
+	mt.Run("interrupted incremental repair", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".linked_stop_change_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".stop_transfer_build_state", mtest.FirstBatch),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+				bson.D{{Key: "fullrepair", Value: true}}),
+		)
+		if _, err := (MongoLoader{}).topologyFence(context.Background()); !errors.Is(err, errPublicationBusy) {
+			mt.Fatalf("expected incomplete repair to be blocked, got %v", err)
+		}
+	})
+}
+
+func TestMongoDatasetScanIsScoped(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("dataset filter", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch))
+		if err := (MongoLoader{}).scanDatasetJourneys(context.Background(), "feed-a", []time.Time{time.Now()}, func(*ctdf.Journey) error { return nil }); err != nil {
+			mt.Fatal(err)
+		}
+		command := mt.GetStartedEvent().Command
+		filter := command.Lookup("filter").Document()
+		if filter.Lookup("datasource.datasetid").StringValue() != "feed-a" {
+			mt.Fatalf("unexpected filter %s", filter)
+		}
+		if _, err := command.LookupErr("sort"); err == nil {
+			mt.Fatal("scoped dataset scan unnecessarily sorts")
+		}
+	})
+}
 
 func TestMongoJourneyRepairResolvesStoredZeroTimes(t *testing.T) {
 	journey := &ctdf.Journey{PrimaryIdentifier: "journey-1", Calls: ctdf.JourneyCallsFromLegs(

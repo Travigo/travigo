@@ -139,14 +139,21 @@ func ImportDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	return importDataset(dataset, forceImport, skipCleanup, "", "")
 }
 
-func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool, sourceOverride string, overrideETag string) error {
+func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool, sourceOverride string, overrideETag string) (result error) {
 	importStartedAt := time.Now()
 	isNetExSchedule := dataset.Format == datasets.DataSetFormatNetExSchedule
 	datasetVersionCollection := database.GetCollection("dataset_versions")
 	datasetImportReportCollection := database.GetCollection("dataset_import_reports")
 
 	var existingDatasetVersion *ctdf.DatasetVersion
-	datasetVersionCollection.FindOne(context.Background(), bson.M{"dataset": dataset.Identifier}).Decode(&existingDatasetVersion)
+	var existing datasetVersionWithGraphState
+	if err := datasetVersionCollection.FindOne(context.Background(), bson.M{"dataset": dataset.Identifier}).Decode(&existing); err == nil {
+		existingDatasetVersion = &existing.DatasetVersion
+		if dataset.Format == datasets.DataSetFormatGTFSSchedule && existing.GraphTransferPending != "" {
+			// A failed transfer import must run even when the feed is unchanged.
+			forceImport = true
+		}
+	}
 
 	if existingDatasetVersion != nil && !forceImport {
 		refresh, err := needsAssociationRefresh(context.Background(), dataset, existingDatasetVersion)
@@ -426,6 +433,8 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	}
 
 	var txcBlocks journeyblocks.Index
+	var transferFiles []string
+	var hasGTFSSchedule bool
 	for i, sourceFileReader := range sourceFileReaders {
 		format, err := createDatasetFormat(dataset)
 		if err != nil {
@@ -448,6 +457,12 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		importReport, err := format.Import(*dataset, datasource)
 		if err != nil {
 			return err
+		}
+		if schedule, ok := format.(*gtfs.Schedule); ok {
+			hasGTFSSchedule = true
+			if file := schedule.TransferFile(); file != "" {
+				transferFiles = append(transferFiles, file)
+			}
 		}
 		if dataset.Format == datasets.DataSetFormatCIF {
 			datasetProvidedVersion = importReport.DatasetProvidedVersion
@@ -489,6 +504,38 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			if err := journeytracks.CleanupStaleUnreferencedTracks(context.Background(), datasource); err != nil {
 				return fmt.Errorf("clean stale journey tracks: %w", err)
 			}
+		}
+	}
+
+	// Publish transfers only after the complete feed has been imported.
+	// Hold the marker until the dataset checkpoint is durable.
+	var publishTransfers bool
+	if hasGTFSSchedule {
+		publishTransfers, err = gtfs.NeedsTransferPublication(context.Background(), dataset.Identifier, transferFiles, skipCleanup, existing.GraphTransferPending != "")
+		if err != nil {
+			return err
+		}
+	}
+	if publishTransfers {
+		ctx := context.Background()
+		token, err := datasetversion.BeginGraphChange(ctx, dataset.Identifier, datasetversion.GraphTransfers)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if failure := recover(); failure != nil {
+				_ = datasetversion.FailGraphChange(ctx, dataset.Identifier, datasetversion.GraphTransfers, token)
+				panic(failure)
+			}
+			if result == nil {
+				result = datasetversion.CompleteGraphChange(ctx, dataset.Identifier, datasetversion.GraphTransfers, token, nil)
+			}
+			if result != nil {
+				result = errors.Join(result, datasetversion.FailGraphChange(ctx, dataset.Identifier, datasetversion.GraphTransfers, token))
+			}
+		}()
+		if err := gtfs.PublishTransfers(ctx, transferFiles, *dataset, datasource, skipCleanup); err != nil {
+			return err
 		}
 	}
 

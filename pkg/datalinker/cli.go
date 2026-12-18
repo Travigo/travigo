@@ -8,6 +8,7 @@ import (
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/insertrecords"
+	"github.com/travigo/travigo/pkg/datasetversion"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 
@@ -77,20 +78,23 @@ func RegisterCLI() *cli.Command {
 					},
 					{
 						Name:  "recover-writers",
-						Usage: "Clear source-write markers left by a stopped publisher",
+						Usage: "Recover source and graph markers left by stopped publishers",
 						Flags: []cli.Flag{
-							&cli.BoolFlag{Name: "confirm-no-publishers", Required: true, Usage: "Confirm every journey publisher has stopped"},
+							&cli.BoolFlag{Name: "confirm-no-publishers", Required: true, Usage: "Confirm all journey and transfer publishers and importers have stopped"},
 							&cli.DurationFlag{Name: "timeout", Value: 30 * time.Second, Usage: "Maximum recovery duration"},
 						},
 						Action: func(c *cli.Context) error {
 							if !c.Bool("confirm-no-publishers") {
-								return fmt.Errorf("--confirm-no-publishers must be true after stopping all journey publishers")
+								return fmt.Errorf("--confirm-no-publishers must be true after stopping all journey and transfer publishers and importers")
 							}
 							return runStopServicesCommand(c, func(ctx context.Context, db *mongo.Database) error {
 								if err := stopservices.RecoverSourceWriters(ctx, db); err != nil {
 									return err
 								}
-								log.Warn().Msg("Recovered stop-services source markers; run pending refresh to rebuild affected datasets")
+								if err := datasetversion.RecoverGraphChanges(ctx, db); err != nil {
+									return err
+								}
+								log.Warn().Msg("Recovered publication markers; retry interrupted journey and transfer publications")
 								return nil
 							})
 						},

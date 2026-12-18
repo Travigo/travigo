@@ -201,6 +201,37 @@ func TestLiveEndpointIsIndependentFromGraphReadiness(t *testing.T) {
 	}
 }
 
+func TestReadinessUsesLiveDeparturesDuringGraphBuild(t *testing.T) {
+	graph := New(newVersionedTestLoader(), Config{Enabled: true})
+	server := NewServer(graph)
+	handler := server.Handler()
+	check := func(want int) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if response.Code != want {
+			t.Fatalf("ready status = %d, want %d", response.Code, want)
+		}
+	}
+	check(http.StatusServiceUnavailable)
+	server.liveReady = func(context.Context) error { return nil }
+	check(http.StatusOK)
+	server.liveReady = func(context.Context) error { return errors.New("database unavailable") }
+	check(http.StatusServiceUnavailable)
+
+	data := graph.current.Load()
+	data.mu.Lock()
+	defer data.mu.Unlock()
+	date := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	journeys, err := graph.JourneysForStop(context.Background(), &ctdf.Stop{PrimaryIdentifier: "stop-a"}, date)
+	if err != nil || len(journeys) != 2 {
+		t.Fatalf("live board during graph update = %+v, %v", journeys, err)
+	}
+	if _, err := graph.Plan(context.Background(), PlanRequest{}); !errors.Is(err, ErrGraphNotReady) {
+		t.Fatalf("plan during graph update = %v", err)
+	}
+}
+
 type handlerTransport struct {
 	handler http.Handler
 }
