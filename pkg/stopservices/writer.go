@@ -210,9 +210,8 @@ func RetireDatasets(ctx context.Context, db *mongo.Database, datasets []string) 
 	return nil
 }
 
-// RecoverSourceWriters is an explicit operator action after confirming no
-// journey publisher is still running. It resets crash-stuck counters and
-// increments revisions so every affected dataset remains pending for rebuild.
+// RecoverSourceWriters resets crash-stuck counters and advances affected
+// revisions. The caller must ensure no journey publisher is running.
 func RecoverSourceWriters(ctx context.Context, db *mongo.Database) error {
 	if err := ensureStateDocument(ctx, db); err != nil {
 		return err
@@ -221,7 +220,10 @@ func RecoverSourceWriters(ctx context.Context, db *mongo.Database) error {
 	if err != nil {
 		return err
 	}
-	update := bson.M{"$inc": bson.M{"eventRevision": int64(1), "fullRevision": 1}, "$set": bson.M{"fullActiveWriters": int64(0)}}
+	update := bson.M{"$inc": bson.M{"eventRevision": int64(1)}, "$set": bson.M{"fullActiveWriters": int64(0)}}
+	if state.FullActiveWriters != 0 {
+		update["$inc"].(bson.M)["fullRevision"] = int64(1)
+	}
 	for key, source := range state.Sources {
 		if source.ActiveWriters == 0 {
 			continue

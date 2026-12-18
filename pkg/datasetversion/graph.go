@@ -24,8 +24,15 @@ const (
 	graphWriterCollection             = "departure_graph_writers"
 )
 
-// Journey replacement can affect every dataset, while transfer writers only
-// touch their own dataset. MongoDB's unique _id fences both kinds of writers.
+// ResetJourneyWriter releases a lock left by a stopped publisher. The caller
+// must ensure no other journey publisher is running.
+func ResetJourneyWriter(ctx context.Context) error {
+	_, err := database.GetCollection(graphWriterCollection).DeleteOne(ctx, bson.M{"_id": graphWriterKey("", GraphJourneys)})
+	return err
+}
+
+// Transfer writers are fenced per dataset. The journey key is retained for
+// removing locks left by older publishers.
 func graphWriterKey(dataset string, input GraphInput) string {
 	if input == GraphJourneys {
 		return "journeys"
@@ -34,6 +41,9 @@ func graphWriterKey(dataset string, input GraphInput) string {
 }
 
 func releaseGraphWriter(ctx context.Context, dataset string, input GraphInput, token string) error {
+	if input == GraphJourneys {
+		return nil
+	}
 	_, err := database.GetCollection(graphWriterCollection).DeleteOne(ctx,
 		bson.M{"_id": graphWriterKey(dataset, input), "token": token})
 	return err
@@ -41,21 +51,23 @@ func releaseGraphWriter(ctx context.Context, dataset string, input GraphInput, t
 
 func BeginGraphChange(ctx context.Context, dataset string, input GraphInput) (string, error) {
 	token := "active:" + primitive.NewObjectID().Hex()
-	// The unique writer document also fences full collection replacement
-	// against scoped publications. Keep it until the dataset marker is saved.
-	update := mongo.Pipeline{{{Key: "$set", Value: bson.M{
-		"token":   bson.M{"$ifNull": bson.A{"$token", token}},
-		"dataset": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{bson.M{"$ifNull": bson.A{"$token", ""}}, ""}}, bson.M{"$literal": dataset}, "$dataset"}},
-	}}}}
-	result, err := database.GetCollection(graphWriterCollection).UpdateOne(ctx, bson.M{"_id": graphWriterKey(dataset, input)},
-		update, options.Update().SetUpsert(true))
-	if err != nil {
-		return "", fmt.Errorf("mark %s for %s: %w", input, dataset, err)
+	// Journey publishers run serially. Their dataset markers still quarantine
+	// the graph while live journeys change.
+	if input != GraphJourneys {
+		update := mongo.Pipeline{{{Key: "$set", Value: bson.M{
+			"token":   bson.M{"$ifNull": bson.A{"$token", token}},
+			"dataset": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{bson.M{"$ifNull": bson.A{"$token", ""}}, ""}}, bson.M{"$literal": dataset}, "$dataset"}},
+		}}}}
+		result, err := database.GetCollection(graphWriterCollection).UpdateOne(ctx, bson.M{"_id": graphWriterKey(dataset, input)},
+			update, options.Update().SetUpsert(true))
+		if err != nil {
+			return "", fmt.Errorf("mark %s for %s: %w", input, dataset, err)
+		}
+		if result.ModifiedCount != 1 && result.UpsertedCount != 1 {
+			return "", fmt.Errorf("%s for %s is already active", input, dataset)
+		}
 	}
-	if result.ModifiedCount != 1 && result.UpsertedCount != 1 {
-		return "", fmt.Errorf("%s for %s is already active", input, dataset)
-	}
-	_, err = database.GetCollection("dataset_versions").UpdateMany(ctx, bson.M{"dataset": dataset},
+	_, err := database.GetCollection("dataset_versions").UpdateMany(ctx, bson.M{"dataset": dataset},
 		bson.M{"$set": bson.M{string(input): token}, "$setOnInsert": bson.M{"_id": graphVersionID(dataset)}}, options.Update().SetUpsert(true))
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

@@ -43,10 +43,12 @@ func CurrentRevision(ctx context.Context, db *mongo.Database) (int64, bool, erro
 // JourneyWriteRevisions reports writes to the live journey collection, without
 // depending on whether the stop-service materialization has been built.
 type JourneyWriteRevisions struct {
-	EventRevision int64
-	FullRevision  int64
-	Datasets      map[string]int64
-	Active        bool
+	EventRevision  int64
+	FullRevision   int64
+	Datasets       map[string]int64
+	Active         bool
+	FullActive     bool
+	ActiveDatasets []string
 }
 
 func ReadJourneyWriteRevisions(ctx context.Context, db *mongo.Database) (JourneyWriteRevisions, error) {
@@ -62,14 +64,19 @@ func ReadJourneyWriteRevisions(ctx context.Context, db *mongo.Database) (Journey
 		return result, err
 	}
 	result.EventRevision, result.FullRevision = state.EventRevision, state.FullRevision
-	result.Active = state.FullActiveWriters != 0
+	result.FullActive = state.FullActiveWriters != 0
+	result.Active = result.FullActive
 	for _, source := range state.Sources {
 		if source.Dataset == "" || excluded(source.Dataset) {
 			continue
 		}
 		result.Datasets[source.Dataset] = source.Revision
 		result.Active = result.Active || source.ActiveWriters != 0
+		if source.ActiveWriters != 0 {
+			result.ActiveDatasets = append(result.ActiveDatasets, source.Dataset)
+		}
 	}
+	sort.Strings(result.ActiveDatasets)
 	return result, nil
 }
 

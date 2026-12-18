@@ -45,6 +45,9 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 		if err := database.EnsureJourneyCollection(ctx, liveCollectionName); err != nil {
 			return err
 		}
+		if err := resetJourneyPublisher(ctx, config.SkipStaging); err != nil {
+			return fmt.Errorf("reset previous journey publication: %w", err)
+		}
 	}
 	linkerDataset := datasetversion.LinkerDataset(l.objectName)
 	if config.SkipStaging {
@@ -82,7 +85,15 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 				if err := stageAndPublish(); err != nil {
 					return err
 				}
-				return datasetversion.Upsert(ctx, ctdf.DatasetVersion{Dataset: linkerDataset, LastModified: time.Now()})
+				if err := datasetversion.Upsert(ctx, ctdf.DatasetVersion{Dataset: linkerDataset, LastModified: time.Now()}); err != nil {
+					return err
+				}
+				// A complete replacement also repairs interrupted scoped publications.
+				_, err := database.GetCollection("dataset_versions").UpdateMany(ctx, bson.M{
+					"dataset":                            bson.M{"$nin": bson.A{linkerDataset, datasetversion.GraphRetirementDataset}},
+					string(datasetversion.GraphJourneys): bson.M{"$exists": true},
+				}, bson.M{"$unset": bson.M{string(datasetversion.GraphJourneys): ""}})
+				return err
 			})
 		}
 		if err := stageAndPublish(); err != nil {
@@ -97,6 +108,57 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 		return err
 	}
 	return nil
+}
+
+// Journey publications run serially. Clear markers left by a stopped job so
+// this publication can retry its affected datasets.
+func resetJourneyPublisher(ctx context.Context, incremental bool) error {
+	db := database.Instance.Database
+	writes, err := stopservices.ReadJourneyWriteRevisions(ctx, db)
+	if err != nil {
+		return err
+	}
+	if incremental {
+		err = db.Collection("dataset_versions").FindOne(ctx, bson.M{
+			"dataset": datasetversion.LinkerDataset("journey"), string(datasetversion.GraphJourneys): bson.M{"$type": "string", "$ne": ""},
+		}).Err()
+		if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+			return err
+		}
+		if writes.FullActive || err == nil {
+			return errors.New("an interrupted full journey publication requires a full journey republish")
+		}
+		for _, dataset := range writes.ActiveDatasets {
+			// Incremental publication requires at least one source timestamp.
+			result, err := db.Collection("dataset_versions").UpdateMany(ctx, bson.M{
+				"dataset": dataset,
+				"$or": bson.A{
+					bson.M{"lastmodified": bson.M{"$gt": time.Time{}}},
+					bson.M{"rawjourneysmodified": bson.M{"$gt": time.Time{}}},
+				},
+			},
+				bson.M{"$set": bson.M{string(datasetversion.GraphJourneys): "failed:recovered"}})
+			if err != nil {
+				return err
+			}
+			if result.MatchedCount == 0 {
+				return fmt.Errorf("journey dataset %q has no timestamped version; a full journey republish is required", dataset)
+			}
+		}
+	} else if writes.Active {
+		// Keep the graph blocked while a full copy repairs interrupted writes.
+		_, err := db.Collection("dataset_versions").UpdateOne(ctx, bson.M{"dataset": datasetversion.LinkerDataset("journey")},
+			bson.M{"$set": bson.M{string(datasetversion.GraphJourneys): "failed:recovered"}}, options.Update().SetUpsert(true))
+		if err != nil {
+			return err
+		}
+	}
+	if writes.Active {
+		if err := stopservices.RecoverSourceWriters(ctx, db); err != nil {
+			return err
+		}
+	}
+	return datasetversion.ResetJourneyWriter(ctx)
 }
 
 // runJourneySourceWrite brackets changes to the published journey collection
@@ -170,6 +232,8 @@ func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, lin
 	defer cursor.Close(ctx)
 
 	pendingByDataset := map[string]ctdf.DatasetVersion{}
+	latestByDataset := map[string]ctdf.DatasetVersion{}
+	markedDatasets := map[string]bool{}
 	for cursor.Next(ctx) {
 		var row struct {
 			ctdf.DatasetVersion `bson:",inline"`
@@ -182,8 +246,19 @@ func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, lin
 		if version.RawJourneysModified.After(version.LastModified) {
 			version.LastModified = version.RawJourneysModified
 		}
-		if version.Dataset == "" || version.LastModified.IsZero() ||
-			(row.GraphPending == "" && !version.LastModified.After(version.PublishedJourneysVersion)) {
+		if version.Dataset == "" {
+			continue
+		}
+		if row.GraphPending != "" {
+			markedDatasets[version.Dataset] = true
+		}
+		if version.LastModified.IsZero() {
+			continue
+		}
+		if version.LastModified.After(latestByDataset[version.Dataset].LastModified) {
+			latestByDataset[version.Dataset] = version
+		}
+		if row.GraphPending == "" && !version.LastModified.After(version.PublishedJourneysVersion) {
 			continue
 		}
 		if version.LastModified.After(pendingByDataset[version.Dataset].LastModified) {
@@ -192,6 +267,13 @@ func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, lin
 	}
 	if err := cursor.Err(); err != nil {
 		return nil, fmt.Errorf("iterate journey dataset versions: %w", err)
+	}
+	for dataset := range markedDatasets {
+		version, ok := latestByDataset[dataset]
+		if !ok {
+			return nil, fmt.Errorf("journey dataset %q has a pending publication without a timestamp; a full journey republish is required", dataset)
+		}
+		pendingByDataset[dataset] = version
 	}
 
 	pending := make([]ctdf.DatasetVersion, 0, len(pendingByDataset))

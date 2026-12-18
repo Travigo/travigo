@@ -80,6 +80,12 @@ Later sweeps run at most once per week after a successful sweep.
 
 ## Failure and recovery
 
+Journey publishers run serially. At startup, the publisher clears the previous
+journey lock and stop-services writer counters, and queues affected datasets for
+republication. The graph waits for those datasets to publish successfully.
+An interrupted full collection publication requires a full journey republish.
+Run `travigo data-linker run --type journeys` without `--skip-staging` to repair it.
+
 If the refresh task fails, its Kubernetes Job retries up to the batch runner's
 configured backoff limit. If a failure occurs before the manifest swap, the
 previous contribution stays published and the dirty marker remains pending for
@@ -95,14 +101,15 @@ For a manual retry of pending dataset updates:
 travigo data-linker stop-services pending
 ```
 
-If a process was forcibly terminated while publishing, its durable active
-writer marker can block builds. Stop every journey publisher first, then clear
-the abandoned marker and retry the pending refresh:
+If automatic recovery cannot complete, stop every journey and transfer
+publisher and importer first. Then clear the abandoned markers:
 
 ```sh
 travigo data-linker stop-services recover-writers --confirm-no-publishers
-travigo data-linker stop-services pending
 ```
+
+Retry the interrupted journey and transfer publications, then run
+`travigo data-linker stop-services pending`.
 
 The recovery command increments the affected revisions so those datasets are
 rebuild candidates. Do not run it while any journey publisher is active; the

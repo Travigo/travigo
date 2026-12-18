@@ -33,7 +33,8 @@ The graph refreshes from published dataset versions:
   generation for retry.
 - Journey and transfer publishers hold a durable per-input marker while
   changing live data. Failed writes retain the marker until a successful
-  retry. A concurrent publisher cannot take over an active marker. Direct
+  retry. Journey publishers run serially and retry interrupted datasets on
+  their next run. Transfer publishers retain their per-dataset writer lock. Direct
   GTFS transfer writes also advance a topology revision.
 - Day rollover scans only missing days into a separate staging graph. The
   previous generation continues serving during the scan and remains available
@@ -57,11 +58,12 @@ The graph refreshes from published dataset versions:
   zstd-compressed snapshot using a temporary file and atomic rename. A final
   checkpoint is attempted during graceful shutdown.
 
-If a publisher crashes while holding a marker, stop every journey and transfer
-publisher and importer before running
+An interrupted full journey replacement requires a full journey republish.
+If a transfer publisher crashes while holding a marker, or manual recovery is
+needed, stop every journey and transfer publisher and importer before running
 `travigo data-linker stop-services recover-writers --confirm-no-publishers`.
-This makes the markers retryable and invalidates the stop-service baseline.
-Retry the interrupted publications and refresh pending stop services before
+This makes the markers retryable and advances the affected source revisions.
+Retry the interrupted publications, then refresh pending stop services before
 expecting the graph to advance.
 
 Snapshot v9 encodes arrays and bucket contents in chunks of at most 4096

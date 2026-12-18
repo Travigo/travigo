@@ -80,6 +80,28 @@ func TestPendingJourneyDatasetsRetriesQuarantinedVersion(t *testing.T) {
 	})
 }
 
+func TestPendingJourneyDatasetsRequiresTimestampForQuarantine(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("missing timestamp requires full republish", func(mt *mtest.T) {
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "departuregraphjourneypending", Value: "failed:recovered"}}))
+		_, err := pendingJourneyDatasets(mt.Context(), mt.DB.Collection("dataset_versions"), "linker-journeys")
+		if err == nil || !strings.Contains(err.Error(), "full journey republish") {
+			mt.Fatalf("expected full republish error, got %v", err)
+		}
+	})
+	mt.Run("timestamped duplicate can repair the dataset", func(mt *mtest.T) {
+		stamp := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "departuregraphjourneypending", Value: "failed:recovered"}},
+			bson.D{{Key: "dataset", Value: "feed"}, {Key: "rawjourneysmodified", Value: stamp}, {Key: "publishedjourneysversion", Value: stamp}}))
+		pending, err := pendingJourneyDatasets(mt.Context(), mt.DB.Collection("dataset_versions"), "linker-journeys")
+		if err != nil || len(pending) != 1 || pending[0].Dataset != "feed" || !pending[0].LastModified.Equal(stamp) {
+			mt.Fatalf("pending=%+v err=%v", pending, err)
+		}
+	})
+}
+
 func TestSkipStagingIsRejectedForOtherLinkers(t *testing.T) {
 	app := cli.NewApp()
 	app.Commands = []*cli.Command{RegisterCLI()}
@@ -144,11 +166,10 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		}
 		replySourceWriteStart := func() {
 			mt.AddMockResponses(
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}), // acquire writer
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // quarantine graph input
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // ensure state document
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // register dataset
-				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // mark source write active
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // quarantine graph input
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // ensure state document
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // register dataset
+				mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // mark source write active
 			)
 		}
 		replySourceWriteFinish := func() {
@@ -165,7 +186,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		}
 		replyCheckpoint := func() {
 			success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1})
-			mt.AddMockResponses(success, success) // checkpoint or quarantine, then release writer
+			mt.AddMockResponses(success) // checkpoint or quarantine
 		}
 		checkCheckpoint := func(dataset string) {
 			mt.Helper()
@@ -230,7 +251,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "publish journey dataset b: delete stale journeys") {
 			mt.Fatalf("expected cleanup failure for b, got %v", err)
 		}
-		checkCommands("find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete")
+		checkCommands("find", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update")
 		checkCheckpoint("a")
 
 		mt.ClearEvents()
@@ -245,7 +266,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		if err != nil {
 			mt.Fatal(err)
 		}
-		checkCommands("find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete")
+		checkCommands("find", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update")
 		checkCheckpoint("b")
 	})
 }
@@ -262,8 +283,7 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
 				bson.D{{Key: "dataset", Value: "dataset-a"}, {Key: "lastmodified", Value: importedAt}},
 			),
-			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}), // quarantine graph input
-			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),                                     // mark dataset
+			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // quarantine graph input
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
@@ -272,7 +292,6 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}),
 			mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "marker finish failed"}),
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // retain quarantine
-			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // release writer
 		)
 
 		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
@@ -295,7 +314,7 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 				mt.Fatal("journey dataset was checkpointed after source marker finish failed")
 			}
 		}
-		wantCommands := []string{"find", "update", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update", "delete"}
+		wantCommands := []string{"find", "update", "update", "update", "update", "distinct", "aggregate", "delete", "update", "update"}
 		if !reflect.DeepEqual(commands, wantCommands) {
 			mt.Fatalf("MongoDB commands = %v, expected %v", commands, wantCommands)
 		}
