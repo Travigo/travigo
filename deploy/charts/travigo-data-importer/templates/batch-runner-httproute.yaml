@@ -1,0 +1,34 @@
+{{- if and .Values.batchRunner.enabled .Values.batchRunner.route.enabled -}}
+{{- $name := include "travigo-data-importer.fullname" . -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}-batch-runner
+  labels:
+    {{- include "travigo-data-importer.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: travigo
+      namespace: traefik
+  hostnames:
+    {{- toYaml .Values.batchRunner.route.hostnames | nindent 4 }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.batchRunner.route.path | quote }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+        {{- with .Values.batchRunner.route.cors }}
+        - type: CORS
+          cors:
+            {{- toYaml . | nindent 12 }}
+        {{- end }}
+      backendRefs:
+        - name: {{ $name }}-batch-runner
+          port: {{ .Values.batchRunner.service.port }}
+{{- end }}

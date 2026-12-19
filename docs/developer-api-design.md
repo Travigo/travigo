@@ -6,7 +6,7 @@ The [implementation guide](developer-api-implementation.md) specifies the reposi
 
 ## Integration with Travigo
 
-The Fiber API currently serves transport reads alongside Auth0-protected account features under `/core`. The API ingress allows the two WebUI origins. In production, the WebUI already uses `api.travigo.app`. Its local `/api` proxy forwards to the same Go routes. Keep that routing and extend the shared WebUI client to send a session ID for rate limiting. Use the existing Auth0 issuer and audience for human access, MongoDB for developer records and usage, and Travigo’s existing Redis deployment and Go client for shared quota counters. [Fiber API](../pkg/api/server.go) · [API ingress and Redis configuration](../deploy/charts/travigo-web-api/values.yaml) · [WebUI API client](https://github.com/Travigo/webui/blob/main/src/API.js) · [Go Redis setup](../pkg/redis_client/redis.go)
+The Fiber API currently serves transport reads alongside Auth0-protected account features under `/core`. The API allows the two WebUI origins. In production, the WebUI already uses `api.travigo.app`. Its local `/api` proxy forwards to the same Go routes. Keep that routing and extend the shared WebUI client to send a session ID for rate limiting. Use the existing Auth0 issuer and audience for human access, MongoDB for developer records and usage, and Travigo’s existing Redis deployment and Go client for shared quota counters. [Fiber API](../pkg/api/server.go) · [API routing and Redis configuration](../deploy/charts/travigo-web-api/values.yaml) · [WebUI API client](https://github.com/Travigo/webui/blob/main/src/API.js) · [Go Redis setup](../pkg/redis_client/redis.go)
 
 ```mermaid
 flowchart LR
@@ -30,7 +30,7 @@ flowchart LR
 | `api.travigo.app/core/developers/*` | Auth0 user access token | Portal operations for apps, keys, plans and usage. An app key receives `401`. |
 | `travigo.app/developers/docs` | Public | Quickstart, OpenAPI reference, coverage and data attribution. |
 
-Register developer management routes under the existing Fiber `/core` group. Put credential policy on each transport operation so customer app keys and public browser reads reach the same handler. Keep the backend private to trusted ingress and internal callers, strip client-supplied routing and identity headers at the edge, and derive the rate-limiting IP from the trusted proxy chain. The stats service, importer and `/departure-graph/stats` retain their existing routing. Keep their CORS configuration independent of the shared `/core` policy. [Stats API](../pkg/stats/web_api/server.go) · [Graph stats ingress](../deploy/charts/travigo-web-api/templates/departure-graph-stats-ingress.yaml)
+Register developer management routes under the existing Fiber `/core` group. Put credential policy on each transport operation so customer app keys and public browser reads reach the same handler. Keep the backend private to trusted ingress and internal callers, strip client-supplied routing and identity headers at the edge, and derive the rate-limiting IP from the trusted proxy chain. The stats service, importer and `/departure-graph/stats` retain their existing routing. Keep their CORS configuration independent of the shared `/core` policy. [Stats API](../pkg/stats/web_api/server.go) · [Graph stats HTTPRoute](../deploy/charts/travigo-web-api/templates/departure-graph-stats-httproute.yaml)
 
 ## Developer portal and key lifecycle
 

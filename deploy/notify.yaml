@@ -3,13 +3,9 @@ image:
   - notify
   - run
 
-ingress:
+route:
   enabled: true
-  hosts:
-    - host: api.travigo.app
-      paths:
-        - path: /notify-queue
-          pathType: ImplementationSpecific
+  path: /notify-queue
 
 resources:
   requests:

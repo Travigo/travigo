@@ -52,18 +52,16 @@ service:
   type: ClusterIP
   port: 3333
 
-ingress:
+route:
   enabled: true
-  className: ""
-  annotations:
-    kubernetes.io/ingress.class: nginx
-    nginx.ingress.kubernetes.io/enable-cors: "true"
-    nginx.ingress.kubernetes.io/cors-allow-origin: "https://travigo.app,https://www.travigo.app"
-  hosts:
-    - host: api.travigo.app
-      paths:
-        - path: /realtime-stats
-          pathType: ImplementationSpecific
+  hostnames: [api.travigo.app]
+  path: /realtime-stats
+  cors:
+    allowOrigins: [https://travigo.app, https://www.travigo.app]
+    allowCredentials: true
+    allowMethods: [GET, PUT, POST, DELETE, PATCH, OPTIONS]
+    allowHeaders: [DNT, Keep-Alive, User-Agent, X-Requested-With, If-Modified-Since, Cache-Control, Content-Type, Range, Authorization]
+    maxAge: 1728000
 
 imagePullSecrets: []
 nameOverride: ""

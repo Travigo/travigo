@@ -36,7 +36,7 @@ developerAPI:
   keyPepperVersion: "1"
   browserAllowedOrigins: "https://travigo.app,https://www.travigo.app"
   developmentOrigin: ""
-  # K3s pod network containing the ingress controller in the current cluster.
+  # K3s pod network containing Traefik and cloudflared in the current cluster.
   trustedProxyCIDRs: ["10.42.0.0/24"]
   maxInflightLookups: 128
   maxInflightBoards: 16
@@ -67,15 +67,15 @@ departureGraph:
     runAsGroup: 1000
   service:
     port: 8080
-  statsIngress:
+  statsRoute:
     enabled: true
     path: /departure-graph/stats
     cors:
-      enabled: true
-      allowOrigin: "https://travigo.app,https://www.travigo.app"
-      allowMethods: "GET, OPTIONS"
-      allowHeaders: "Content-Type"
-      exposeHeaders: ""
+      allowOrigins: [https://travigo.app, https://www.travigo.app]
+      allowCredentials: true
+      allowMethods: [GET, OPTIONS]
+      allowHeaders: [Content-Type]
+      maxAge: 1728000
   goMemoryLimit: 12GiB
   resources:
     requests:
@@ -120,17 +120,10 @@ service:
   type: ClusterIP
   port: 80
 
-ingress:
+route:
   enabled: true
-  className: ""
-  annotations:
-    kubernetes.io/ingress.class: nginx
-  hosts:
-    - host: api.travigo.app
-      paths:
-        - path: /core
-          pathType: ImplementationSpecific
-
+  hostnames: [api.travigo.app]
+  path: /core
 
 resources:
   requests:

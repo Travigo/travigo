@@ -42,30 +42,18 @@ service:
   type: ClusterIP
   port: 80
 
-ingress:
+route:
   enabled: true
-  className: ""
-  annotations:
-    kubernetes.io/ingress.class: nginx
-  tls: []
-  host: mcp.travigo.app
+  hostnames: [mcp.travigo.app]
   paths:
-    - path: /
-      pathType: Exact
-    - path: /.well-known/oauth-protected-resource
-      pathType: Exact
-    - path: /about
-      pathType: Exact
-    - path: /support
-      pathType: Exact
-    - path: /privacy
-      pathType: Exact
-    - path: /terms
-      pathType: Exact
-    - path: /.well-known/openai-apps-challenge
-      pathType: Exact
-    - path: /healthz
-      pathType: Exact
+    - /
+    - /.well-known/oauth-protected-resource
+    - /about
+    - /support
+    - /privacy
+    - /terms
+    - /.well-known/openai-apps-challenge
+    - /healthz
 
 resources:
   requests:

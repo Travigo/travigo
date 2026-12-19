@@ -1,7 +1,7 @@
 # Travigo MCP design
 
 Run `travigo mcp run` as an independent Helm release using the existing image.
-Terminate TLS at the ingress for `mcp.travigo.app`. The canonical Streamable
+Terminate TLS at Cloudflare for `mcp.travigo.app`. The canonical Streamable
 HTTP endpoint and OAuth resource are both `https://mcp.travigo.app`.
 Use the official Go SDK in stateless JSON mode so replicas need no affinity.
 Public routes include health, discovery, information pages and domain proof.
@@ -84,9 +84,9 @@ app quotas. The service keeps no conversation history.
    advertised S256 but no registration endpoint when checked. For automatic
    registration, configure a supported registration method and verify its
    discovery metadata per the [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth).
-3. Point DNS at the cluster ingress and provision HTTPS for the hostname.
-   The chart assumes the existing edge handles TLS unless `ingress.tls` is
-   configured. Forward Authorization and WWW-Authenticate unchanged.
+3. Point DNS at the Cloudflare Tunnel. Its origin is the internal Traefik
+   service. The chart attaches exact paths to the shared Travigo Gateway.
+   Forward Authorization and WWW-Authenticate unchanged.
 4. The main branch workflow deploys the separate `travigo-mcp` release.
    It uses the same MongoDB, Elasticsearch, Redis, SOPS age key and departure
    graph service as the web API. Override `departureGraphAddress` when using

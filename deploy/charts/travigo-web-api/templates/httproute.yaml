@@ -1,0 +1,23 @@
+{{- if .Values.route.enabled -}}
+{{- $name := include "travigo-web-api.fullname" . -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "travigo-web-api.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: travigo
+      namespace: traefik
+  hostnames:
+    {{- toYaml .Values.route.hostnames | nindent 4 }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.route.path | quote }}
+      backendRefs:
+        - name: {{ $name }}
+          port: {{ .Values.service.port }}
+{{- end }}

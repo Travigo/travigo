@@ -5,13 +5,9 @@ image:
 
 replicaCount: 5
 
-ingress:
+route:
   enabled: true
-  hosts:
-    - host: api.travigo.app
-      paths:
-        - path: /events-queue
-          pathType: ImplementationSpecific
+  path: /events-queue
 
 resources:
   requests:

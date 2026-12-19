@@ -1,0 +1,29 @@
+{{- if .Values.web_api.route.enabled -}}
+{{- $name := include "travigo-stats.fullname" . -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "travigo-stats.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: travigo
+      namespace: traefik
+  hostnames:
+    {{- toYaml .Values.web_api.route.hostnames | nindent 4 }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.web_api.route.path | quote }}
+      {{- with .Values.web_api.route.cors }}
+      filters:
+        - type: CORS
+          cors:
+            {{- toYaml . | nindent 12 }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $name }}
+          port: {{ .Values.service.port }}
+{{- end }}
