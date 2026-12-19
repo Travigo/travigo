@@ -138,6 +138,9 @@ func RegisterCLI() *cli.Command {
 						}
 
 						if err != nil {
+							if c.String("source-override") != "" && dataset.Format == datasets.DataSetFormatGTFSSchedule && manager.InvalidStagedSource(err) {
+								return cli.Exit(err, manager.InvalidSourceExitCode)
+							}
 							return err
 						}
 						if !repeat {

@@ -1,6 +1,9 @@
 package transxchange
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTransXChangeTrackIdentifierIsDatasetScopedAndStable(t *testing.T) {
 	first := transXChangeTrackIdentifier("dataset-a", "route-link-1")
@@ -23,5 +26,13 @@ func TestTransXChangeRouteLinkTrackUsesTranslatedCoordinates(t *testing.T) {
 	}
 	if track[1].Coordinates[0] != -0.2 || track[1].Coordinates[1] != 51.6 {
 		t.Fatalf("translated coordinates = %v", track[1].Coordinates)
+	}
+}
+
+func TestRejectIncompleteTransXChange(t *testing.T) {
+	for _, source := range []string{"<Other/>", "<TransXChange CreationDateTime='a' ModificationDateTime='b' SchemaVersion='2.4'><Service>"} {
+		if err := new(TransXChange).ParseFile(strings.NewReader(source)); err == nil {
+			t.Fatal("accepted incomplete document")
+		}
 	}
 }

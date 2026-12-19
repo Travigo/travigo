@@ -5,11 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"math"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +23,8 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"golang.org/x/sync/errgroup"
 
 	iso8601 "github.com/senseyeio/duration"
 )
@@ -97,16 +98,32 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 		journeyPatternSectionReferences[journeyPatternSection.ID] = journeyPatternSection
 	}
 
-	// Create reference map for Routes
-	routeReferences := map[string]*Route{}
-	for _, route := range doc.Routes {
-		routeReferences[route.ID] = route
+	sections := map[string]*RouteSection{}
+	for _, section := range doc.RouteSections {
+		sections[section.ID] = section
 	}
-
-	// Create reference map for Routes
-	routeSectionReferences := map[string]*RouteSection{}
-	for _, routeSection := range doc.RouteSections {
-		routeSectionReferences[routeSection.ID] = routeSection
+	// Resolve each route once, retaining the first occurrence of each link.
+	linksByRoute := map[string]map[string]*RouteLink{}
+	incomplete := map[string]bool{}
+	for _, route := range doc.Routes {
+		var links map[string]*RouteLink
+		for _, id := range route.RouteSectionRef {
+			section := sections[id]
+			if section == nil {
+				incomplete[route.ID] = true
+				continue
+			}
+			if links == nil {
+				links = map[string]*RouteLink{}
+			}
+			for i := range section.RouteLinks {
+				link := &section.RouteLinks[i]
+				if links[link.ID] == nil {
+					links[link.ID] = link
+				}
+			}
+		}
+		linksByRoute[route.ID] = links
 	}
 
 	vehicleAccessibility := make(map[string]*ctdf.AccessibilityProfile, len(doc.VehicleTypes))
@@ -308,7 +325,10 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 			}
 
 			// Check if we want to add this service to the list of MongoDB operations
-			bsonRep, _ := bson.Marshal(ctdfService)
+			bsonRep, err := bson.Marshal(ctdfService)
+			if err != nil {
+				return datasets.DataImportReport{}, err
+			}
 
 			existingCtdfService := existingServicesByID[ctdfService.PrimaryIdentifier]
 
@@ -318,7 +338,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 
 				serviceOperations = append(serviceOperations, insertModel)
 				serviceOperationInsert += 1
-			} else if existingCtdfService.ModificationDateTime.Before(ctdfService.ModificationDateTime) || existingCtdfService.ModificationDateTime.Year() == 0 || existingCtdfService.DataSource.Timestamp != ctdfService.DataSource.Timestamp {
+			} else if existingCtdfService.ModificationDateTime.Before(ctdfService.ModificationDateTime) || existingCtdfService.ModificationDateTime.Year() == 0 || existingCtdfService.DataSource == nil || existingCtdfService.DataSource.Timestamp != ctdfService.DataSource.Timestamp {
 				updateModel := mongo.NewReplaceOneModel()
 				updateModel.SetFilter(bson.M{"primaryidentifier": ctdfService.PrimaryIdentifier})
 				updateModel.SetReplacement(bsonRep)
@@ -332,7 +352,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	if len(serviceOperations) > 0 {
 		_, err := servicesCollection.BulkWrite(context.Background(), serviceOperations, &options.BulkWriteOptions{})
 		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to bulk write Services")
+			return datasets.DataImportReport{}, fmt.Errorf("write TransXChange services: %w", err)
 		}
 	}
 
@@ -344,17 +364,14 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	log.Info().Msg("Converting & Importing CTDF Journeys into Mongo")
 
 	// A little cheat for handling frequent services by just duplicating the VehicleJourney record for each frequent run
-	// Performance Review [Set H] [PR055] [P1] (batch): Parse errors are ignored and the loop assumes
-	// interval.Shift always advances. A zero/invalid interval with end >= departure
-	// can append copies forever; valid dense windows also retain all deep copies
-	// before conversion starts. Validate times and strictly positive progress, bound
-	// occurrences, and stream generated departures through a bounded converter while
-	// retaining the intended end-time inclusion and deterministic journey identifiers.
 	for _, txcJourney := range doc.VehicleJourneys {
 		if txcJourney.Frequency != nil && txcJourney.Frequency.Interval != nil {
-			departureTime, _ := time.Parse("15:04:05", txcJourney.DepartureTime)
-			endTime, _ := time.Parse("15:04:05", txcJourney.Frequency.EndTime)
-			interval, _ := iso8601.ParseISO8601(txcJourney.Frequency.Interval.ScheduledFrequency)
+			departureTime, depErr := time.Parse("15:04:05", txcJourney.DepartureTime)
+			endTime, endErr := time.Parse("15:04:05", txcJourney.Frequency.EndTime)
+			interval, err := iso8601.ParseISO8601(txcJourney.Frequency.Interval.ScheduledFrequency)
+			if depErr != nil || endErr != nil || err != nil || interval.Shift(departureTime).Sub(departureTime) < time.Second {
+				return datasets.DataImportReport{}, fmt.Errorf("invalid frequency for %s", txcJourney.VehicleJourneyCode)
+			}
 
 			for newDepartureTime := interval.Shift(departureTime); newDepartureTime.Sub(endTime) <= 0; newDepartureTime = interval.Shift(newDepartureTime) {
 				// TODO(high-risk, NOT APPLIED): replace the reflection-based copier.CopyWithOption
@@ -373,8 +390,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				err := copier.CopyWithOption(&copiedJourney, *txcJourney, copier.Option{IgnoreEmpty: true, DeepCopy: true})
 
 				if err != nil {
-					log.Error().Err(err).Msgf("Failed to copy VehicleJourney %s", txcJourney.VehicleJourneyCode)
-					continue
+					return datasets.DataImportReport{}, fmt.Errorf("copy journey %s: %w", txcJourney.VehicleJourneyCode, err)
 				}
 
 				copiedJourney.DepartureTime = newDepartureTime.Format("15:04:05")
@@ -391,32 +407,13 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 
 	var journeyOperationInsert uint64
 	var journeyOperationUpdate uint64
-	var journeyEncodingErr error
-	var journeyEncodingErrMu sync.Mutex
-
-	// Performance Review [Set O] [PR056] [P2] (batch): CPU-count partitioning bounds goroutines,
-	// but aggregate worker BSON buffers can grow with the whole document. NumCPU ignores
-	// --max-cpus/GOMAXPROCS; empty input produces floating-point NaN before conversion
-	// to numBatches. Handle empty input, then use configurable workers and count/byte-
-	// bounded write batches with shared cancellation/error propagation. Measure peak
-	// heap and MongoDB pressure before increasing workers, preserving same-key order.
-	maxBatchSize := int(math.Ceil(float64(len(doc.VehicleJourneys)) / float64(runtime.NumCPU())))
-	numBatches := int(math.Ceil(float64(len(doc.VehicleJourneys)) / float64(maxBatchSize)))
-
-	processingGroup := sync.WaitGroup{}
-	processingGroup.Add(numBatches)
-
-	for i := 0; i < numBatches; i++ {
-		lower := maxBatchSize * i
-		upper := maxBatchSize * (i + 1)
-
-		if upper > len(doc.VehicleJourneys) {
-			upper = len(doc.VehicleJourneys)
+	workers, ctx := errgroup.WithContext(context.Background())
+	workers.SetLimit(runtime.GOMAXPROCS(0))
+	for vehicleJourneys := range slices.Chunk(doc.VehicleJourneys, 200) {
+		if ctx.Err() != nil {
+			break
 		}
-
-		batchSlice := doc.VehicleJourneys[lower:upper]
-
-		go func(vehicleJourneys []*VehicleJourney) {
+		workers.Go(func() error {
 			var stopOperations []mongo.WriteModel
 			var localOperationInsert uint64
 			var localOperationUpdate uint64
@@ -455,46 +452,12 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					continue
 				}
 
-				route := routeReferences[journeyPattern.RouteRef]
-				if route == nil {
+				routeLinkReferences := linksByRoute[journeyPattern.RouteRef]
+				if routeLinkReferences == nil || incomplete[journeyPattern.RouteRef] {
 					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
-					log.Error().Msgf("Failed to find referenced route %s in vehicle journey %s", journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
-					continue
-				}
-
-				// A Route can have many RouteSectionRefs
-				// Create an array of references to all the RouteSections for iterating over later
-				routeSections := make([]*RouteSection, 0, len(route.RouteSectionRef))
-
-				for _, routeSectionRef := range route.RouteSectionRef {
-					routeSection := routeSectionReferences[routeSectionRef]
-					if routeSection == nil {
-						blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
-						log.Error().Msgf("Failed to find referenced routeSection %s for route %s in vehicle journey %s", route.RouteSectionRef, journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
+					log.Error().Str("route", journeyPattern.RouteRef).Msg("Missing TransXChange route or section")
+					if routeLinkReferences == nil {
 						continue
-					}
-					routeSections = append(routeSections, routeSection)
-				}
-
-				if len(routeSections) == 0 {
-					blocks.Reject(operatorRef, txcJourney.Operational.Block.BlockNumber)
-					log.Error().Msgf("Failed to find any referenced routeSections for route %s in vehicle journey %s", journeyPattern.RouteRef, txcJourney.VehicleJourneyCode)
-					continue
-				}
-
-				// Performance Review [Set F] [PR057] [P2] (batch): Every departure rebuilds the route
-				// section/link index and reparses shared link durations while constructing
-				// its path. Precompute immutable templates per referenced route/pattern,
-				// including parsed base timings and track refs, then apply journey-specific
-				// overrides to fresh path items. Preserve duplicate-link precedence and
-				// keep mutable times/activities out of shared worker state.
-				routeLinkReferences := make(map[string]*RouteLink)
-				for _, routeSection := range routeSections {
-					for i := range routeSection.RouteLinks {
-						routeLink := &routeSection.RouteLinks[i]
-						if _, exists := routeLinkReferences[routeLink.ID]; !exists {
-							routeLinkReferences[routeLink.ID] = routeLink
-						}
 					}
 				}
 
@@ -762,20 +725,10 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					log.Error().Msgf("Journey %s has a nil path", ctdfJourney.PrimaryIdentifier)
 				}
 				if err := ctdfJourney.SetLegs(path); err != nil {
-					journeyEncodingErrMu.Lock()
-					if journeyEncodingErr == nil {
-						journeyEncodingErr = fmt.Errorf("build TransXChange calls for journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
-					}
-					journeyEncodingErrMu.Unlock()
-					continue
+					return fmt.Errorf("build TransXChange calls for journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
 				}
 				if err := ctdfJourney.ValidatePath(); err != nil {
-					journeyEncodingErrMu.Lock()
-					if journeyEncodingErr == nil {
-						journeyEncodingErr = fmt.Errorf("validate TransXChange journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
-					}
-					journeyEncodingErrMu.Unlock()
-					continue
+					return fmt.Errorf("validate TransXChange journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
 				}
 
 				if txcJourney.Frequency != nil {
@@ -786,12 +739,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				}
 				bsonRep, err := bson.Marshal(&ctdfJourney)
 				if err != nil {
-					journeyEncodingErrMu.Lock()
-					if journeyEncodingErr == nil {
-						journeyEncodingErr = fmt.Errorf("encode TransXChange journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
-					}
-					journeyEncodingErrMu.Unlock()
-					continue
+					return fmt.Errorf("encode TransXChange journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
 				}
 
 				existingCtdfJourney := existingJourneysByID[ctdfJourney.PrimaryIdentifier]
@@ -802,7 +750,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 
 					stopOperations = append(stopOperations, insertModel)
 					localOperationInsert += 1
-				} else if existingCtdfJourney.ModificationDateTime.Before(ctdfJourney.ModificationDateTime) || existingCtdfJourney.ModificationDateTime.Year() == 0 || existingCtdfJourney.DataSource.Timestamp != ctdfJourney.DataSource.Timestamp {
+				} else if existingCtdfJourney.ModificationDateTime.Before(ctdfJourney.ModificationDateTime) || existingCtdfJourney.ModificationDateTime.Year() == 0 || existingCtdfJourney.DataSource == nil || existingCtdfJourney.DataSource.Timestamp != ctdfJourney.DataSource.Timestamp {
 					// Performance Review [Set O] [PR058] [P2] (batch): A new run timestamp forces full BSON
 					// replacement for reimported journeys with an older generation even when their
 					// source content is unchanged; services use the same condition. A changed bundle
@@ -822,19 +770,15 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 			atomic.AddUint64(&journeyOperationUpdate, localOperationUpdate)
 
 			if len(stopOperations) > 0 {
-				_, err := journeysCollection.BulkWrite(context.Background(), stopOperations, &options.BulkWriteOptions{})
-				if err != nil {
-					log.Fatal().Err(err).Msg("Failed to bulk write Journeys")
+				if _, err := journeysCollection.BulkWrite(ctx, stopOperations); err != nil {
+					return fmt.Errorf("write TransXChange journeys: %w", err)
 				}
 			}
-
-			processingGroup.Done()
-		}(batchSlice)
+			return nil
+		})
 	}
-
-	processingGroup.Wait()
-	if journeyEncodingErr != nil {
-		return datasets.DataImportReport{}, journeyEncodingErr
+	if err := workers.Wait(); err != nil {
+		return datasets.DataImportReport{}, err
 	}
 
 	log.Info().Msg(" - Written to MongoDB")
@@ -938,12 +882,6 @@ func transXChangeOperatorRef(operatorLocalMapping map[string]string, operatorRef
 }
 
 func loadExistingTransXChangeRecords[T ctdf.Service | ctdf.Journey](ctx context.Context, collection *mongo.Collection, identifiers []string) (map[string]*T, error) {
-	// Performance Review [Set F] [PR060] [P2] (batch): This loads full existing journeys, including
-	// paths/availability, although callers only compare ID, modification time and
-	// datasource timestamp. It also sends all identifiers in one $in and retains
-	// every decoded record alongside expanded input/new BSON. Project comparison
-	// metadata, chunk identifier queries, and process bounded groups; consider atomic
-	// upserts with version checks instead of a separate existence read where possible.
 	uniqueIdentifiers := map[string]struct{}{}
 	for _, identifier := range identifiers {
 		if identifier != "" {
@@ -958,34 +896,39 @@ func loadExistingTransXChangeRecords[T ctdf.Service | ctdf.Journey](ctx context.
 	for identifier := range uniqueIdentifiers {
 		queryIdentifiers = append(queryIdentifiers, identifier)
 	}
-	cursor, err := collection.Find(ctx,
-		bson.M{"primaryidentifier": bson.M{"$in": queryIdentifiers}},
-		options.Find().SetProjection(bson.M{
-			"primaryidentifier":    1,
-			"modificationdatetime": 1,
-			"datasource.timestamp": 1,
-		}),
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer cursor.Close(ctx)
-
 	recordsByID := make(map[string]*T, len(queryIdentifiers))
-	for cursor.Next(ctx) {
-		record := new(T)
-		if err := cursor.Decode(record); err != nil {
+	for batch := range slices.Chunk(queryIdentifiers, 1000) {
+		cursor, err := collection.Find(ctx,
+			bson.M{"primaryidentifier": bson.M{"$in": batch}},
+			options.Find().SetProjection(bson.M{
+				"primaryidentifier":    1,
+				"modificationdatetime": 1,
+				"datasource.timestamp": 1,
+			}),
+		)
+		if err != nil {
 			return nil, err
 		}
 
-		var identifier string
-		switch value := any(record).(type) {
-		case *ctdf.Service:
-			identifier = value.PrimaryIdentifier
-		case *ctdf.Journey:
-			identifier = value.PrimaryIdentifier
+		for cursor.Next(ctx) {
+			record := new(T)
+			if err := cursor.Decode(record); err != nil {
+				cursor.Close(ctx)
+				return nil, err
+			}
+
+			var identifier string
+			switch value := any(record).(type) {
+			case *ctdf.Service:
+				identifier = value.PrimaryIdentifier
+			case *ctdf.Journey:
+				identifier = value.PrimaryIdentifier
+			}
+			recordsByID[identifier] = record
 		}
-		recordsByID[identifier] = record
+		if err := errors.Join(cursor.Err(), cursor.Close(ctx)); err != nil {
+			return nil, err
+		}
 	}
-	return recordsByID, cursor.Err()
+	return recordsByID, nil
 }

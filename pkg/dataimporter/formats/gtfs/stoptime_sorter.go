@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"time"
 
 	"github.com/rs/zerolog/log"
 )
@@ -20,7 +21,7 @@ type sortedStopTimeGroups struct {
 }
 
 func newSortedStopTimeGroups(sourcePath string) (*sortedStopTimeGroups, error) {
-	log.Info().Str("table", "stop_times").Msg("Processing Table")
+	started := time.Now()
 
 	chunkFiles, err := writeSortedStopTimeChunks(sourcePath)
 	if err != nil {
@@ -32,7 +33,7 @@ func newSortedStopTimeGroups(sourcePath string) (*sortedStopTimeGroups, error) {
 		log.Warn().Err(err).Str("file", sourcePath).Msg("Failed to remove stop_times temp file")
 	}
 
-	log.Info().Str("table", "stop_times").Msg("Finished Table")
+	log.Info().Int("chunks", len(chunkFiles)).Dur("duration", time.Since(started)).Msg("Sorted GTFS stop times")
 
 	return &sortedStopTimeGroups{
 		chunkFiles: chunkFiles,
@@ -85,11 +86,8 @@ func (groups *sortedStopTimeGroups) Process(process func(string, []StopTime) err
 		}
 		if stopTime.TripID != currentTripID {
 			if err := process(currentTripID, currentTripStopTimes); err != nil {
-				log.Debug().Err(err).Str("trip", currentTripID).Msg("Failed to process trip stop times")
-			} else {
-				currentTripStopTimes = nil
+				return fmt.Errorf("GTFS trip %s: %w", currentTripID, err)
 			}
-
 			currentTripID = stopTime.TripID
 			currentTripStopTimes = nil
 		}
@@ -153,7 +151,7 @@ func writeSortedStopTimeChunks(sourcePath string) ([]string, error) {
 			}
 
 			chunkFiles = append(chunkFiles, chunkFile)
-			chunk = make([]StopTime, 0, stopTimeSortChunkSize)
+			chunk = chunk[:0]
 		}
 	}
 

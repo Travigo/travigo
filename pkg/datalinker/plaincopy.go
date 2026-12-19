@@ -11,6 +11,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/datasetversion"
+	"github.com/travigo/travigo/pkg/journeytracks"
 	"github.com/travigo/travigo/pkg/stopservices"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -50,6 +51,7 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 		}
 	}
 	linkerDataset := datasetversion.LinkerDataset(l.objectName)
+	publicationStarted := time.Now()
 	if config.SkipStaging {
 		if err := publishUpdatedDatasets(ctx, rawCollectionName, liveCollectionName, linkerDataset); err != nil {
 			return err
@@ -81,7 +83,7 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 			return publish()
 		}
 		if journeys {
-			return datasetversion.WithGraphChange(ctx, linkerDataset, datasetversion.GraphJourneys, nil, func() error {
+			err := datasetversion.WithGraphChange(ctx, linkerDataset, datasetversion.GraphJourneys, nil, func() error {
 				if err := stageAndPublish(); err != nil {
 					return err
 				}
@@ -95,6 +97,10 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 				}, bson.M{"$unset": bson.M{string(datasetversion.GraphJourneys): ""}})
 				return err
 			})
+			if err != nil {
+				return err
+			}
+			return journeytracks.CleanupPublishedGTFS(ctx, publicationStarted)
 		}
 		if err := stageAndPublish(); err != nil {
 			return err
@@ -106,6 +112,9 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 		LastModified: time.Now(),
 	}); err != nil {
 		return err
+	}
+	if journeys {
+		return journeytracks.CleanupPublishedGTFS(ctx, publicationStarted)
 	}
 	return nil
 }

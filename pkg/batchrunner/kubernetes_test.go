@@ -386,6 +386,10 @@ func createJobPodSpec(t *testing.T, task *Task) map[string]any {
 		t.Fatal(err)
 	}
 
+	_, hasPolicy := job["spec"].(map[string]any)["podFailurePolicy"]
+	if hasPolicy != (task.ArtifactToken != "") {
+		t.Fatalf("unexpected retry policy for staged=%t", task.ArtifactToken != "")
+	}
 	template := job["spec"].(map[string]any)["template"].(map[string]any)
 	annotations := template["metadata"].(map[string]any)["annotations"].(map[string]any)
 	if annotations["cluster-autoscaler.kubernetes.io/safe-to-evict"] != "false" {
@@ -420,4 +424,8 @@ func TestEnsurePodDisruptionBudgetProtectsOneJobPod(t *testing.T) {
 	if labels["job-name"] != "test-job" {
 		t.Fatalf("PDB selector = %#v, want job-name=test-job", labels)
 	}
+}
+
+func TestStagedJobsRejectInvalidInputWithoutRetry(t *testing.T) {
+	createJobPodSpec(t, &Task{ID: "staged", ArtifactToken: "file"})
 }

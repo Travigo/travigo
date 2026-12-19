@@ -1,7 +1,9 @@
 package formats
 
 import (
+	"archive/zip"
 	"io"
+	"os"
 
 	"github.com/adjust/rmq/v5"
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -32,4 +34,30 @@ type APIFormat interface {
 type ArchiveFormat interface {
 	Format
 	ParseArchive(io.ReaderAt, int64) error
+}
+
+// ReadZIP reuses a downloaded file directly. Only nested streams need spooling.
+func ReadZIP(r io.Reader, read func(*zip.Reader) error) error {
+	f, ok := r.(*os.File)
+	if !ok {
+		tmp, err := os.CreateTemp("", "travigo-import-*.zip")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		defer tmp.Close()
+		if _, err = io.Copy(tmp, r); err != nil {
+			return err
+		}
+		f = tmp
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	archive, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		return err
+	}
+	return read(archive)
 }

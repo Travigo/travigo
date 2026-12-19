@@ -85,7 +85,11 @@ func (decoder *gtfsCSVDecoder[T]) Read() (T, error) {
 		var record T
 		return record, err
 	}
-	return decoder.decode(values, decoder.reader.FieldPos)
+	record, err := decoder.decode(values, decoder.reader.FieldPos)
+	if err != nil {
+		return record, fmt.Errorf("%w: %w", ErrInvalidSchedule, err)
+	}
+	return record, nil
 }
 
 func (decoder *gtfsCSVDecoder[T]) decode(values []string, fieldPos func(int) (int, int)) (T, error) {

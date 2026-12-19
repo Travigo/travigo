@@ -2,27 +2,20 @@ package gtfs
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 const defaultBatchItems = 5000
 
-func flushBatch(collection *mongo.Collection, b *DatabaseBatchProcessingQueue, batchItems []mongo.WriteModel) {
-	// Performance Review [Set O] [PR030] [P2] (batch): BatchSize limits record count, not retained
-	// BSON bytes: thousands of long journeys or tracks can fill both the channel
-	// and active batch. Add a byte budget and size/time flush thresholds, propagate
-	// cancellation/write errors to the importer, and bound database concurrency.
-	// Consider unordered writes only after proving keys within a batch are distinct;
-	// preserve ordering for repeated upserts to the same journey/track identifier.
-	log.Info().Str("collection", b.Collection).Int("Length", len(batchItems)).Msg("Bulk write")
-	_, err := collection.BulkWrite(context.Background(), batchItems, &options.BulkWriteOptions{})
-	if err != nil {
-		log.Fatal().Str("collection", b.Collection).Err(err).Msg("Failed to bulk write")
-	}
+func (b *DatabaseBatchProcessingQueue) flush(collection *mongo.Collection, batch []mongo.WriteModel) {
+	started := time.Now()
+	_, b.err = collection.BulkWrite(context.Background(), batch)
+	log.Info().Str("collection", b.Collection).Int("operations", len(batch)).Dur("duration", time.Since(started)).Err(b.err).Msg("GTFS bulk write")
 }
 
 func NewDatabaseBatchProcessingQueue(collection string, batchSize int) DatabaseBatchProcessingQueue {
@@ -43,6 +36,7 @@ type DatabaseBatchProcessingQueue struct {
 
 	items chan mongo.WriteModel
 	done  chan struct{}
+	err   error
 }
 
 func (b *DatabaseBatchProcessingQueue) Add(item mongo.WriteModel) {
@@ -52,23 +46,30 @@ func (b *DatabaseBatchProcessingQueue) Add(item mongo.WriteModel) {
 func (b *DatabaseBatchProcessingQueue) Process() {
 	go func(b *DatabaseBatchProcessingQueue) {
 		defer close(b.done)
-		realtimeJourneysCollection := database.GetCollection(b.Collection)
+		collection := database.GetCollection(b.Collection)
 		batchItems := make([]mongo.WriteModel, 0, b.BatchSize)
 		for item := range b.items {
+			// Drain the producer before reporting the first failure.
+			if b.err != nil {
+				continue
+			}
 			batchItems = append(batchItems, item)
 			if len(batchItems) >= b.BatchSize {
-				flushBatch(realtimeJourneysCollection, b, batchItems)
+				b.flush(collection, batchItems)
 				batchItems = make([]mongo.WriteModel, 0, b.BatchSize)
 			}
 		}
 		if len(batchItems) > 0 {
-			flushBatch(realtimeJourneysCollection, b, batchItems)
+			b.flush(collection, batchItems)
 		}
 	}(b)
 }
 
-func (b *DatabaseBatchProcessingQueue) Wait() {
+func (b *DatabaseBatchProcessingQueue) Wait() error {
 	close(b.items)
 	<-b.done
-	log.Info().Str("collection", b.Collection).Msg("Finished processing queue")
+	if b.err != nil {
+		return fmt.Errorf("write %s: %w", b.Collection, b.err)
+	}
+	return nil
 }

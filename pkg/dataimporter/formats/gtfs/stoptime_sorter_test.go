@@ -107,7 +107,7 @@ func TestSortedStopTimeGroupsStripsUTF8BOMFromHeader(t *testing.T) {
 	assertStringsEqual(t, gotTripIDs, []string{"trip-a", "trip-b"})
 }
 
-func TestSortedStopTimeGroupsContinuesAfterProcessorError(t *testing.T) {
+func TestSortedStopTimeGroupsStopsOnProcessorError(t *testing.T) {
 	stopTimesPath := filepath.Join(t.TempDir(), "stop_times.txt")
 	err := os.WriteFile(stopTimesPath, []byte(`trip_id,arrival_time,departure_time,stop_id,stop_headsign,stop_sequence,pickup_type,drop_off_type
 trip-a,08:00:00,08:00:30,stop-1,,1,0,0
@@ -133,11 +133,8 @@ trip-b,09:05:00,09:05:30,stop-4,,2,0,0
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	assertStringsEqual(t, seenTripIDs, []string{"trip-a", "trip-b"})
+	assert.ErrorIs(t, err, assert.AnError)
+	assertStringsEqual(t, seenTripIDs, []string{"trip-a"})
 }
 
 func TestSortedStopTimeGroupsHandlesNullPickupAndDropOff(t *testing.T) {

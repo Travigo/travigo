@@ -129,6 +129,7 @@ func TestFullJourneyPublicationClearsScopedQuarantines(t *testing.T) {
 			success, collections(), success, cursor("journeys_raw"), // stage the raw collection
 			success, success, cursor("journeys_staging"), collections(), success, success, // replace live collection
 			success, success, success, success, // drop staging, checkpoint, clear scoped markers, complete
+			cursor("dataset_versions"), // pending GTFS cleanup
 		)
 		if err := NewPlainCopyLinker("journey").Run(PlainCopyConfig{}); err != nil {
 			var commands []string

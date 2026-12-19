@@ -2,13 +2,12 @@ package cif
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"github.com/travigo/travigo/pkg/dataimporter/formats"
 	"github.com/travigo/travigo/pkg/railclasses"
 	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
@@ -57,51 +57,43 @@ type Association struct {
 }
 
 func (c *CommonInterfaceFormat) ParseFile(reader io.Reader) error {
-	// Performance Review [Set O] [PR027] [P2]: This retains the compressed archive in memory;
-	// conversion later holds all parsed train definitions alongside generated
-	// journeys. Database batching does not bound those allocations. Use a temporary
-	// ReaderAt-backed file for ZIP access, then spool/group by train UID for bounded
-	// conversion while preserving overlays and cancellations across records.
-	// Measure peak heap and garbage-collection time on a full timetable import.
-	// TODO this uses a load of ram :(
-	body, err := io.ReadAll(reader)
-	if err != nil {
-		return err
-	}
+	return formats.ReadZIP(reader, c.parseArchive)
+}
 
-	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
-	if err != nil {
-		return err
-	}
-
+func (c *CommonInterfaceFormat) parseArchive(archive *zip.Reader) error {
 	for _, zipFile := range archive.File {
 
+		fileExtension := filepath.Ext(zipFile.Name)
+		if fileExtension != ".MCA" && fileExtension != ".MSN" {
+			continue
+		}
 		file, err := zipFile.Open()
 		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to open file")
+			return err
 		}
-		defer file.Close()
-
-		fileExtension := filepath.Ext(zipFile.Name)
-
 		switch fileExtension {
 		case ".MCA":
 			log.Info().Str("file", zipFile.Name).Msgf("Parsing Full Basic Timetable Detail")
-			c.ParseMCA(file)
+			err = c.ParseMCA(file)
 			log.Info().
 				Int("schedules", len(c.TrainDefinitionSets)).
 				Int("associations", len(c.Associations)).
 				Msgf("Parsed Full Basic Timetable Detail")
 		case ".MSN":
 			log.Info().Str("file", zipFile.Name).Msgf("Parsing Master Station Names")
-			c.ParseMSN(file)
+			err = c.ParseMSN(file)
 			log.Info().
 				Int("stations", len(c.PhysicalStations)).
 				Int("aliases", len(c.StationAliases)).
 				Msgf("Parsed Master Station Names")
 		}
+		if err = errors.Join(err, file.Close()); err != nil {
+			return fmt.Errorf("parse %s: %w", zipFile.Name, err)
+		}
 	}
-
+	if len(c.TrainDefinitionSets) == 0 {
+		return errors.New("empty CIF timetable")
+	}
 	c.TIPLOCToCrsMap = map[string]string{}
 	for _, station := range c.PhysicalStations {
 		c.TIPLOCToCrsMap[station.TIPLOCCode] = station.CRSCode
@@ -200,6 +192,7 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 	log.Info().Msg("Converting to CTDF")
 
 	journeys := c.ConvertToCTDF()
+	c.TrainDefinitionSets = nil
 
 	log.Info().Msgf(" - %d Journeys", len(journeys))
 	var snapshotVersion string
@@ -226,25 +219,15 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 	var operationInsert uint64
 	var preservedTrackRefs int
 
-	maxBatchSize := 200
-	numBatches := int(math.Ceil(float64(len(journeys)) / float64(maxBatchSize)))
-
-	for i := 0; i < numBatches; i++ {
-		lower := maxBatchSize * i
-		upper := maxBatchSize * (i + 1)
-
-		if upper > len(journeys) {
-			upper = len(journeys)
-		}
-
-		batchSlice := journeys[lower:upper]
+	started := time.Now()
+	for batchSlice := range slices.Chunk(journeys, 200) {
 		preserved, err := preserveExistingJourneyTrackRefs(context.Background(), liveJourneysCollection, batchSlice)
 		if err != nil {
 			return datasets.DataImportReport{}, fmt.Errorf("preserve existing journey track references: %w", err)
 		}
 		preservedTrackRefs += preserved
 
-		var operations []mongo.WriteModel
+		operations := make([]mongo.WriteModel, 0, len(batchSlice))
 
 		for _, journey := range batchSlice {
 			journey.CreationDateTime = time.Now()
@@ -275,12 +258,13 @@ func (c *CommonInterfaceFormat) Import(dataset datasets.DataSet, datasource *ctd
 		if len(operations) > 0 {
 			_, err := rawJourneysCollection.BulkWrite(context.Background(), operations, &options.BulkWriteOptions{})
 			if err != nil {
-				log.Fatal().Err(err).Msg("Failed to bulk write Journeys")
+				return datasets.DataImportReport{}, fmt.Errorf("write CIF journeys: %w", err)
 			}
 		}
+		clear(batchSlice)
 	}
 
-	log.Info().Msg(" - Written to MongoDB")
+	log.Info().Dur("duration", time.Since(started)).Msg("Wrote CIF journeys")
 	log.Info().Msgf(" - %d inserts", operationInsert)
 	log.Info().Int("track_refs", preservedTrackRefs).Msg("Preserved National Rail journey track references")
 
@@ -309,7 +293,8 @@ func preserveExistingJourneyTrackRefs(ctx context.Context, collection *mongo.Col
 		"calls.outgoing.trackref": bson.M{"$exists": true, "$ne": ""},
 	}, options.Find().SetProjection(bson.M{
 		"primaryidentifier": 1,
-		"calls":             1,
+		"_id":               0, "calls.stopref": 1, "calls.start": 1, "calls.end": 1,
+		"calls.outgoing.trackref": 1, "calls.outgoing.passingpath": 1,
 	}))
 	if err != nil {
 		return 0, err

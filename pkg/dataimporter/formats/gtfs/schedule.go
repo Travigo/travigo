@@ -19,6 +19,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"github.com/travigo/travigo/pkg/dataimporter/formats"
 	"github.com/travigo/travigo/pkg/dataimporter/formats/gtfs/nyct"
 	"github.com/travigo/travigo/pkg/dataimporter/journeyblocks"
 	"github.com/travigo/travigo/pkg/datasetversion"
@@ -222,69 +223,50 @@ func flushGTFSJourneyBatch(trackStore *journeyTrackStore, journeyModels []mongo.
 	return nil
 }
 
-func (gtfs *Schedule) ParseFile(reader io.Reader) error {
-	gtfs.fileMap = map[string]string{}
+var ErrInvalidSchedule = errors.New("invalid GTFS schedule")
 
-	// PERF(high-risk, NOT APPLIED): this currently writes the whole input reader to a
-	// temp zip file and then copies every zip entry out to its own temp file (2+ full
-	// copies on disk, plus the I/O cost). The entries could instead be parsed directly
-	// via zip.NewReader over an io.ReaderAt / zip.OpenReader, reading each entry's
-	// io.ReadCloser lazily inside importObject rather than materialising per-entry temp
-	// files. NOT APPLIED: this changes the file lifecycle (the zip reader must stay
-	// open for the whole Import, entries are streamed once and cannot be re-read, and
-	// importObject currently os.Remove()s its temp file when done). Reworking this
-	// safely requires changing how Import holds open the archive and how importObject
-	// obtains its reader, which risks altering behaviour/ordering and leaking handles.
-	// TODO HACK as we end up with 2 copies of the file
-	// Performance Review [Set D] [PR036] [P1] (batch): The Copy results below are unchecked; a ZIP
-	// checksum/read failure can leave truncated CSV that later stages accept. The
-	// ZIP/temp archive handles are not closed, and only tables actually consumed by
-	// importObject are removed, leaving unsupported entries/error-path files behind.
-	// Own all extraction artifacts in one scoped directory, check copies/closes,
-	// validate required tables, and clean every artifact on success or failure.
-	tmpZipFile, err := os.CreateTemp(os.TempDir(), "travigo-data-importer-gtfs-zip-")
-	if err != nil {
-		log.Fatal().Err(err).Msg("Cannot create temporary file")
+func (g *Schedule) ParseFile(reader io.Reader) error {
+	started := time.Now()
+	g.fileMap = map[string]string{}
+	return formats.ReadZIP(reader, func(archive *zip.Reader) error {
+		for _, entry := range archive.File {
+			if entry.FileInfo().IsDir() {
+				continue
+			}
+			name := path.Base(entry.Name)
+			if g.fileMap[name] != "" {
+				return fmt.Errorf("%w: duplicate %s", ErrInvalidSchedule, name)
+			}
+			src, err := entry.Open()
+			if err != nil {
+				return err
+			}
+			dst, err := os.CreateTemp("", "travigo-gtfs-*")
+			if err != nil {
+				src.Close()
+				return err
+			}
+			g.fileMap[name] = dst.Name()
+			_, err = io.Copy(dst, src)
+			if err = errors.Join(err, src.Close(), dst.Close()); err != nil {
+				return fmt.Errorf("extract %s: %w", name, err)
+			}
+		}
+		log.Info().Int("files", len(g.fileMap)).Dur("duration", time.Since(started)).Msg("Extracted GTFS schedule")
+		for _, name := range []string{"agency.txt", "stops.txt", "routes.txt", "trips.txt", "stop_times.txt"} {
+			if g.fileMap[name] == "" {
+				return fmt.Errorf("%w: missing %s", ErrInvalidSchedule, name)
+			}
+		}
+		return nil
+	})
+}
+
+// Transfers are consumed by the manager after the entire bundle succeeds.
+func (g *Schedule) Close() {
+	for _, name := range g.fileMap {
+		os.Remove(name)
 	}
-	io.Copy(tmpZipFile, reader)
-
-	archive, err := zip.OpenReader(tmpZipFile.Name())
-	if err != nil {
-		return err
-	}
-
-	for _, zipFile := range archive.File {
-		if zipFile.FileInfo().IsDir() {
-			continue
-		}
-
-		file, err := zipFile.Open()
-		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to open file")
-		}
-		defer file.Close()
-
-		fileName := path.Base(zipFile.Name)
-		if _, exists := gtfs.fileMap[fileName]; exists {
-			return fmt.Errorf("GTFS archive contains multiple files named %q", fileName)
-		}
-		fileReader, _ := zipFile.Open()
-		defer fileReader.Close()
-
-		// copy each file to a temporary location so it can be parsed later outside of the zip reader
-		tmpFile, err := os.CreateTemp(os.TempDir(), "travigo-data-importer-gtfs-file-")
-		defer tmpFile.Close()
-		if err != nil {
-			log.Fatal().Err(err).Msg("Cannot create temporary file")
-		}
-		io.Copy(tmpFile, fileReader)
-		log.Info().Str("file", fileName).Str("tmp", tmpFile.Name()).Msg("Extracting file")
-		gtfs.fileMap[fileName] = tmpFile.Name()
-	}
-
-	os.Remove(tmpZipFile.Name())
-
-	return nil
 }
 
 func importObject[T interface{}](g *Schedule, fileName string, tableName string, toProcess bool, parser func(T) (any, string)) error {
@@ -296,19 +278,15 @@ func importObjectKeepingFile[T interface{}](g *Schedule, fileName string, tableN
 }
 
 func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, tableName string, toProcess bool, parser func(T) (any, string), removeFile bool) error {
-	log.Info().Str("table", tableName).Msg("Processing Table")
-	processingQueue := NewDatabaseBatchProcessingQueue(tableName, 3000)
-	queueFinished := false
+	started := time.Now()
+	var processingQueue DatabaseBatchProcessingQueue
 	if toProcess {
+		processingQueue = NewDatabaseBatchProcessingQueue(tableName, 3000)
 		processingQueue.Process()
-		defer func() {
-			if !queueFinished {
-				processingQueue.Wait()
-			}
-		}()
 	}
-
+	rows := 0
 	err := readGTFSRows(g.fileMap[fileName], fileName, func(v T) error {
+		rows++
 		parsedObject, parsedObjectIdentifier := parser(v)
 
 		if toProcess && parsedObject != nil && parsedObjectIdentifier != "" {
@@ -346,7 +324,10 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 			if len(unset) > 0 {
 				update["$unset"] = unset
 			}
-			bsonRep, _ := bson.Marshal(update)
+			bsonRep, err := bson.Marshal(update)
+			if err != nil {
+				return err
+			}
 			updateModel := mongo.NewUpdateOneModel()
 			filter := bson.M{"primaryidentifier": parsedObjectIdentifier}
 			updateModel.SetFilter(filter)
@@ -356,16 +337,13 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
 	if toProcess {
-		processingQueue.Wait()
-		queueFinished = true
+		err = errors.Join(err, processingQueue.Wait())
 	}
-
-	log.Info().Str("table", tableName).Msg("Finished Table")
+	if err != nil {
+		return fmt.Errorf("import %s: %w", fileName, err)
+	}
+	log.Info().Str("table", tableName).Int("rows", rows).Dur("duration", time.Since(started)).Msg("Finished Table")
 
 	if removeFile {
 		os.Remove(g.fileMap[fileName])
@@ -407,6 +385,7 @@ func (g *Schedule) loadShapeTracks() (map[string][]compactShapePoint, error) {
 		return shapeTracks, nil
 	}
 
+	defer os.Remove(g.fileMap["shapes.txt"])
 	shapePoints := map[string][]sequencedShapePoint{}
 	if err := readGTFSRowsSkippingMalformedPhysicalLines[Shape](g.fileMap["shapes.txt"], "shapes.txt", func(shape Shape) error {
 		shapePoints[shape.ID] = append(shapePoints[shape.ID], sequencedShapePoint{
@@ -434,7 +413,12 @@ func (g *Schedule) loadShapeTracks() (map[string][]compactShapePoint, error) {
 	return shapeTracks, nil
 }
 
-func (g *Schedule) TransferFile() string { return g.fileMap["transfers.txt"] }
+// TakeTransferFile transfers ownership to the bundle importer.
+func (g *Schedule) TakeTransferFile() string {
+	file := g.fileMap["transfers.txt"]
+	delete(g.fileMap, "transfers.txt")
+	return file
+}
 
 // NeedsTransferPublication avoids fencing the graph for feeds that have no
 // transfer changes. A pending retry must still advance the revision.
@@ -497,25 +481,30 @@ func PublishTransfers(ctx context.Context, files []string, dataset datasets.Data
 	return datasetversion.AdvanceDirectTransfers(ctx)
 }
 
+func (g *Schedule) hasCalendar() bool {
+	return g.fileMap["calendar.txt"] != "" || g.fileMap["calendar_dates.txt"] != ""
+}
+
 func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
-	log.Info().Msg("Converting & Importing as CTDF into MongoDB")
+	if dataset.SupportedObjects.Journeys && !g.hasCalendar() {
+		return datasets.DataImportReport{}, fmt.Errorf("%w: missing both calendar.txt and calendar_dates.txt", ErrInvalidSchedule)
+	}
+	log.Info().Str("dataset", dataset.Identifier).Msg("Converting & Importing as CTDF into MongoDB")
 
 	//// Translations ////
-	// Performance Review [Set H] [PR038] [P1] (batch): Most importObject calls below discard errors
-	// (agency/stops/calendars/routes/trips as well as translations). A malformed
-	// present table can leave only a prefix imported while Import returns success,
-	// enabling cleanup of valid previous rows and publication of the new hash.
-	// Distinguish absent optional tables from parse/read failures, propagate required
-	// failures, and cancel/drain any started writers before returning an error.
 	g.translationIndex = map[string]string{}
-	importObject[Translation](g, "translations.txt", "translations", false, func(t Translation) (any, string) {
-		g.translationIndex[t.TableName+"\x00"+t.FieldName+"\x00"+t.Language+"\x00"+t.FieldValue] = t.Translation
+	if g.fileMap["translations.txt"] != "" {
+		if err := importObject[Translation](g, "translations.txt", "translations", false, func(t Translation) (any, string) {
+			g.translationIndex[t.TableName+"\x00"+t.FieldName+"\x00"+t.Language+"\x00"+t.FieldValue] = t.Translation
 
-		return nil, ""
-	})
+			return nil, ""
+		}); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+	}
 
 	//// Agencies / Operators ////
-	importObject[Agency](g, "agency.txt", "operators", dataset.SupportedObjects.Operators, func(a Agency) (any, string) {
+	if err := importObject[Agency](g, "agency.txt", "operators", dataset.SupportedObjects.Operators, func(a Agency) (any, string) {
 		operatorID := fmt.Sprintf("%s-operator-%s", dataset.Identifier, a.ID)
 		ctdfOperator := &ctdf.Operator{
 			PrimaryIdentifier:    operatorID,
@@ -531,7 +520,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		g.Agencies = append(g.Agencies, a)
 
 		return ctdfOperator, operatorID
-	})
+	}); err != nil {
+		return datasets.DataImportReport{}, err
+	}
 
 	// TODO this mapping is hardcoding for the 1 UK datset and will need replacing later on to be more generic
 	agencyNOCMapping := map[string]string{}
@@ -638,16 +629,24 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	//// Calendars ////
 	g.calendarMapping = map[string]*Calendar{}
 	g.calendarDateMapping = map[string][]*CalendarDate{}
-	importObject[Calendar](g, "calendar.txt", "calendars", false, func(c Calendar) (any, string) {
-		g.calendarMapping[c.ServiceID] = &c
+	if g.fileMap["calendar.txt"] != "" {
+		if err := importObject[Calendar](g, "calendar.txt", "calendars", false, func(c Calendar) (any, string) {
+			g.calendarMapping[c.ServiceID] = &c
 
-		return nil, ""
-	})
-	importObject[CalendarDate](g, "calendar_dates.txt", "calendar_dates", false, func(c CalendarDate) (any, string) {
-		g.calendarDateMapping[c.ServiceID] = append(g.calendarDateMapping[c.ServiceID], &c)
+			return nil, ""
+		}); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+	}
+	if g.fileMap["calendar_dates.txt"] != "" {
+		if err := importObject[CalendarDate](g, "calendar_dates.txt", "calendar_dates", false, func(c CalendarDate) (any, string) {
+			g.calendarDateMapping[c.ServiceID] = append(g.calendarDateMapping[c.ServiceID], &c)
 
-		return nil, ""
-	})
+			return nil, ""
+		}); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+	}
 
 	//// Frequencies ////
 	g.frequencies = map[string][]frequencyWindow{}
@@ -680,14 +679,14 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	}
 
 	//// Shapes ////
-	// Performance Review [Set F] [PR039] [P2] (batch): Shape loading/writes, trip retention and the
-	// stop_times external sort run even when Journeys is disabled; only the final
-	// journey write is gated. Build a dependency plan from SupportedObjects before
-	// parsing, so operator/service-only imports skip unused geometry and stop times.
-	// Preserve tables genuinely needed by requested outputs and gate track writes too.
-	shapeTracks, err := g.loadShapeTracks()
-	if err != nil {
-		return datasets.DataImportReport{}, err
+	shapeStarted := time.Now()
+	var shapeTracks map[string][]compactShapePoint
+	if dataset.SupportedObjects.Journeys {
+		var err error
+		shapeTracks, err = g.loadShapeTracks()
+		if err != nil {
+			return datasets.DataImportReport{}, err
+		}
 	}
 	trackStore := newJourneyTrackStore(dataset, datasource)
 	for shapeID, track := range shapeTracks {
@@ -695,6 +694,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			return datasets.DataImportReport{}, err
 		}
 	}
+	log.Info().Int("shapes", len(shapeTracks)).Dur("duration", time.Since(shapeStarted)).Msg("Processed GTFS shapes")
 	shapeSnapCaches := make(map[string]map[string]cachedTrackSnap)
 	shapeSnapCacheEntries := 0
 	shapeSnapCacheEvictions := 0
@@ -706,7 +706,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	g.ctdfServices = map[string]*ctdf.Service{}
 	g.routeMap = map[string]Route{}
 	ignoredRouteOperators := map[string]string{}
-	if err := importObject[Route](g, "routes.txt", "services_raw", dataset.SupportedObjects.Services, func(r Route) (any, string) {
+	if err := importObject[Route](g, "routes.txt", "services_raw", false, func(r Route) (any, string) {
 		g.routeMap[r.ID] = r
 		serviceID := fmt.Sprintf("%s-service-%s", dataset.Identifier, r.ID)
 
@@ -955,7 +955,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	}
 	defer stopTimeGroups.Close()
 
-	log.Info().Msg("Importing Finished Journeys")
+	journeyStarted := time.Now()
 	journeyModels := make([]mongo.WriteModel, 0, journeyBatchSize)
 	flushJourneys := func() error {
 		if len(journeyModels) == 0 {
@@ -997,6 +997,10 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			appendServiceRoute(g.ctdfServices[trip.RouteID], serviceRouteKeys[trip.RouteID], g.stopNames[stopTimes[0].StopID], g.stopNames[stopTimes[len(stopTimes)-1].StopID])
 		}
 
+		if !dataset.SupportedObjects.Journeys {
+			delete(gtfsTrips, tripID)
+			return nil
+		}
 		journey := buildJourney(trip)
 		journey.Calls = make([]ctdf.JourneyCall, len(stopTimes))
 		for index, stopTime := range stopTimes {
@@ -1154,27 +1158,23 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	if err := trackStore.Flush(); err != nil {
 		return datasets.DataImportReport{}, err
 	}
+	log.Info().Int("journeys", importedJourneys).Int("tracks", trackStore.unique).Dur("duration", time.Since(journeyStarted)).Msg("Wrote GTFS journeys and tracks")
 	if dataset.SupportedObjects.Services {
 		serviceRoutesQueue := NewDatabaseBatchProcessingQueue("services_raw", 1000)
 		serviceRoutesQueue.Process()
 		for _, service := range g.ctdfServices {
-			if len(service.Routes) == 0 {
-				continue
-			}
 			sort.Slice(service.Routes, func(i, j int) bool {
 				if service.Routes[i].Origin != service.Routes[j].Origin {
 					return service.Routes[i].Origin < service.Routes[j].Origin
 				}
 				return service.Routes[i].Destination < service.Routes[j].Destination
 			})
-			update, err := bson.Marshal(bson.M{"$set": bson.M{"routes": service.Routes}})
-			if err != nil {
-				return datasets.DataImportReport{}, err
-			}
-			model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": service.PrimaryIdentifier}).SetUpdate(update)
+			model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": service.PrimaryIdentifier}).SetUpdate(bson.M{"$set": service}).SetUpsert(true)
 			serviceRoutesQueue.Add(model)
 		}
-		serviceRoutesQueue.Wait()
+		if err := serviceRoutesQueue.Wait(); err != nil {
+			return datasets.DataImportReport{}, err
+		}
 	}
 	gtfsTrips = nil
 
@@ -1195,7 +1195,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 	fareReport := fareImportSummary{}
 	if dataset.SupportedObjects.Fares {
+		started := time.Now()
 		fareReport = g.importFareDataBestEffort(dataset, datasource)
+		log.Info().Dur("duration", time.Since(started)).Msg("Processed GTFS fares")
 	}
 
 	return datasets.DataImportReport{

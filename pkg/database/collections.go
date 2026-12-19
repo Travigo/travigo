@@ -207,7 +207,7 @@ func EnsureDatasetRetirementIndexes(ctx context.Context) {
 		{"stop_groups", []mongo.IndexModel{datasetID}},
 		{"operators", []mongo.IndexModel{datasetID}},
 		{"operator_groups", []mongo.IndexModel{datasetID}},
-		{"services_raw", []mongo.IndexModel{datasetID}},
+		{"services_raw", []mongo.IndexModel{datasetID, {Keys: bson.D{{Key: "primaryidentifier", Value: 1}}}}},
 		{"stops", []mongo.IndexModel{datasetID}},
 		{JourneysRawCollectionName, trackReferences},
 		{JourneysCollectionName, trackReferences},
@@ -516,6 +516,7 @@ func createJourneysIndexes() error {
 	journeyTrackRoutesCollection := GetCollection("journey_track_routes")
 
 	_, err = journeyTrackRoutesCollection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
+		{Keys: bson.D{{Key: "trackref", Value: 1}}},
 		{Keys: bson.D{{Key: "primaryidentifier", Value: 1}}},
 		{Keys: bson.D{{Key: "routekey", Value: 1}, {Key: "legindex", Value: 1}}},
 		{Keys: bson.D{{Key: "datasource.datasetid", Value: 1}, {Key: "datasource.timestamp", Value: 1}}},

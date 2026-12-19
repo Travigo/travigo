@@ -2,6 +2,7 @@ package cif
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 )
 
@@ -21,7 +22,7 @@ type StationAlias struct {
 	StationAlias string
 }
 
-func (c *CommonInterfaceFormat) ParseMSN(reader io.Reader) {
+func (c *CommonInterfaceFormat) ParseMSN(reader io.Reader) error {
 	if c.PhysicalStations == nil {
 		c.PhysicalStations = make([]PhysicalStation, 0, 3000)
 	}
@@ -33,7 +34,13 @@ func (c *CommonInterfaceFormat) ParseMSN(reader io.Reader) {
 	for scanner.Scan() {
 		line := scanner.Text()
 
+		if len(line) == 0 {
+			continue
+		}
 		recordIdentity := line[0:1]
+		if recordIdentity == "A" && len(line) < 65 || recordIdentity == "L" && len(line) < 62 {
+			return fmt.Errorf("short MSN %s record", recordIdentity)
+		}
 
 		switch recordIdentity {
 		case "A":
@@ -56,4 +63,5 @@ func (c *CommonInterfaceFormat) ParseMSN(reader io.Reader) {
 			c.StationAliases = append(c.StationAliases, stationAlias)
 		}
 	}
+	return scanner.Err()
 }

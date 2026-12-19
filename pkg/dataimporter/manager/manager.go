@@ -153,6 +153,8 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			// A failed transfer import must run even when the feed is unchanged.
 			forceImport = true
 		}
+	} else if !errors.Is(err, mongo.ErrNoDocuments) {
+		return fmt.Errorf("load dataset version: %w", err)
 	}
 
 	if existingDatasetVersion != nil && !forceImport {
@@ -306,20 +308,14 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		defer tempFile.Close()
 	}
 
-	// Calculate the hash of the file
-	// Performance Review [Set D] [PR064] [P2] (batch): A downloaded file is written to disk, read
-	// fully again for SHA-256, then reopened for parsing; GTFS adds another archive
-	// copy. Hash remote bytes during the checked download and reuse a seekable file
-	// for parsing. Keep conditional HTTP requests and the local-file hash path, and
-	// reject read errors instead of treating a partial digest as a valid version.
-	f, err := os.Open(source)
+	file, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer file.Close()
 
 	hash := sha256.New()
-	sourceSize, err := io.Copy(hash, f)
+	sourceSize, err := io.Copy(hash, file)
 	if err != nil {
 		return fmt.Errorf("calculate file hash: %w", err)
 	}
@@ -333,7 +329,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 
 	var datasetProvidedVersion string
 	if hasPublisherGTFSVersion(dataset) {
-		datasetProvidedVersion = gtfs.ReadScheduleFeedVersion(f, sourceSize)
+		datasetProvidedVersion = gtfs.ReadScheduleFeedVersion(file, sourceSize)
 		if !dataset.IgnorePublisherVersion && !forceImport && existingDatasetVersion != nil && datasetProvidedVersion != "" &&
 			datasetProvidedVersion == existingDatasetVersion.DatasetProvidedVersion {
 			log.Info().Str("dataset", dataset.Identifier).
@@ -344,13 +340,12 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	}
 
 	// Parse the file
-	sourceFileReaders := []io.Reader{}
+	var members []*zip.File
+	var sourceFileReader io.Reader
 
-	file, err := os.Open(source)
-	if err != nil {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	defer file.Close()
 
 	archiveFormat, err := createDatasetFormat(dataset)
 	if err != nil {
@@ -399,15 +394,15 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	}
 	switch dataset.UnpackBundle {
 	case datasets.BundleFormatNone, "":
-		sourceFileReaders = append(sourceFileReaders, file)
+		sourceFileReader = file
 	case datasets.BundleFormatGZ:
 		gzipDecoder, err := gzip.NewReader(file)
 		if err != nil {
-			log.Fatal().Err(err).Msg("cannot decode gzip stream")
+			return fmt.Errorf("decode gzip stream: %w", err)
 		}
 		defer gzipDecoder.Close()
 
-		sourceFileReaders = append(sourceFileReaders, gzipDecoder)
+		sourceFileReader = gzipDecoder
 	case datasets.BundleFormatZIP:
 		if schedule, ok := archiveFormat.(*netex.Schedule); ok {
 			archiveInfo, err := file.Stat()
@@ -424,28 +419,17 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			importReports = append(importReports, importReport)
 			break
 		}
-		archive, err := zip.OpenReader(source)
+		archive, err := zip.NewReader(file, sourceSize)
 		if err != nil {
 			return err
 		}
-		defer archive.Close()
-
-		// Performance Review [Set D] [PR065] [P2] (batch): Every archive member is opened before
-		// the first is parsed, and deferred closes retain all decompression readers
-		// until the whole bundle finishes. Iterate supported, non-directory members
-		// one at a time and close immediately after import, with per-entry/total
-		// expanded-byte limits. Keep one run marker across members and only clean up
-		// after the complete bundle succeeds; do not publish each file independently.
-		for i, zipFile := range archive.File {
-			zipFileOpen, err := zipFile.Open()
-			if err != nil {
-				log.Fatal().Err(err).Msg("Failed to open file")
+		for _, entry := range archive.File {
+			if !entry.FileInfo().IsDir() {
+				members = append(members, entry)
 			}
-			defer zipFileOpen.Close()
-
-			sourceFileReaders = append(sourceFileReaders, zipFileOpen)
-
-			log.Debug().Int("index", i).Str("path", zipFile.Name).Msg("Storing zip file")
+		}
+		if len(members) == 0 {
+			return errors.New("empty dataset archive")
 		}
 	default:
 		return errors.New(fmt.Sprintf("Cannot handle bundle format %s", dataset.UnpackBundle))
@@ -454,34 +438,47 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	var txcBlocks journeyblocks.Index
 	var transferFiles []string
 	var hasGTFSSchedule bool
-	for i, sourceFileReader := range sourceFileReaders {
+	count := len(members)
+	if sourceFileReader != nil {
+		count = 1
+	}
+	for i := range count {
 		format, err := createDatasetFormat(dataset)
 		if err != nil {
-			return err
-		}
-
-		// Actually import it
-		err = format.ParseFile(sourceFileReader)
-		if err != nil {
-			return err
-		}
-		if err := registerFareVersionForImport(); err != nil {
 			return err
 		}
 
 		if doc, ok := format.(*transxchange.TransXChange); ok {
 			doc.JourneyBlocks = &txcBlocks
 		}
-		log.Debug().Int("index", i).Msg("Opening zipped file")
-		importReport, err := format.Import(*dataset, datasource)
-		if err != nil {
-			return err
+		var member io.ReadCloser
+		if len(members) > 0 {
+			member, err = members[i].Open()
+			if err != nil {
+				return err
+			}
+			sourceFileReader = member
+		}
+		var importReport datasets.DataImportReport
+		if err = format.ParseFile(sourceFileReader); err == nil {
+			err = registerFareVersionForImport()
+		}
+		if err == nil {
+			importReport, err = format.Import(*dataset, datasource)
+		}
+		if member != nil {
+			err = errors.Join(err, member.Close())
 		}
 		if schedule, ok := format.(*gtfs.Schedule); ok {
 			hasGTFSSchedule = true
-			if file := schedule.TransferFile(); file != "" {
+			if file := schedule.TakeTransferFile(); file != "" {
+				defer os.Remove(file)
 				transferFiles = append(transferFiles, file)
 			}
+			schedule.Close()
+		}
+		if err != nil {
+			return err
 		}
 		if dataset.Format == datasets.DataSetFormatCIF {
 			datasetProvidedVersion = importReport.DatasetProvidedVersion
@@ -515,11 +512,11 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			if !item.support {
 				continue
 			}
-			if err := cleanupOldRecords(item.name, datasource); err != nil && isNetExSchedule {
-				return fmt.Errorf("clean stale NeTEx %s: %w", item.name, err)
+			if err := cleanupOldRecords(item.name, datasource); err != nil {
+				return fmt.Errorf("clean stale %s: %w", item.name, err)
 			}
 		}
-		if dataset.SupportedObjects.Journeys && dataset.Format != datasets.DataSetFormatOSMRailTracks {
+		if dataset.SupportedObjects.Journeys && !hasGTFSSchedule && dataset.Format != datasets.DataSetFormatOSMRailTracks {
 			if err := journeytracks.CleanupStaleUnreferencedTracks(context.Background(), datasource); err != nil {
 				return fmt.Errorf("clean stale journey tracks: %w", err)
 			}
@@ -528,6 +525,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 
 	// Publish transfers only after the complete feed has been imported.
 	// Hold the marker until the dataset checkpoint is durable.
+	finalizing := time.Now()
 	var publishTransfers bool
 	if hasGTFSSchedule {
 		publishTransfers, err = gtfs.NeedsTransferPublication(context.Background(), dataset.Identifier, transferFiles, skipCleanup, existing.GraphTransferPending != "")
@@ -558,13 +556,9 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		}
 	}
 
+	log.Info().Dur("duration", time.Since(finalizing)).Msg("Checked and published transfers")
+	finalizing = time.Now()
 	// Update dataset version
-	// Performance Review [Set H] [PR066] [P1] (batch): Cleanup errors are discarded, and both the
-	// version upsert and report insert errors below are overwritten/ignored before
-	// returning nil. A failed cleanup can therefore be recorded as a completed hash
-	// and skipped next time. Propagate every phase's outcome; persist resumable phase
-	// state or a validated generation so retrying finalisation does not require a
-	// full reimport or expose a partially written dataset as complete.
 	if dataset.ImportDestination != datasets.ImportDestinationRealtimeQueue {
 		// Aggregate the import report
 		importReport := datasets.DataImportReport{
@@ -625,6 +619,11 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			ETag:                   etag,
 			LastModified:           time.Now(),
 			DatasetProvidedVersion: datasetProvidedVersion,
+		}
+		log.Info().Dur("duration", time.Since(finalizing)).Msg("Finalised fares and report totals")
+		if hasGTFSSchedule && dataset.SupportedObjects.Journeys && !skipCleanup {
+			// Publish the cleanup request atomically with the successful import.
+			datasetVersion.PendingGTFSTrackCleanup = datasource.Timestamp
 		}
 		if err := datasetversion.Upsert(context.Background(), datasetVersion); err != nil {
 			return err
@@ -1450,7 +1449,9 @@ func applyJourneyTracks(dataset *datasets.DataSet, datasource *ctdf.DataSourceRe
 		return err
 	}
 	if cleanup {
-		cleanupOldRecords(journeytracks.RouteCollectionName, datasource)
+		if err := cleanupOldRecords(journeytracks.RouteCollectionName, datasource); err != nil {
+			return err
+		}
 		if dataset.Format == datasets.DataSetFormatOSMRailTracks {
 			return journeytracks.CleanupOSMRailTracks(context.Background(), datasource)
 		}
@@ -1520,12 +1521,7 @@ func isValidUrl(toTest string) bool {
 }
 
 func cleanupOldRecords(collectionName string, datasource *ctdf.DataSourceReference) error {
-	// Performance Review [Set O] [PR069] [P2] (batch): This runs once per supported collection for
-	// every changed dataset. Declared journeys_raw and journey_tracks indexes cover this predicate,
-	// but stops_raw lacks a datasource cleanup index, so repeated stop imports can scan unrelated
-	// rows. Check actual indexes/explain plans; add an equality-prefix index for format/dataset plus
-	// generation where justified, or retire staged generations in bounded batches. Measure deletion
-	// write cost.
+	started := time.Now()
 	collection := database.GetCollection(collectionName)
 
 	query := bson.M{
@@ -1541,7 +1537,7 @@ func cleanupOldRecords(collectionName string, datasource *ctdf.DataSourceReferen
 	if result != nil {
 		log.Info().
 			Str("collection", collectionName).
-			Int64("num", result.DeletedCount).
+			Int64("num", result.DeletedCount).Dur("duration", time.Since(started)).
 			Msg("Cleaned up old records")
 	}
 	return err

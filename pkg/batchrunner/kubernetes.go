@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/travigo/travigo/pkg/dataimporter/manager"
 )
 
 type TaskExecutor interface {
@@ -289,6 +290,13 @@ func (c *kubernetesClient) createJob(ctx context.Context, config Config, jobName
 		},
 	}
 
+	if task.ArtifactToken != "" {
+		body["spec"].(map[string]any)["podFailurePolicy"] = map[string]any{
+			"rules": []map[string]any{{"action": "FailJob", "onExitCodes": map[string]any{
+				"containerName": "main", "operator": "In", "values": []int{manager.InvalidSourceExitCode},
+			}}},
+		}
+	}
 	if config.JobActiveDeadlineSeconds > 0 {
 		body["spec"].(map[string]any)["activeDeadlineSeconds"] = config.JobActiveDeadlineSeconds
 	}

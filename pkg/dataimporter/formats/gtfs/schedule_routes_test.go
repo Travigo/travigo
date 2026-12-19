@@ -1,9 +1,11 @@
 package gtfs
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 )
 
 func TestAppendServiceRouteKeepsDistinctNamedEndpoints(t *testing.T) {
@@ -23,5 +25,19 @@ func TestAppendServiceRouteKeepsDistinctNamedEndpoints(t *testing.T) {
 	}
 	if service.Routes[1].Origin != "Wimborne" || service.Routes[1].Destination != "Bournemouth" {
 		t.Fatalf("second route = %+v", service.Routes[1])
+	}
+}
+
+func TestJourneyScheduleRequiresEitherCalendar(t *testing.T) {
+	var g Schedule
+	_, err := g.Import(datasets.DataSet{SupportedObjects: datasets.SupportedObjects{Journeys: true}}, nil)
+	if !errors.Is(err, ErrInvalidSchedule) {
+		t.Fatalf("missing calendars: %v", err)
+	}
+	for _, name := range []string{"calendar.txt", "calendar_dates.txt"} {
+		g.fileMap = map[string]string{name: "file"}
+		if !g.hasCalendar() {
+			t.Errorf("%s alone should be valid", name)
+		}
 	}
 }

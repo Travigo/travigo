@@ -125002,6 +125002,7 @@ datasets:
   unpackbundle: zip
   importdestination: realtime-queue
 - identifier: bods-netex-fares
+  datasetsize: large
   format: gb-netex-fares
   source: "https://data.bus-data.dft.gov.uk/api/v1/fares/dataset?limit=100&status=published"
   refreshinterval: 24h

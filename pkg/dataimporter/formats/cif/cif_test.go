@@ -2,6 +2,7 @@ package cif
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -129,5 +130,16 @@ func TestPassingPathBackfillKeepsLegacyTrack(t *testing.T) {
 	}
 	if replacement.Leg(0).TrackRef != "legacy" || replacement.Leg(1).TrackRef != "" {
 		t.Fatalf("track refs = %q, %q", replacement.Leg(0).TrackRef, replacement.Leg(1).TrackRef)
+	}
+}
+
+func TestMCARequiresTrailerPerMember(t *testing.T) {
+	var c CommonInterfaceFormat
+	prefix := "BS" + strings.Repeat(" ", 78) + "\nLT" + strings.Repeat(" ", 35) + "\n"
+	if err := c.ParseMCA(strings.NewReader(prefix + "ZZ\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ParseMCA(strings.NewReader(prefix)); err == nil {
+		t.Fatal("accepted truncated second member")
 	}
 }

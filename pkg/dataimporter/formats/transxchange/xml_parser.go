@@ -2,6 +2,7 @@ package transxchange
 
 import (
 	"encoding/xml"
+	"errors"
 	"io"
 
 	"github.com/rs/zerolog/log"
@@ -23,24 +24,29 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 	transXChange.VehicleJourneys = make([]*VehicleJourney, 0, 256)
 	transXChange.ServicedOrganisations = make([]*ServicedOrganisation, 0, 4)
 
+	seenRoot := false
 	for {
 		tok, err := d.Token()
-		// Performance Review [Set H] [PR062] [P1] (batch): A nil token can carry a decoding error,
-		// so truncated XML is accepted as a successful partial document. A document
-		// with no TransXChange root also bypasses Validate entirely. Require the expected
-		// complete root and clean EOF, return all parse errors, and prevent dataset cleanup/
-		// version publication on partial input. Cover missing roots and truncated documents.
-		if tok == nil || err == io.EOF {
-			// EOF means we're done.
+		if err == io.EOF {
+			if !seenRoot {
+				return errors.New("missing TransXChange root")
+			}
 			break
-		} else if err != nil {
-			log.Fatal().Msgf("Error decoding token: %s", err)
+		}
+		if err != nil {
 			return err
 		}
 
 		switch ty := tok.(type) {
 		case xml.StartElement:
+			if !seenRoot && ty.Name.Local != "TransXChange" {
+				return errors.New("expected TransXChange root")
+			}
 			if ty.Name.Local == "TransXChange" {
+				if seenRoot {
+					return errors.New("multiple TransXChange roots")
+				}
+				seenRoot = true
 				for i := 0; i < len(ty.Attr); i++ {
 					attr := ty.Attr[i]
 
@@ -64,7 +70,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var stopPoint StopPoint
 
 				if err = d.DecodeElement(&stopPoint, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.StopPoints = append(transXChange.StopPoints, &stopPoint)
 				}
@@ -72,7 +78,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var operator Operator
 
 				if err = d.DecodeElement(&operator, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.Operators = append(transXChange.Operators, &operator)
 				}
@@ -80,7 +86,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var route Route
 
 				if err = d.DecodeElement(&route, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.Routes = append(transXChange.Routes, &route)
 				}
@@ -88,7 +94,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var service Service
 
 				if err = d.DecodeElement(&service, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.Services = append(transXChange.Services, &service)
 				}
@@ -96,7 +102,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var jps JourneyPatternSection
 
 				if err = d.DecodeElement(&jps, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.JourneyPatternSections = append(transXChange.JourneyPatternSections, &jps)
 				}
@@ -104,7 +110,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var routeSection RouteSection
 
 				if err = d.DecodeElement(&routeSection, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.RouteSections = append(transXChange.RouteSections, &routeSection)
 				}
@@ -112,7 +118,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var vehicleType VehicleType
 
 				if err = d.DecodeElement(&vehicleType, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding vehicle type: %s", err)
+					return err
 				} else {
 					transXChange.VehicleTypes = append(transXChange.VehicleTypes, &vehicleType)
 				}
@@ -120,7 +126,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var vehicleJourney VehicleJourney
 
 				if err = d.DecodeElement(&vehicleJourney, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.VehicleJourneys = append(transXChange.VehicleJourneys, &vehicleJourney)
 				}
@@ -128,7 +134,7 @@ func (transXChange *TransXChange) ParseFile(reader io.Reader) error {
 				var org ServicedOrganisation
 
 				if err = d.DecodeElement(&org, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					transXChange.ServicedOrganisations = append(transXChange.ServicedOrganisations, &org)
 				}

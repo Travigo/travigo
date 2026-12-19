@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"reflect"
+	"slices"
 	"sort"
 	"time"
 
@@ -56,6 +59,7 @@ func buildStreamingTransferRepair(
 	changedSources []string,
 	rules string,
 	view *stopservices.TransferMembershipView,
+	canDiff bool,
 ) error {
 	versions := database.GetCollection("dataset_versions")
 	checkpointFilter := bson.M{"dataset": datasetversion.StopTransfersDataset}
@@ -191,7 +195,18 @@ func buildStreamingTransferRepair(
 	log.Info().Int64("stops", stageCount).Dur("duration", time.Since(stageStarted)).Msg("Staged stop-transfer inputs")
 
 	stats := transferRepairStats{Stops: stageCount}
-	if err := processTransferRepairOrigins(ctx, lease, stage, edgeStage, nearbyStage, config, &stats); err != nil {
+	var affected []string
+	if canDiff {
+		var err error
+		affected, err = changedRepairOrigins(ctx, stage, lease.db.Collection(transferSnapshotCollection), config.MaxDistanceMetres)
+		if errors.Is(err, errTransferRepairLimit) {
+			log.Info().Msg("Stop-transfer difference exceeds bounded neighbourhood, repairing all origins")
+			affected = nil
+		} else if err != nil {
+			return err
+		}
+	}
+	if err := processTransferRepairOrigins(ctx, lease, stage, edgeStage, nearbyStage, config, &stats, affected); err != nil {
 		return err
 	}
 	if err := removeOrphanTransferOrigins(ctx, lease, stage, config, &stats); err != nil {
@@ -341,8 +356,88 @@ func confirmTransferRepairInputs(ctx context.Context, lease *transferBuildLease,
 	return stopservices.ConfirmTransferMembershipView(ctx, lease.db, view)
 }
 
-func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease, stage, edgeStage, nearbyStage *mongo.Collection, config StopTransferBuildConfig, stats *transferRepairStats) error {
-	cur, err := stage.Find(ctx, bson.M{}, options.Find().SetSort(bson.D{{Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}).SetHint("repairtile_service_id").SetBatchSize(transferRepairOriginBatch))
+// When only the change history is incomplete, compare the two snapshots in
+// ID order. Both the old and new neighbourhoods need fresh nearest-N choices.
+func changedRepairOrigins(ctx context.Context, stage, previous *mongo.Collection, radius int) ([]string, error) {
+	opts := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetBatchSize(transferRepairStageBatch)
+	next, err := stage.Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer next.Close(ctx)
+	old, err := previous.Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer old.Close(ctx)
+	seeds := []transferSnapshot{}
+	bytes := 0
+	a, b := old.Next(ctx), next.Next(ctx)
+	for a || b {
+		var before, after transferSnapshot
+		if a {
+			if err := old.Decode(&before); err != nil {
+				return nil, err
+			}
+		}
+		if b {
+			if err := next.Decode(&after); err != nil {
+				return nil, err
+			}
+			after.RepairTile = ""
+		}
+		takeOld := a && (!b || before.ID <= after.ID)
+		takeNew := b && (!a || after.ID <= before.ID)
+		changed := !takeOld || !takeNew || !reflect.DeepEqual(before, after)
+		if takeOld {
+			if changed {
+				seeds = append(seeds, before)
+				bytes += transferSnapshotMemoryEstimate(before)
+			}
+			a = old.Next(ctx)
+		}
+		if takeNew {
+			if changed {
+				seeds = append(seeds, after)
+				bytes += transferSnapshotMemoryEstimate(after)
+			}
+			b = next.Next(ctx)
+		}
+		if len(seeds) > transferRepairMaxCandidates || bytes > transferRepairMaxCandidateBytes {
+			return nil, errTransferRepairLimit
+		}
+	}
+	if err := errors.Join(old.Err(), next.Err()); err != nil {
+		return nil, err
+	}
+	if len(seeds) == 0 {
+		return []string{}, nil
+	}
+	nearby, err := loadTransferRepairNeighborhood(ctx, stage, seeds, radius)
+	if err != nil {
+		return nil, err
+	}
+	ids := slices.Collect(maps.Keys(nearby))
+	size := 0
+	for _, id := range ids {
+		size += len(id) + 16
+	}
+	if size > transferRepairQueryBytes {
+		return nil, errTransferRepairLimit
+	}
+	return ids, nil
+}
+
+func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease, stage, edgeStage, nearbyStage *mongo.Collection, config StopTransferBuildConfig, stats *transferRepairStats, affected []string) error {
+	filter := bson.M{}
+	opts := options.Find().SetBatchSize(transferRepairOriginBatch)
+	if affected != nil {
+		filter["_id"] = bson.M{"$in": affected}
+		opts.SetHint("_id_")
+	} else {
+		opts.SetSort(bson.D{{Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}).SetHint("repairtile_service_id")
+	}
+	cur, err := stage.Find(ctx, filter, opts)
 	if err != nil {
 		return fmt.Errorf("stream staged transfer origins: %w", err)
 	}

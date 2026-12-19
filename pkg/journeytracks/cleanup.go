@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
+	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -69,6 +72,38 @@ func CleanupOSMRailTracks(ctx context.Context, source *ctdf.DataSourceReference)
 	return cleanupStaleTracks(ctx, stale, filter)
 }
 
+// CleanupPublishedGTFS runs after a successful publication, including a retry
+// with no changed journeys. Never consume a newer import's cleanup request.
+func CleanupPublishedGTFS(ctx context.Context, started time.Time) error {
+	versions := database.GetCollection("dataset_versions")
+	cur, err := versions.Find(ctx, bson.M{"pendinggtfstrackcleanup": bson.M{"$gt": ""}, "lastmodified": bson.M{"$lt": started}})
+	if err != nil {
+		return err
+	}
+	var pending []ctdf.DatasetVersion
+	if err := cur.All(ctx, &pending); err != nil {
+		return err
+	}
+	for _, v := range pending {
+		since := time.Now()
+		filter := bson.M{"datasource.datasetid": v.Dataset, "datasource.originalformat": datasets.DataSetFormatGTFSSchedule,
+			"datasource.timestamp": bson.M{"$lt": v.PendingGTFSTrackCleanup}}
+		stale, err := loadTrackRefs(ctx, filter)
+		if err != nil {
+			return err
+		}
+		candidates := len(stale)
+		if err := cleanupStaleTracks(ctx, stale, filter); err != nil {
+			return fmt.Errorf("clean tracks for %s: %w", v.Dataset, err)
+		}
+		if _, err := versions.UpdateOne(ctx, bson.M{"dataset": v.Dataset, "pendinggtfstrackcleanup": v.PendingGTFSTrackCleanup}, bson.M{"$unset": bson.M{"pendinggtfstrackcleanup": ""}}); err != nil {
+			return err
+		}
+		log.Info().Str("dataset", v.Dataset).Int("stale", candidates).Int("unreferenced", len(stale)).Dur("duration", time.Since(since)).Msg("Cleaned published GTFS tracks")
+	}
+	return nil
+}
+
 // CleanupStaleUnreferencedTracks removes prior generations only after their
 // geometry is no longer referenced by raw, staging, or published journeys and
 // route metadata. A track still used by the currently published generation is
@@ -122,10 +157,11 @@ func excludeReferencedTracksInCollection(ctx context.Context, collectionName str
 	collection := database.GetCollection(collectionName)
 	for batch := range slices.Chunk(refs, 5000) {
 		trackRefs := bson.M{"$in": batch}
-		cursor, err := collection.Find(ctx, bson.M{"$or": bson.A{
-			bson.M{"trackref": trackRefs},
-			bson.M{"calls.outgoing.trackref": trackRefs},
-		}}, options.Find().SetProjection(bson.M{"_id": 0, "trackref": 1, "calls.outgoing.trackref": 1}))
+		filter := bson.M{"trackref": trackRefs}
+		if collectionName != RouteCollectionName {
+			filter = bson.M{"$or": bson.A{filter, bson.M{"calls.outgoing.trackref": trackRefs}}}
+		}
+		cursor, err := collection.Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 0, "trackref": 1, "calls.outgoing.trackref": 1}))
 		if err != nil {
 			return err
 		}

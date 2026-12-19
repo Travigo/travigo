@@ -484,3 +484,67 @@ func waitForRunStatus(t *testing.T, store *Store, id string, status RunStatus) {
 	}
 	t.Fatalf("run did not reach %s", status)
 }
+
+func TestSmartStageRunsReadyFeedDuringSlowDownload(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &recordingExecutor{tasks: make(chan Task, 2), recovering: make(chan bool, 2)}
+	r := NewRunner(Config{ArtifactBaseURL: "http://runner"}, store, executor)
+	r.datasetsOnce.Do(func() {
+		r.datasetsByID = map[string]datasets.DataSet{"slow": {Identifier: "slow"}, "fast": {Identifier: "fast"}}
+	})
+	r.canPrepare = func(*datasets.DataSet) bool { return true }
+	r.databaseConnect = nil
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	r.prepareSource = func(ctx context.Context, d *datasets.DataSet, _ bool, f *os.File) (bool, string, error) {
+		if d.Identifier == "slow" {
+			select {
+			case job := <-executor.tasks:
+				if job.ID != "fast" {
+					return false, "", errors.New("wrong job")
+				}
+			case <-ctx.Done():
+				return false, "", ctx.Err()
+			}
+			return false, "", nil
+		}
+		return writeTestArtifact(f)
+	}
+	run := &Run{ID: "20261111-120000-000000000", Options: RunOptions{SmartMode: true}}
+	for _, id := range []string{"slow", "fast"} {
+		run.Tasks = append(run.Tasks, Task{ID: id, DatasetID: id, Kind: TaskKindDataset, Size: "large", Status: TaskStatusPending})
+	}
+	if r.executeSmartStage(ctx, run, &sync.Mutex{}, []int{0, 1}) || run.Tasks[0].Status != TaskStatusSkipped || run.Tasks[1].Status != TaskStatusSucceeded {
+		t.Fatalf("tasks: %+v", run.Tasks)
+	}
+}
+
+func TestContinueOnFailureSkipsDependentPublication(t *testing.T) {
+	for _, failed := range []TaskKind{TaskKindLinkServices, TaskKindLinkJourneys} {
+		store, err := NewStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner := NewRunner(Config{}, store, &runnerExecutorStub{runTask: func() { t.Error("unexpected dependent job") }})
+		run := &Run{ID: "20261111-120000-000000000", Options: RunOptions{ContinueOnFailure: true}, Tasks: []Task{
+			{Kind: failed, Status: TaskStatusFailed},
+			{Kind: TaskKindDataset, Size: enrichmentGroup, Status: TaskStatusPending},
+			{Kind: TaskKindStopServices, Status: TaskStatusPending},
+			{Kind: TaskKindLinkTransfers, Status: TaskStatusPending},
+			{Kind: TaskKindIndexStops, Status: TaskStatusPending},
+		}}
+		if failed == TaskKindLinkServices {
+			run.Tasks = append(run.Tasks, Task{Kind: TaskKindDataset, Size: journeyEnrichmentGroup, Status: TaskStatusPending}, Task{Kind: TaskKindLinkJourneys, Status: TaskStatusPending})
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		runner.executeRun(ctx, &activeRun{run: run, cancel: cancel})
+		for _, task := range run.Tasks[1:] {
+			if task.Status != TaskStatusSkipped {
+				t.Errorf("task %s: %s", task.Kind, task.Status)
+			}
+		}
+	}
+}

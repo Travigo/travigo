@@ -2,6 +2,7 @@ package datalinker
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -48,8 +49,8 @@ func TestBuildIncrementalTransfersNoopAndStaleServices(t *testing.T) {
 				findOneResponse(mt, "stop_service_state", bson.M{"_id": "static", "initialized": true, "eventRevision": int64(8), "fullRevision": int64(8), "fullPublishedRevision": int64(7), "fullActiveWriters": int64(0), "sources": bson.M{}}),
 			)
 			lease := &transferBuildLease{db: db, token: "test-token"}
-			if err := buildIncrementalTransfers(context.Background(), lease, config, nil); err != nil {
-				mt.Fatalf("stale service view should defer without error: %v", err)
+			if err := buildIncrementalTransfers(context.Background(), lease, config, nil); err == nil {
+				mt.Fatal("stale service view must not report successful publication")
 			}
 			assertNoPipelineWrites(mt)
 		})
@@ -86,5 +87,31 @@ func assertNoPipelineWrites(mt *mtest.T) {
 		case "insert", "update", "delete", "findAndModify", "bulkWrite":
 			mt.Fatalf("no-op/deferred build issued Mongo write command %q: %s", event.CommandName, event.Command)
 		}
+	}
+}
+
+func TestChangedRepairOrigins(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("added, removed and unchanged", func(mt *mtest.T) {
+		stage, old := mt.DB.Collection("stage"), mt.DB.Collection("previous")
+		row := func(id string, tile string) bson.D {
+			return bson.D{{Key: "_id", Value: id}, {Key: "repairtile", Value: tile}}
+		}
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, "db.stage", mtest.FirstBatch, row("added", "tile"), row("same", "tile")),
+			mtest.CreateCursorResponse(0, "db.previous", mtest.FirstBatch, row("removed", ""), row("same", "")),
+			mtest.CreateCursorResponse(0, "db.stage", mtest.FirstBatch, row("platform-parent", "tile")),
+		)
+		ids, err := changedRepairOrigins(t.Context(), stage, old, 100)
+		slices.Sort(ids)
+		if err != nil || !slices.Equal(ids, []string{"added", "platform-parent", "removed"}) {
+			mt.Fatalf("affected origins %v, %v", ids, err)
+		}
+	})
+}
+func TestTransferPlanWithoutDirtyOrigins(t *testing.T) {
+	_, affected, err := planTransferOrigins(t.Context(), StopTransferBuildConfig{}.withDefaults(), nil, map[string]transferSnapshot{"new": {ID: "new"}}, map[string]bool{"new": true}, nil, true, false, false)
+	if err != nil || !affected["new"] {
+		t.Fatalf("affected origins %v, %v", affected, err)
 	}
 }

@@ -80,6 +80,11 @@ func (l Linker[T]) RunWithForce(force bool) error {
 	if err := copyCollection(rawCollectionName, stagingCollectionName); err != nil {
 		return err
 	}
+	if l.objectName == "service" {
+		if _, err := stagingCollection.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "primaryidentifier", Value: 1}}}); err != nil {
+			return fmt.Errorf("index staged services: %w", err)
+		}
+	}
 	if l.objectName == "stop" {
 		if err := database.EnsureStopStagingIndexes(ctx, stagingCollectionName); err != nil {
 			return fmt.Errorf("index staged stops: %w", err)
@@ -206,7 +211,7 @@ func (l Linker[T]) RunWithForce(force bool) error {
 
 	log.Info().Msg("Data linking finished")
 
-	log.Info().Msg("Writing linked records")
+	started := time.Now()
 
 	if len(operations) > 0 {
 		_, err := stagingCollection.BulkWrite(context.Background(), operations, &options.BulkWriteOptions{})
@@ -215,6 +220,7 @@ func (l Linker[T]) RunWithForce(force bool) error {
 		}
 	}
 
+	log.Info().Int("operations", len(operations)).Dur("duration", time.Since(started)).Msg("Wrote linked records")
 	// Delete any remaining manual merge entries from staging
 	if _, err := stagingCollection.DeleteMany(ctx, bson.M{"primaryidentifier": bson.M{"$regex": "^travigo-internalmerge-"}}); err != nil {
 		return fmt.Errorf("remove staged merge markers: %w", err)

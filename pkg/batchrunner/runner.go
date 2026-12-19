@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -205,16 +206,36 @@ func (r *Runner) executeRun(ctx context.Context, active *activeRun) {
 	runMu.Unlock()
 
 	failed := false
+	blocked := map[TaskKind]bool{}
+	blockedGroups := map[string]bool{}
 	for _, stage := range buildStages(run.Tasks) {
 		if ctx.Err() != nil {
 			break
 		}
-		if failed && !run.Options.ContinueOnFailure {
+		first := run.Tasks[stage[0]]
+		kind := first.Kind
+		if (kind == TaskKindDataset && blockedGroups[first.Size]) || blocked[kind] || (failed && !run.Options.ContinueOnFailure) {
 			r.markStageSkipped(run, runMu, stage)
 			continue
 		}
-		if r.executeStage(ctx, run, runMu, stage) {
+		if r.executeStage(ctx, run, runMu, stage) || (kind != TaskKindDataset && first.Status == TaskStatusSkipped) {
 			failed = true
+			// Independent feeds can continue, but never publish derived data over failed prerequisites.
+			switch kind {
+			case TaskKindRemoveRetiredDatasets:
+				blocked[TaskKindLinkStops], blocked[TaskKindLinkServices] = true, true
+				fallthrough
+			case TaskKindLinkStops, TaskKindLinkServices:
+				blockedGroups[journeyEnrichmentGroup] = true
+				blocked[TaskKindLinkJourneys] = true
+				fallthrough
+			case TaskKindLinkJourneys:
+				blockedGroups[enrichmentGroup] = true
+				blocked[TaskKindStopServices] = true
+				fallthrough
+			case TaskKindStopServices:
+				blocked[TaskKindLinkTransfers], blocked[TaskKindIndexStops] = true, true
+			}
 		}
 	}
 
@@ -313,138 +334,141 @@ func (r *Runner) executeStage(ctx context.Context, run *Run, runMu *sync.Mutex, 
 	return r.executeIndexes(ctx, run, runMu, ready) || failed
 }
 
-// executeSmartStage preflights dataset sources in bounded waves. Each wave
-// checks at most ten sources at once; only changed sources and legacy fallbacks
-// become child jobs, which use the Smart mode limit for their stage.
+// A prepared source occupies its slot until handed to an import worker. This
+// bounds staged files while letting fast feeds pass a slow download or job.
 func (r *Runner) executeSmartStage(ctx context.Context, run *Run, runMu *sync.Mutex, indexes []int) bool {
-	type preparation struct {
-		index   int
-		dataset datasets.DataSet
-		err     error
+	if len(indexes) == 0 {
+		return false
 	}
-	type result struct {
-		index int
-		token string
-		err   error
+	var preparing, importing sync.WaitGroup
+	var failed atomic.Bool
+	slots := make(chan struct{}, smartPreparationBatchSize)
+	jobs := make(chan struct{}, stageConcurrency(run.Options, run.Tasks[indexes[0]]))
+	connect := sync.OnceValue(r.connectDatabase)
+	launch := func(index int) {
+		jobs <- struct{}{}
+		importing.Go(func() {
+			defer func() { <-jobs }()
+			if r.executeTask(ctx, run, runMu, index) {
+				failed.Store(true)
+			}
+		})
 	}
-	failed := false
-	databaseAttempted := false
-	var databaseErr error
-	for batch := range slices.Chunk(indexes, smartPreparationBatchSize) {
-		if ctx.Err() != nil {
-			break
+	// Checking is transient. Persist progress in groups, keeping every staged
+	// artifact and job transition durable independently.
+	checking := 0
+	saveChecks := func() {
+		if err := r.store.SaveRun(run); err != nil {
+			log.Warn().Err(err).Msg("Unable to save source checking progress")
 		}
-		ready := make([]int, 0, len(batch))
-		preparations := make([]preparation, 0, len(batch))
-		for _, index := range batch {
+		checking = 0
+	}
+	// Reattach running jobs first so they count towards the concurrency limit.
+	for _, running := range []bool{true, false} {
+		for _, index := range indexes {
 			task := &run.Tasks[index]
-			switch task.Status {
+			runMu.Lock()
+			status := task.Status
+			runMu.Unlock()
+			if (status == TaskStatusRunning) != running || ctx.Err() != nil {
+				continue
+			}
+			switch status {
 			case TaskStatusSucceeded, TaskStatusSkipped, TaskStatusCancelled:
 				continue
 			case TaskStatusFailed, TaskStatusMissing:
-				failed = true
+				failed.Store(true)
 				continue
 			}
 			if task.ArtifactToken != "" {
 				keep, err := r.keepStagedTask(ctx, run.ID, task)
 				if err != nil {
-					if ctx.Err() != nil {
-						break
+					if ctx.Err() == nil {
+						runMu.Lock()
+						r.finishPreparation(run, task, TaskStatusFailed, err.Error())
+						runMu.Unlock()
+						failed.Store(true)
 					}
-					preparations = append(preparations, preparation{index: index, err: err})
 					continue
 				}
 				if keep {
-					ready = append(ready, index)
+					launch(index)
 					continue
 				}
 				runMu.Lock()
 				clearStagedSource(task)
 				runMu.Unlock()
-			}
-			if task.Status == TaskStatusRunning {
-				ready = append(ready, index)
-				continue
+				if running {
+					continue
+				}
 			}
 			dataset, ok := r.dataset(task.DatasetID)
-			if !ok || !r.canPrepare(&dataset) {
-				ready = append(ready, index)
+			if running || !ok || !r.canPrepare(&dataset) {
+				launch(index)
 				continue
 			}
-			preparations = append(preparations, preparation{index: index, dataset: dataset})
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		if len(preparations) > 0 {
-			runMu.Lock()
-			for _, prep := range preparations {
-				run.Tasks[prep.index].Status = TaskStatusChecking
-			}
-			if err := r.store.SaveRun(run); err != nil {
-				log.Warn().Err(err).Str("run", run.ID).Msg("Unable to save source checking progress")
-			}
-			runMu.Unlock()
-			if !databaseAttempted {
-				databaseAttempted = true
-				databaseErr = r.connectDatabase()
-			}
-		}
-
-		results := make(chan result, len(preparations))
-		for _, prep := range preparations {
-			switch {
-			case prep.err != nil:
-				results <- result{index: prep.index, err: prep.err}
-			case databaseErr != nil:
-				results <- result{index: prep.index, err: fmt.Errorf("connect to database: %w", databaseErr)}
-			default:
-				go func() {
-					token, err := r.store.StageArtifact(run.ID, func(file *os.File) (bool, string, error) {
-						return r.prepareSource(ctx, &prep.dataset, run.Options.ForceImport, file)
-					})
-					results <- result{index: prep.index, token: token, err: err}
-				}()
-			}
-		}
-		for range preparations {
-			result := <-results
+			slots <- struct{}{}
 			if ctx.Err() != nil {
-				continue
+				break
 			}
 			runMu.Lock()
-			task := &run.Tasks[result.index]
-			switch {
-			case result.err != nil:
-				status := TaskStatusFailed
-				if errors.Is(result.err, manager.ErrDatasetSourceNotFound) {
-					status = TaskStatusMissing
-				}
-				r.finishPreparation(run, task, status, "source preparation failed: "+result.err.Error())
-				failed = true
-			case result.token == "":
-				r.finishPreparation(run, task, TaskStatusSkipped, "dataset source is unchanged; import skipped")
-			default:
-				task.Status = TaskStatusPending
-				task.ArtifactToken = result.token
-				source := strings.TrimRight(r.config.ArtifactBaseURL, "/") + "/artifacts/" + run.ID + "/" + result.token
-				task.Args = append(task.Args, "--source-override", source)
-				if err := r.store.SaveRun(run); err != nil {
-					_ = r.store.RemoveArtifact(run.ID, result.token)
-					clearStagedSource(task)
-					r.finishPreparation(run, task, TaskStatusFailed, "persist staged source: "+err.Error())
-					failed = true
-				} else {
-					ready = append(ready, result.index)
-				}
+			task.Status = TaskStatusChecking
+			checking++
+			if checking == smartPreparationBatchSize {
+				saveChecks()
 			}
 			runMu.Unlock()
-		}
-		if r.executeIndexes(ctx, run, runMu, ready) {
-			failed = true
+			preparing.Go(func() {
+				defer func() { <-slots }()
+				var token string
+				err := connect()
+				if err == nil {
+					token, err = r.store.StageArtifact(run.ID, func(file *os.File) (bool, string, error) {
+						return r.prepareSource(ctx, &dataset, run.Options.ForceImport, file)
+					})
+				}
+				if ctx.Err() != nil {
+					return
+				}
+				runMu.Lock()
+				switch {
+				case err != nil:
+					status := TaskStatusFailed
+					if errors.Is(err, manager.ErrDatasetSourceNotFound) {
+						status = TaskStatusMissing
+					}
+					r.finishPreparation(run, task, status, "source preparation failed: "+err.Error())
+					failed.Store(true)
+				case token == "":
+					r.finishPreparation(run, task, TaskStatusSkipped, "dataset source is unchanged; import skipped")
+				default:
+					task.Status = TaskStatusPending
+					task.ArtifactToken = token
+					source := strings.TrimRight(r.config.ArtifactBaseURL, "/") + "/artifacts/" + run.ID + "/" + token
+					task.Args = append(task.Args, "--source-override", source)
+					if err := r.store.SaveRun(run); err != nil {
+						_ = r.store.RemoveArtifact(run.ID, token)
+						clearStagedSource(task)
+						r.finishPreparation(run, task, TaskStatusFailed, "persist staged source: "+err.Error())
+						failed.Store(true)
+					} else {
+						runMu.Unlock()
+						launch(index)
+						return
+					}
+				}
+				runMu.Unlock()
+			})
 		}
 	}
-	return failed
+	if checking > 0 {
+		runMu.Lock()
+		saveChecks()
+		runMu.Unlock()
+	}
+	preparing.Wait()
+	importing.Wait()
+	return failed.Load()
 }
 
 func (r *Runner) keepStagedTask(ctx context.Context, runID string, task *Task) (bool, error) {

@@ -1,8 +1,10 @@
 package manager
 
 import (
+	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -285,6 +287,14 @@ func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) err
 		req.Header.Set("X-Auth-Token", token)
 	}
 	return nil
+}
+
+// InvalidSourceExitCode lets Kubernetes avoid replaying identical malformed staged bytes.
+const InvalidSourceExitCode = 65
+
+func InvalidStagedSource(err error) bool {
+	var parse *csv.ParseError
+	return errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) || errors.Is(err, gtfs.ErrInvalidSchedule) || errors.As(err, &parse)
 }
 
 // ImportDatasetWithSourceOverride imports a staged artifact fetched by the internal runner.

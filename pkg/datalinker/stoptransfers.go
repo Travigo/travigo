@@ -165,8 +165,7 @@ func buildStandaloneStopTransfers(config StopTransferBuildConfig) error {
 		return fmt.Errorf("read stop-service revision: %w", err)
 	}
 	if !forceRebuild && !stopSourcesChanged && !servicesCurrent {
-		log.Info().Msg("Stop-service view is stale; skipping stop transfer membership check")
-		return nil
+		return fmt.Errorf("cannot build transfers until stop services are current")
 	}
 	if !forceRebuild && !stopSourcesChanged && servicesCurrent &&
 		version.ServiceStopRefsHash != "" && serviceRevision == version.StopServicesRevision {

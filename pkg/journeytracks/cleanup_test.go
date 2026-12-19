@@ -3,6 +3,7 @@ package journeytracks
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
@@ -51,6 +52,24 @@ func TestCleanupOSMRailTracksProtectsJourneyReferences(t *testing.T) {
 		refs, err := deletions[0].Document().Lookup("q", "primaryidentifier", "$in").Array().Values()
 		if err != nil || len(refs) != 1 || refs[0].StringValue() != "unused" {
 			mt.Fatalf("deleted track refs = %v, %v", refs, err)
+		}
+	})
+}
+
+func TestPublishedGTFSRetainsRequestOnCleanupFailure(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("failed track query", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		defer func() { database.Instance = previous }()
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, "db.dataset_versions", mtest.FirstBatch, bson.D{{Key: "dataset", Value: "feed"}, {Key: "pendinggtfstrackcleanup", Value: "123"}}),
+			mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "failed"}))
+		if CleanupPublishedGTFS(t.Context(), time.Now()) == nil {
+			mt.Fatal("expected failure")
+		}
+		events := mt.GetAllStartedEvents()
+		if len(events) != 2 || events[1].Command.Lookup("filter", "datasource.timestamp", "$lt").StringValue() != "123" {
+			mt.Fatal("must only read earlier generations and retain the request")
 		}
 	})
 }

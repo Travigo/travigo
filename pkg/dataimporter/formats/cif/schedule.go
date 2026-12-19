@@ -2,6 +2,7 @@ package cif
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 )
 
@@ -123,13 +124,9 @@ type BasicLocation struct {
 	Activity string
 }
 
-func (c *CommonInterfaceFormat) ParseMCA(reader io.Reader) {
-	// Performance Review [Set H] [PR029] [P1] (batch): Fixed-width slices assume complete records,
-	// and scanner.Err is never checked (ParseMSN has the same pattern). A short row
-	// can panic; an I/O/token-limit failure silently imports a prefix because this
-	// API returns no error. Validate record widths/order and completion, propagate
-	// scanner/read errors to ParseFile, and prevent cleanup/hash publication until
-	// the timetable is complete rather than repeatedly rebuilding after a crash.
+func (c *CommonInterfaceFormat) ParseMCA(reader io.Reader) error {
+	widths := map[string]int{"BS": 80, "BX": 13, "LO": 41, "LI": 54, "CR": 50, "LT": 37}
+	complete := false
 	holdingTrainDef := false
 	var currentTrainDef *TrainDefinitionSet
 
@@ -137,7 +134,16 @@ func (c *CommonInterfaceFormat) ParseMCA(reader io.Reader) {
 	for scanner.Scan() {
 		line := scanner.Text()
 
+		if complete {
+			return fmt.Errorf("CIF record after ZZ trailer")
+		}
+		if len(line) < 2 {
+			return fmt.Errorf("short CIF record")
+		}
 		recordIdentity := line[0:2]
+		if width := widths[recordIdentity]; width > 0 && (len(line) < width || recordIdentity != "BS" && !holdingTrainDef) {
+			return fmt.Errorf("invalid CIF %s record", recordIdentity)
+		}
 
 		switch recordIdentity {
 		// case "AA":
@@ -272,9 +278,17 @@ func (c *CommonInterfaceFormat) ParseMCA(reader io.Reader) {
 			c.TrainDefinitionSets = append(c.TrainDefinitionSets, currentTrainDef)
 			holdingTrainDef = false
 		case "ZZ":
+			complete = true
 			if holdingTrainDef {
 				c.TrainDefinitionSets = append(c.TrainDefinitionSets, currentTrainDef)
 			}
 		}
 	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if !complete {
+		return fmt.Errorf("missing CIF ZZ trailer")
+	}
+	return nil
 }

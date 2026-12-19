@@ -348,6 +348,7 @@ func publishFullIfPending(ctx context.Context, db *mongo.Database) (bool, int, e
 			count++
 		}
 	}
+	log.Info().Interface("revision", state.FullRevision).Interface("published", state.FullPublishedRevision).Msg("Full stop-service refresh pending")
 	if err := Build(ctx, db); err != nil {
 		return false, 0, err
 	}

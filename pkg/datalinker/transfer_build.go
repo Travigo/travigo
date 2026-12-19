@@ -99,8 +99,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 		return err
 	}
 	if !view.Current {
-		log.Info().Msg("Deferring stop transfers until stop services are current")
-		return nil
+		return errors.New("cannot build transfers until stop services are current")
 	}
 	serviceRevision := view.Revision
 	hasPending, err := lease.HasPending(ctx)
@@ -124,8 +123,17 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 		}
 	}
 	fullRepair := full || rebuildAll || hasPending || membershipOverflow || view.Active != cp.FilterActive || !cp.RebuildAfter.IsZero()
+	repair := func(reason string) error {
+		log.Info().Str("reason", reason).Bool("journal_gap", full).
+			Bool("rules_changed", rules != cp.Rules).Bool("prior_repair", cp.FullRepair).
+			Bool("dirty", hasPending).Bool("membership_overflow", membershipOverflow).
+			Bool("filter_changed", view.Active != cp.FilterActive).Bool("retirement", !cp.RebuildAfter.IsZero()).
+			Msg("Staging stop-transfer repair")
+		canDiff := !rebuildAll && !hasPending && cp.RebuildAfter.IsZero() && view.Active == cp.FilterActive
+		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view, canDiff)
+	}
 	if fullRepair {
-		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		return repair("checkpoint")
 	}
 	if len(ids) == 0 && len(refChanges) == 0 && !serviceViewChanged && linkRevision == cp.Linked && len(changedSources) == 0 && cp.RebuildAfter.IsZero() {
 		return nil
@@ -134,7 +142,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	old := make(map[string]transferSnapshot)
 	fresh, err := readTransferInputs(ctx, ids, refChanges, view)
 	if errors.Is(err, errTransferRepairLimit) {
-		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		return repair("input limit")
 	}
 	if err != nil {
 		return err
@@ -144,7 +152,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	remainingSnapshotBudget := transferRepairMaxCandidateBytes - transferSnapshotMapMemoryEstimate(fresh)
 	err = loadTransferSnapshotIDs(ctx, keys, old, remainingSnapshotCount, remainingSnapshotBudget)
 	if errors.Is(err, errTransferRepairLimit) {
-		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+		return repair("snapshot limit")
 	}
 	if err != nil {
 		return err
@@ -155,7 +163,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	ix, affected, err := planTransferOrigins(ctx, config, old, fresh, changed, nil, false, false, false, remainingSnapshotCount, remainingSnapshotBudget)
 	if err != nil {
 		if errors.Is(err, errTransferRepairLimit) {
-			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+			return repair("neighbourhood limit")
 		}
 		return err
 	}
@@ -167,7 +175,7 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 			return err
 		}
 		if storedEdges > transferRepairMaxEdges {
-			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+			return repair("stored edge limit")
 		}
 	}
 	// Record affected origins before mutating edges so a crashed incremental
@@ -176,19 +184,20 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	if err != nil {
 		return err
 	}
+	hasPending = len(origins) > 0
 	var inserted, updated, deleted int64
 	var computeDuration, writeDuration time.Duration
 	for batch := range slices.Chunk(origins, min(config.BatchSize, 128)) {
 		computeStarted := time.Now()
 		edges, err := ix.edgesForOriginsBounded(batch, transferRepairMaxEdges)
 		if errors.Is(err, errTransferRepairLimit) {
-			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+			return repair("generated edge limit")
 		}
 		if err != nil {
 			return err
 		}
 		if transferEdgeReferenceBytes(edges) > transferRepairQueryBytes {
-			return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view)
+			return repair("edge byte limit")
 		}
 		computeDuration += time.Since(computeStarted)
 		writeStarted := time.Now()
@@ -301,7 +310,8 @@ func changedTransferInputs(old, fresh map[string]transferSnapshot, ids []string,
 }
 
 func planTransferOrigins(ctx context.Context, config StopTransferBuildConfig, old, fresh map[string]transferSnapshot, changed, pending map[string]bool, full, rebuildAll, bootstrap bool, snapshotBudget ...int) (*transferIndex, map[string]bool, error) {
-	affected := maps.Clone(pending)
+	affected := make(map[string]bool, len(pending))
+	maps.Copy(affected, pending)
 	maxSnapshotCount := maxTransferIncrementalNeighborhood
 	maxSnapshotBytes := transferRepairMaxCandidateBytes
 	if len(snapshotBudget) > 0 {

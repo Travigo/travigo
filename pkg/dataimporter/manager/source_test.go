@@ -1,7 +1,9 @@
 package manager
 
 import (
+	"archive/zip"
 	"context"
+	"encoding/csv"
 	"fmt"
 	"io"
 	"net/http"
@@ -80,5 +82,11 @@ func TestNationalRailLoginReturnsErrors(t *testing.T) {
 				t.Fatalf("got token %q, error %v", token, err)
 			}
 		})
+	}
+}
+
+func TestInvalidStagedSource(t *testing.T) {
+	if !InvalidStagedSource(fmt.Errorf("parse: %w", zip.ErrFormat)) || !InvalidStagedSource(&csv.ParseError{Err: csv.ErrQuote}) || InvalidStagedSource(io.ErrUnexpectedEOF) {
+		t.Fatal("distinguish malformed sources from transient reads")
 	}
 }
