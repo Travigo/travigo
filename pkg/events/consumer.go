@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/expr-lang/expr"
 	"github.com/rs/zerolog/log"
@@ -64,6 +65,9 @@ func (c *EventsBatchConsumer) Consume(batch rmq.Deliveries) {
 		// evaluating expressions if subscriber counts grow.
 
 		for _, userEventSubscription := range subscriptions {
+			if expiry := userEventSubscription.ExpiresAt; expiry != nil && !time.Now().Before(*expiry) {
+				continue
+			}
 			output, err := expr.Run(userEventSubscription.Program, event)
 			if err != nil {
 				continue

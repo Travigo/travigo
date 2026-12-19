@@ -85,6 +85,9 @@ func notificationPathIdentifier(identifier string) string {
 }
 
 func notificationTargetURL(e *ctdf.Event, notificationMatcher ctdf.UserNotificationSubscription) string {
+	if notificationMatcher.ServiceDate != "" && notificationMatcher.Values.JourneyRef != "" {
+		return "/journeys/" + notificationPathIdentifier(notificationMatcher.Values.JourneyRef) + "?date=" + url.QueryEscape(notificationMatcher.ServiceDate)
+	}
 	if e == nil {
 		return ""
 	}

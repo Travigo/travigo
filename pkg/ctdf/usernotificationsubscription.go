@@ -18,9 +18,11 @@ type UserNotificationSubscription struct {
 	PrimaryIdentifier string `bson:"primaryidentifier" json:"id" groups:"web-notification-subscription"`
 	UserID            string `bson:"userid" json:"-"`
 
-	EventType  EventType                          `bson:"eventtype" json:"eventType" groups:"web-notification-subscription"`
-	DaysOfWeek []string                           `bson:"daysofweek,omitempty" json:"daysOfWeek,omitempty" groups:"web-notification-subscription"`
-	Values     UserNotificationSubscriptionValues `bson:"values" json:"values" groups:"web-notification-subscription"`
+	EventType   EventType                          `bson:"eventtype" json:"eventType" groups:"web-notification-subscription"`
+	ServiceDate string                             `bson:"servicedate,omitempty" json:"serviceDate,omitempty" groups:"web-notification-subscription"`
+	ExpiresAt   *time.Time                         `bson:"expiresat,omitempty" json:"-"`
+	DaysOfWeek  []string                           `bson:"daysofweek,omitempty" json:"daysOfWeek,omitempty" groups:"web-notification-subscription"`
+	Values      UserNotificationSubscriptionValues `bson:"values" json:"values" groups:"web-notification-subscription"`
 
 	CreationDateTime     time.Time `bson:"creationdatetime" json:"createdAt" groups:"web-notification-subscription"`
 	ModificationDateTime time.Time `bson:"modificationdatetime" json:"updatedAt" groups:"web-notification-subscription"`
@@ -71,6 +73,12 @@ func (s *UserNotificationSubscription) serviceAlertExpression() string {
 		fmt.Sprintf("Body.AlertType in %s", stringArrayExpression(s.Values.ServiceAlertTypes)),
 	}
 
+	if s.ServiceDate != "" {
+		// An undated journey reference cannot identify a particular run.
+		identifiers := []string{"DAYINSTANCEOF:" + s.ServiceDate + ":" + s.Values.JourneyRef,
+			"DAYINSTANCEOF:" + strings.ReplaceAll(s.ServiceDate, "-", "") + ":" + s.Values.JourneyRef}
+		return filters[0] + " && any(Body.MatchedIdentifiers, {# in " + stringArrayExpression(identifiers) + "})"
+	}
 	stopRefs := appendUniqueStrings([]string{s.Values.StopRef}, s.Values.StopRefs)
 	serviceRefs := appendUniqueStrings([]string{s.Values.ServiceRef}, s.Values.ServiceRefs)
 	journeyRefs := appendUniqueStrings([]string{s.Values.JourneyRef}, s.Values.JourneyRefs)
@@ -101,6 +109,12 @@ func (s *UserNotificationSubscription) realtimeJourneyExpression() string {
 		return "false"
 	}
 
+	if s.ServiceDate != "" {
+		// Use the service-day label, including for updates after midnight.
+		return fmt.Sprintf(`((Body?.Journey?.PrimaryIdentifier == %[1]s && (Body?.JourneyRunDate ?? "") startsWith %[2]s) ||
+            (Body?.RealtimeJourney?.Journey?.PrimaryIdentifier == %[1]s && (Body?.RealtimeJourney?.JourneyRunDate ?? "") startsWith %[2]s))`,
+			strconv.Quote(s.Values.JourneyRef), strconv.Quote(s.ServiceDate+"T"))
+	}
 	return fmt.Sprintf(
 		"(Body?.Journey?.PrimaryIdentifier in %[1]s || Body?.RealtimeJourney?.Journey?.PrimaryIdentifier in %[1]s)",
 		stringArrayExpression(journeyRefs),

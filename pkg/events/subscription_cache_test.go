@@ -144,3 +144,33 @@ func TestSubscriptionsForCommutePlansWatchRouteStopsJourneysAndPlatforms(t *test
 		t.Fatalf("platform stops = %#v, want only boarding stop", platform.Values.PlatformStopRefs)
 	}
 }
+
+func TestRefreshIndividualSubscription(t *testing.T) {
+	cache := newEventSubscriptionCache()
+	sub := ctdf.UserNotificationSubscription{PrimaryIdentifier: "rule", EventType: ctdf.EventTypeRealtimeJourneyCancelled, ServiceDate: "2026-12-19",
+		Values: ctdf.UserNotificationSubscriptionValues{JourneyRef: "rail:42"}}
+	other := sub
+	other.PrimaryIdentifier = "other"
+	cache.byEventType = compileEventSubscriptionsForDay([]ctdf.UserNotificationSubscription{sub, other}, time.Saturday)
+	sub.EventType = ctdf.EventTypeRealtimeJourneyCreated
+	for i := 0; i < 2; i++ {
+		cache.replaceSubscription("rule", compileEventSubscriptionsForDay([]ctdf.UserNotificationSubscription{sub}, time.Saturday))
+	}
+	if old := cache.ForEventType(other.EventType); len(old) != 1 || old[0].PrimaryIdentifier != "other" {
+		t.Fatal(old)
+	}
+	if fresh := cache.ForEventType(sub.EventType); len(fresh) != 1 || fresh[0].Program == nil {
+		t.Fatal(fresh)
+	}
+	cache.replaceSubscription("rule", nil)
+	if len(cache.ForEventType(sub.EventType)) != 0 {
+		t.Fatal("deleted rule still cached")
+	}
+}
+
+func TestNotificationURLUsesSelectedRun(t *testing.T) {
+	rule := ctdf.UserNotificationSubscription{ServiceDate: "2026-12-19", Values: ctdf.UserNotificationSubscriptionValues{JourneyRef: "rail:42"}}
+	if got := notificationTargetURL(&ctdf.Event{Type: ctdf.EventTypeServiceAlertCreated}, rule); got != "/journeys/rail:42?date=2026-12-19" {
+		t.Fatal(got)
+	}
+}

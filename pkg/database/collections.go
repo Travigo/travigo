@@ -240,6 +240,7 @@ func createUserCommutesIndexes() {
 func createUserNotificationSubscriptionsIndexes() {
 	collection := GetCollection("user_notification_subscriptions")
 	_, err := collection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
+		{Keys: bson.D{{Key: "expiresat", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		{
 			Keys: bson.D{{Key: "userid", Value: 1}},
 		},

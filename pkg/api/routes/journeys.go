@@ -111,6 +111,11 @@ func getJourney(c *fiber.Ctx) error {
 			return sheriffViewError(c, err)
 		}
 
+		if fields, ok := journeyReduced.(map[string]any); ok && c.Query("view") == "web" && !realtimeOnly {
+			if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
+				fields["ServiceDate"] = date.Format(ctdf.YearMonthDayFormat)
+			}
+		}
 		return c.JSON(journeyReduced)
 	}
 }

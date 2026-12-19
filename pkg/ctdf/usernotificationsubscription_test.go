@@ -251,3 +251,29 @@ func assertSubscriptionMatchesEvent(t *testing.T, subscription *UserNotification
 		t.Fatalf("expression result = %v, want %v for event %s with body %s", output, want, event.Type, fmt.Sprintf("%#v", consumedEvent.Body))
 	}
 }
+
+func TestDatedNotificationMatchesOnlySelectedJourneyRun(t *testing.T) {
+	sub := UserNotificationSubscription{ServiceDate: "2026-12-19", EventType: EventTypeRealtimeJourneyCancelled,
+		Values: UserNotificationSubscriptionValues{JourneyRef: "rail:42", StopRefs: []string{"cbg"}}}
+	for _, run := range []string{"2026-12-19T00:00:00+11:00", "2026-12-20T00:00:00Z", ""} {
+		body := map[string]any{"Journey": map[string]any{"PrimaryIdentifier": "rail:42"}}
+		if run != "" {
+			body["JourneyRunDate"] = run
+		}
+		want := run == "2026-12-19T00:00:00+11:00"
+		sub.EventType = EventTypeRealtimeJourneyCancelled
+		assertSubscriptionMatchesEvent(t, &sub, Event{Type: sub.EventType, Body: body}, want)
+		sub.EventType = EventTypeRealtimeJourneyPlatformChanged
+		for _, stop := range []string{"cbg", "other"} {
+			assertSubscriptionMatchesEvent(t, &sub, Event{Type: sub.EventType, Body: map[string]any{"RealtimeJourney": body, "Stop": stop}}, want && stop == "cbg")
+		}
+	}
+	sub.EventType = EventTypeServiceAlertCreated
+	sub.Values.ServiceAlertTypes = []string{"SevereDelays"}
+	for id, want := range map[string]bool{
+		"DAYINSTANCEOF:20261219:rail:42": true, "DAYINSTANCEOF:2026-12-19:rail:42": true,
+		"DAYINSTANCEOF:20261220:rail:42": false, "DAYINSTANCEOF:20261219:other:rail:42": false, "rail:42": false,
+	} {
+		assertSubscriptionMatchesEvent(t, &sub, Event{Type: sub.EventType, Body: map[string]any{"AlertType": "SevereDelays", "MatchedIdentifiers": []string{id}}}, want)
+	}
+}

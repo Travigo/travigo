@@ -14,6 +14,8 @@ import (
 	"github.com/travigo/travigo/pkg/util"
 )
 
+const NotificationSubscriptionsChanged = "notification-subscriptions-changed"
+
 var Client *redis.Client
 
 // AdmissionClient has retries disabled so an indeterminate quota script call

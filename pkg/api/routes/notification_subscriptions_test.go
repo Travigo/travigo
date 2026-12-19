@@ -113,3 +113,33 @@ func TestValidateCommuteRequest(t *testing.T) {
 		t.Fatalf("validateCommuteRequest() = %q, want clock-time error", got)
 	}
 }
+
+func TestOneOffJourneyNotification(t *testing.T) {
+	request := validJourneyNotificationSubscriptionRequest()
+	if request.expiry() != nil {
+		t.Fatal("recurring rules must not expire")
+	}
+	request.ServiceDate = "2096-02-29"
+	if reason := validateNotificationSubscriptionRequest(request); reason != "" {
+		t.Fatal(reason)
+	}
+	if got := request.expiry().Format("2006-01-02 15:04"); got != "2096-03-02 12:00" {
+		t.Fatal(got)
+	}
+	for _, date := range []string{"2099-02-29", "2020-01-01", "Monday"} {
+		request.ServiceDate = date
+		if validateNotificationSubscriptionRequest(request) == "" {
+			t.Fatal(date)
+		}
+	}
+	request.ServiceDate = "2096-02-29"
+	request.DaysOfWeek = []string{"Monday"}
+	if validateNotificationSubscriptionRequest(request) == "" {
+		t.Fatal("accepted repeating one-off")
+	}
+	request.DaysOfWeek = nil
+	request.Values = ctdf.UserNotificationSubscriptionValues{StopRef: "a"}
+	if validateNotificationSubscriptionRequest(request) == "" {
+		t.Fatal("accepted stop")
+	}
+}

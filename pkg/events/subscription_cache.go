@@ -2,15 +2,19 @@ package events
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const eventSubscriptionRefreshInterval = 5 * time.Minute
@@ -28,6 +32,12 @@ func newEventSubscriptionCache() *notificationSubscriptionCache {
 
 func (c *notificationSubscriptionCache) StartBackgroundReload(interval time.Duration) {
 	go func() {
+		var changes <-chan *redis.Message
+		if redis_client.Client != nil {
+			pubsub := redis_client.Client.Subscribe(context.Background(), redis_client.NotificationSubscriptionsChanged)
+			defer pubsub.Close()
+			changes = pubsub.Channel()
+		}
 		for {
 			wait := interval
 			untilNextDay := durationUntilNextLocalDay(time.Now())
@@ -36,12 +46,57 @@ func (c *notificationSubscriptionCache) StartBackgroundReload(interval time.Dura
 			}
 
 			timer := time.NewTimer(wait)
-			<-timer.C
+		waitForRefresh:
+			for {
+				select {
+				case <-timer.C:
+					break waitForRefresh
+				case change, ok := <-changes:
+					if !ok {
+						changes = nil
+						continue
+					}
+					if err := c.reloadSubscription(change.Payload); err != nil {
+						log.Error().Err(err).Msg("Failed to refresh changed notification subscription")
+					}
+				}
+			}
 			if err := c.Reload(context.Background()); err != nil {
 				log.Error().Err(err).Msg("Failed to reload event subscriptions")
 			}
 		}
 	}()
+}
+
+// Re-read just the changed rule. A full reload also replans all commutes.
+func (c *notificationSubscriptionCache) reloadSubscription(id string) error {
+	if id == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var sub ctdf.UserNotificationSubscription
+	err := database.GetCollection("user_notification_subscriptions").FindOne(ctx, bson.M{"primaryidentifier": id}).Decode(&sub)
+	if err != nil && err != mongo.ErrNoDocuments {
+		return err
+	}
+	var compiled map[ctdf.EventType][]ctdf.UserNotificationSubscription
+	if err == nil {
+		compiled = compileEventSubscriptionsForDay([]ctdf.UserNotificationSubscription{sub}, time.Now().Weekday())
+	}
+	c.replaceSubscription(id, compiled)
+	return nil
+}
+
+func (c *notificationSubscriptionCache) replaceSubscription(id string, compiled map[ctdf.EventType][]ctdf.UserNotificationSubscription) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for eventType, subscriptions := range c.byEventType {
+		c.byEventType[eventType] = slices.DeleteFunc(subscriptions, func(s ctdf.UserNotificationSubscription) bool { return s.PrimaryIdentifier == id })
+	}
+	for eventType, subscriptions := range compiled {
+		c.byEventType[eventType] = append(c.byEventType[eventType], subscriptions...)
+	}
 }
 
 func durationUntilNextLocalDay(now time.Time) time.Duration {

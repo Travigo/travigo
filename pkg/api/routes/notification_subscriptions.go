@@ -11,6 +11,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -20,15 +21,17 @@ import (
 const defaultUserNotificationSubscriptionLimit int64 = 10
 
 type notificationSubscriptionRequest struct {
-	EventType  ctdf.EventType                          `json:"eventType"`
-	DaysOfWeek []string                                `json:"daysOfWeek"`
-	Values     ctdf.UserNotificationSubscriptionValues `json:"values"`
+	ServiceDate string                                  `json:"serviceDate"`
+	EventType   ctdf.EventType                          `json:"eventType"`
+	DaysOfWeek  []string                                `json:"daysOfWeek"`
+	Values      ctdf.UserNotificationSubscriptionValues `json:"values"`
 }
 
 type notificationSubscriptionQuota struct {
-	Used      int64 `json:"used"`
-	Limit     int64 `json:"limit"`
-	Remaining int64 `json:"remaining"`
+	SupportsServiceDate bool  `json:"supportsServiceDate"`
+	Used                int64 `json:"used"`
+	Limit               int64 `json:"limit"`
+	Remaining           int64 `json:"remaining"`
 }
 
 func NotificationSubscriptionsRouter(router fiber.Router) {
@@ -90,6 +93,8 @@ func createNotificationSubscription(c *fiber.Ctx) error {
 		UserID:               userID,
 		EventType:            request.EventType,
 		DaysOfWeek:           request.DaysOfWeek,
+		ServiceDate:          request.ServiceDate,
+		ExpiresAt:            request.expiry(),
 		Values:               request.Values,
 		CreationDateTime:     now,
 		ModificationDateTime: now,
@@ -112,6 +117,7 @@ func createNotificationSubscription(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	notifySubscriptionChange(subscription.PrimaryIdentifier)
 	if c.Query("view") == "web" {
 		populateNotificationSubscription(&subscription)
 		reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-notification-subscription", "web-notification"}}, subscription)
@@ -154,6 +160,8 @@ func updateNotificationSubscription(c *fiber.Ctx) error {
 		bson.M{"$set": bson.M{
 			"eventtype":            request.EventType,
 			"daysofweek":           request.DaysOfWeek,
+			"servicedate":          request.ServiceDate,
+			"expiresat":            request.expiry(),
 			"values":               request.Values,
 			"modificationdatetime": now,
 		}},
@@ -166,6 +174,7 @@ func updateNotificationSubscription(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	notifySubscriptionChange(subscription.PrimaryIdentifier)
 	if c.Query("view") == "web" {
 		populateNotificationSubscription(&subscription)
 		reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-notification-subscription", "web-notification"}}, subscription)
@@ -246,13 +255,14 @@ func deleteNotificationSubscription(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Notification subscription not found"})
 	}
 
+	notifySubscriptionChange(identifier)
 	return c.JSON(fiber.Map{"success": true})
 }
 
 func getUserNotificationSubscriptions(userID string) ([]ctdf.UserNotificationSubscription, error) {
 	cursor, err := database.GetCollection("user_notification_subscriptions").Find(
 		context.Background(),
-		bson.M{"userid": userID},
+		activeNotificationSubscriptions(userID),
 		options.Find().SetSort(bson.D{{Key: "creationdatetime", Value: -1}}),
 	)
 	if err != nil {
@@ -270,7 +280,7 @@ func getUserNotificationSubscriptions(userID string) ([]ctdf.UserNotificationSub
 
 func getUserNotificationSubscriptionCount(userID string) (int64, error) {
 	return database.GetCollection("user_notification_subscriptions").
-		CountDocuments(context.Background(), bson.M{"userid": userID})
+		CountDocuments(context.Background(), activeNotificationSubscriptions(userID))
 }
 
 func buildNotificationSubscriptionQuota(userID string, used int64) notificationSubscriptionQuota {
@@ -281,13 +291,47 @@ func buildNotificationSubscriptionQuota(userID string, used int64) notificationS
 	}
 
 	return notificationSubscriptionQuota{
-		Used:      used,
-		Limit:     limit,
-		Remaining: remaining,
+		SupportsServiceDate: true,
+		Used:                used,
+		Limit:               limit,
+		Remaining:           remaining,
 	}
 }
 
+func notifySubscriptionChange(identifier string) {
+	if redis_client.Client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		// Best effort. Workers also refresh on their regular timer.
+		redis_client.Client.Publish(ctx, redis_client.NotificationSubscriptionsChanged, identifier)
+	}
+}
+
+func activeNotificationSubscriptions(userID string) bson.M {
+	return bson.M{"userid": userID, "$or": bson.A{bson.M{"expiresat": nil}, bson.M{"expiresat": bson.M{"$gt": time.Now()}}}}
+}
+
+func (request notificationSubscriptionRequest) expiry() *time.Time {
+	day, err := time.Parse(ctdf.YearMonthDayFormat, request.ServiceDate)
+	if err != nil {
+		return nil
+	}
+	// Allow the service day and an overnight extension even in UTC-12.
+	// Matching is by exact run date, not by this cleanup window.
+	expiry := day.Add(60 * time.Hour)
+	return &expiry
+}
+
 func validateNotificationSubscriptionRequest(request notificationSubscriptionRequest) string {
+	if request.ServiceDate != "" {
+		v := request.Values
+		if v.JourneyRef == "" || v.StopRef != "" || v.ServiceRef != "" || len(v.JourneyRefs)+len(v.ServiceRefs) > 0 || len(request.DaysOfWeek) > 0 {
+			return "Choose one journey and either a service date or recurring days"
+		}
+		if expires := request.expiry(); expires == nil || !expires.After(time.Now()) {
+			return "Invalid or expired journey service date"
+		}
+	}
 	if !request.EventType.Valid() {
 		return "Invalid notification event type"
 	}
