@@ -497,3 +497,28 @@ func TestJourneyCallsFormatUsesCanonicalCallFields(t *testing.T) {
 	forbidKeys(t, call, "IncomingArrival", "IncomingPlatform", "OriginActivity", "DestinationActivity")
 	forbidKeys(t, result, "Path")
 }
+
+func TestFareResponseOmitsPartialTotalsAndRetainsEligibleLeg(t *testing.T) {
+	price := &ctdf.FareMoney{AmountMinor: 500, Exponent: 2, Currency: "GBP"}
+	options := []ctdf.FareQuoteAlternative{{Eligibility: "eligible", Price: *price, Tickets: []ctdf.FareTicketCoverage{{OfferRef: "offer", FromLeg: 1, ToLeg: 1}}}}
+	q := &ctdf.FareQuote{Certainty: ctdf.FareCertaintyPartial, Price: price, Alternatives: options, Components: []ctdf.FareQuoteComponent{
+		{Certainty: ctdf.FareCertaintyComputed, Price: price, Alternatives: options},
+		{Certainty: ctdf.FareCertaintyPartial, Price: price, Alternatives: options},
+	}}
+	plans := &ctdf.JourneyPlanResults{JourneyPlans: []ctdf.JourneyPlan{{Fare: q}}}
+	preparePlannerFares(plans)
+	for _, view := range []string{"basic", "web-planner"} {
+		result := marshalSheriffMap(t, []string{view}, q)
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded ctdf.FareQuote
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Price != nil || len(decoded.Alternatives) > 0 || len(decoded.Components) != 2 || decoded.Components[0].Price == nil || decoded.Components[1].Price != nil || len(decoded.Components[1].Alternatives) > 0 || !strings.Contains(string(encoded), `"offer_ref":"offer"`) || !strings.Contains(string(encoded), `"eligibility":"eligible"`) {
+			t.Fatalf("%s: %s", view, encoded)
+		}
+	}
+}

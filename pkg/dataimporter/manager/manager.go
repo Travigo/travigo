@@ -233,8 +233,27 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			return err
 		}
 		importReport, err := apiFormat.ImportAPI(*dataset, datasource)
-		if err != nil {
+		if err != nil && len(importReport.FareFeedsFailed) == 0 {
 			return err
+		}
+		if len(importReport.FareFeedsExpected) > 0 {
+			if fareLease == nil {
+				return fmt.Errorf("BODS fares require a publication lease")
+			}
+			if guardErr := checkFareFeedCoverage(fareLease.ctx, dataset.Identifier, &importReport); guardErr != nil {
+				return guardErr
+			}
+			if err != nil || importReport.FarePublicationBlocked {
+				importReport.FarePublicationBlocked = true
+				importReport.DatasetIdentifier = dataset.Identifier
+				importReport.CreationDateTime = time.Now()
+				importReport.RunTime = time.Since(importStartedAt)
+				if err == nil {
+					err = fmt.Errorf("BODS candidate would drop previously available feeds after import failures")
+				}
+				_, reportErr := datasetImportReportCollection.InsertOne(fareLease.ctx, importReport)
+				return errors.Join(err, reportErr, discardStagingFareVersion(fareLease, datasource.FareVersionID))
+			}
 		}
 		if dataset.SupportedObjects.JourneyTracks {
 			if err := applyJourneyTracks(dataset, datasource, !skipCleanup); err != nil {

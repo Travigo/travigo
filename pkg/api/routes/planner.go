@@ -214,6 +214,7 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		})
 	}
 
+	preparePlannerFares(journeyPlans)
 	if c.Query("view") == "web" {
 		hydratePlannerReferences(journeyPlans)
 	}
@@ -226,6 +227,31 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(reducedJourneyPlans)
+}
+
+// Enforce the same invariant for every planner view and source. The client
+// may show complete component fares when the whole journey is unpriced.
+func preparePlannerFares(plans *ctdf.JourneyPlanResults) {
+	if plans == nil {
+		return
+	}
+	for i := range plans.JourneyPlans {
+		q := plans.JourneyPlans[i].Fare
+		if q == nil {
+			continue
+		}
+		if q.Certainty == ctdf.FareCertaintyPartial || q.Certainty == ctdf.FareCertaintyUnavailable {
+			q.Price = nil
+			q.Alternatives = nil
+		}
+		for j := range q.Components {
+			c := &q.Components[j]
+			if c.Certainty == ctdf.FareCertaintyPartial || c.Certainty == ctdf.FareCertaintyUnavailable {
+				c.Price = nil
+				c.Alternatives = nil
+			}
+		}
+	}
 }
 
 func parsePlannerIntQuery(c *fiber.Ctx, key string, defaultValue string) (int, error) {

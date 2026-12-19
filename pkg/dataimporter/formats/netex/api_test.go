@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -175,5 +177,32 @@ func TestParseNeTExPayloadChecksStreamedArchiveMemberChecksum(t *testing.T) {
 	frames := findNodes(format.root, "FareFrame")
 	if format.fareFrameCount != 1 || len(frames) != 1 || nodeAttr(frames[0], "id") != "preexisting" {
 		t.Fatalf("failed ZIP parse retained partial state: root=%#v fareFrameCount=%d", format.root, format.fareFrameCount)
+	}
+}
+
+type fareMetadataResponse string
+
+func (body fareMetadataResponse) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+}
+
+func TestBODSFareManifestMustBeComplete(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		body  fareMetadataResponse
+		valid bool
+	}{
+		{"complete", `{"count":2,"results":[{"id":1},{"id":"2"}]}`, true},
+		{"truncated", `{"count":3,"results":[{"id":1},{"id":2}]}`, false},
+		{"duplicate", `{"count":2,"results":[{"id":1},{"id":"1"}]}`, false},
+		{"missing", `{"count":1,"results":[{"id":null}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: tc.body}
+			entries, err := (&Fares{}).loadFaresMetadata(t.Context(), client, "https://"+bodsFaresAPIHost+"/api/v1/fares/dataset", "test")
+			if (err == nil) != tc.valid {
+				t.Fatalf("entries %v, error %v", entries, err)
+			}
+		})
 	}
 }

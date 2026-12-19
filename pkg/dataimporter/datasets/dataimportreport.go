@@ -16,9 +16,15 @@ type DataImportReport struct {
 	ImportedServices        int `groups:"web-import-report"`
 	ImportedJourneys        int `groups:"web-import-report"`
 	ImportedJourneyTracks   int
-	ImportedOperators       int  `groups:"web-import-report"`
-	ImportedOperationGroups int  `groups:"web-import-report"`
-	FareDataPresent         bool `groups:"web-import-report"`
+	ImportedOperators       int      `groups:"web-import-report"`
+	ImportedOperationGroups int      `groups:"web-import-report"`
+	FareCandidateVersion    string   `bson:",omitempty" groups:"web-import-report"`
+	FareFeedsExpected       []string `bson:",omitempty" groups:"web-import-report"`
+	FareFeedsSucceeded      []string `bson:",omitempty" groups:"web-import-report"`
+	FareFeedsFailed         []string `bson:",omitempty" groups:"web-import-report"`
+	FareFeedsWithdrawn      []string `bson:",omitempty" groups:"web-import-report"`
+	FarePublicationBlocked  bool     `bson:",omitempty" groups:"web-import-report"`
+	FareDataPresent         bool     `groups:"web-import-report"`
 	// FareDataImportFailed discards a bad candidate while retaining its active fare version.
 	FareDataImportFailed           bool     `groups:"internal" bson:"-" json:"-"`
 	ImportedFareLocations          int      `groups:"web-import-report"`

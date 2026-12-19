@@ -32,6 +32,7 @@ const (
 )
 
 type faresMetadataPage struct {
+	Count   *int                 `json:"count"`
 	Next    string               `json:"next"`
 	Results []faresMetadataEntry `json:"results"`
 }
@@ -116,7 +117,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 		return datasets.DataImportReport{}, err
 	}
 
-	report := datasets.DataImportReport{}
+	report := datasets.DataImportReport{FareCandidateVersion: datasource.FareVersionID}
 	failedDatasetIDs := make([]string, 0)
 	var firstDatasetError error
 	recordDatasetFailure := func(entryID string, err error) {
@@ -131,18 +132,13 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 		}
 		entryStarted := time.Now()
 		entryID := entry.identifier()
+		report.FareFeedsExpected = append(report.FareFeedsExpected, entryID)
 		entryLog := log.With().
 			Str("dataset", dataset.Identifier).
 			Str("fare_dataset_id", entryID).
 			Int("fare_dataset_index", index+1).
 			Int("fare_dataset_count", len(metadata)).
 			Logger()
-		if entry.identifier() == "unknown" {
-			err := fmt.Errorf("BODS fare dataset metadata has no dataset id")
-			entryLog.Error().Err(err).Str("stage", "metadata").Dur("elapsed", time.Since(entryStarted)).Msg("BODS fare dataset failed")
-			recordDatasetFailure(entryID, err)
-			continue
-		}
 		downloadURL := entry.downloadURL()
 		if downloadURL == "" {
 			err := fmt.Errorf("BODS fare dataset %s has no downloadable NeTEx URL", entryID)
@@ -198,6 +194,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 			Int("fare_locations", feedReport.ImportedFareLocations).
 			Dur("stage_elapsed", time.Since(feedImportStarted)).
 			Msg("Imported BODS fare dataset")
+		report.FareFeedsSucceeded = append(report.FareFeedsSucceeded, entryID)
 		report.FareDataPresent = report.FareDataPresent || feedReport.FareDataPresent
 		report.ImportedFareLocations += feedReport.ImportedFareLocations
 		report.ImportedFareProducts += feedReport.ImportedFareProducts
@@ -216,6 +213,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 	if err := ctx.Err(); err != nil {
 		return report, fmt.Errorf("BODS fare import cancelled: %w", err)
 	}
+	report.FareFeedsFailed = failedDatasetIDs
 	failedDatasetIDsForLog := failedDatasetIDs
 	if len(failedDatasetIDsForLog) > 5 {
 		failedDatasetIDsForLog = append(append([]string(nil), failedDatasetIDsForLog[:5]...), "...")
@@ -271,6 +269,8 @@ func (format *Fares) loadFaresMetadata(ctx context.Context, client *http.Client,
 	pageURL := source
 	seenPages := map[string]bool{}
 	entries := make([]faresMetadataEntry, 0)
+	var expected *int
+	seenIDs := map[string]bool{}
 	for page := 0; page < maximumFaresPages && pageURL != ""; page++ {
 		requestURL, err := bodsAuthenticatedURL(pageURL, apiKey)
 		if err != nil {
@@ -291,6 +291,19 @@ func (format *Fares) loadFaresMetadata(ctx context.Context, client *http.Client,
 		if len(response.Results) == 0 && page == 0 {
 			return nil, fmt.Errorf("page %d: BODS fares API response has no results array", page+1)
 		}
+		if response.Count != nil {
+			if expected != nil && *expected != *response.Count {
+				return nil, fmt.Errorf("BODS fare feed count changed during pagination")
+			}
+			expected = response.Count
+		}
+		for _, entry := range response.Results {
+			id := entry.identifier()
+			if strings.TrimSpace(id) == "" || id == "unknown" || seenIDs[id] {
+				return nil, fmt.Errorf("missing or duplicate BODS fare feed identifier %q", id)
+			}
+			seenIDs[id] = true
+		}
 		entries = append(entries, response.Results...)
 		pageURL = strings.TrimSpace(response.Next)
 		if pageURL != "" {
@@ -302,6 +315,9 @@ func (format *Fares) loadFaresMetadata(ctx context.Context, client *http.Client,
 	}
 	if pageURL != "" {
 		return nil, fmt.Errorf("BODS fares API exceeded %d pages", maximumFaresPages)
+	}
+	if expected != nil && *expected != len(entries) {
+		return nil, fmt.Errorf("BODS returned %d of %d fare feeds", len(entries), *expected)
 	}
 	return entries, nil
 }

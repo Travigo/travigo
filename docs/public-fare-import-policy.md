@@ -22,7 +22,36 @@ creating products, offers and pricing rules; do not drop unrelated schedule data
   concessions and capping metadata already supported. This does not add a new
   cap evaluator. Unclassified fares cannot be screened for unencoded restrictions.
 
+## Journey prices
+
+Use the scheduled boarding time to check travel validity. New UK catalogues
+store those dates in the offer's usage fields. Older catalogues stored them in
+the sales fields. A computed price gives no assurance of retail availability.
+
+The planner prices eligible single tickets only. A quoted ticket identifies
+its offer, product and inclusive range of transit legs, numbered from one.
+Walks are excluded. Through rail tickets require a shared catalogue, same-stop
+changes and satisfied conditions across the covered legs. Separate purchases
+are marked with `split`. Unresolved conditions, including unverified rail
+routing and unsupported NeTEx time or group restrictions, exclude that offer.
+Partial journeys can show computed component prices but have no overall price.
+
+The response shows up to 12 eligible options and samples up to 12 exclusions.
+The transfer evaluator retains the cheapest equivalent entitlement and stops
+at 4,096 distinct states per boundary. Debug logs record catalogue load time,
+rules loaded, quote time, outcomes and the sampled exclusion reasons.
+
 ## Rollout
+
+Deploy the planner before switching the Web UI to the new eligibility field.
+Reimport `gb-dft-bods-netex-fares` to rebuild nested conditions and indexed
+stage numbers. Review the expected, successful, failed and withdrawn feed IDs
+in the import report. A still-listed feed that previously succeeded and now
+fails blocks publication. The previous version stays active and its travel
+validity dates still apply. A feed absent from the complete published list can
+be withdrawn. Check the Cambridge 7 for adult and child fares and verify that
+restricted rail tickets stay off other operators' services.
+
 
 Run a fare reimport for affected datasets after deployment. An unchanged source
 may otherwise be skipped; use `travigo data-importer dataset --id <dataset> --force`

@@ -36,11 +36,13 @@ const (
 )
 
 type FareLocation struct {
-	FareRecord `bson:",inline"`
-	Name       string           `bson:"name,omitempty"`
-	Type       FareLocationType `bson:"type"`
-	ParentRef  string           `bson:"parentref,omitempty"`
-	StopRefs   []string         `bson:"stoprefs,omitempty"`
+	FareRecord      `bson:",inline"`
+	Name            string           `bson:"name,omitempty"`
+	Type            FareLocationType `bson:"type"`
+	ParentRef       string           `bson:"parentref,omitempty"`
+	StageNumber     string           `bson:"stagenumber,omitempty"`
+	SourceNamespace string           `bson:"sourcenamespace,omitempty"`
+	StopRefs        []string         `bson:"stoprefs,omitempty"`
 }
 
 // FareLocationIdentifier returns a stable location ID shared by a fare source
@@ -61,6 +63,7 @@ type FareTariff struct {
 	SalesValidToExclusive time.Time `bson:"salesvalidtoexclusive,omitempty"`
 	UsageValidFrom        time.Time `bson:"usagevalidfrom,omitempty"`
 	UsageValidTo          time.Time `bson:"usagevalidto,omitempty"`
+	UsageValidToExclusive time.Time `bson:"usagevalidtoexclusive,omitempty"`
 	UsageValiditySec      int64     `bson:"usagevaliditysec,omitempty"`
 	Timezone              string    `bson:"timezone,omitempty"`
 }
@@ -384,6 +387,10 @@ type FareOffer struct {
 	SalesValidFrom        time.Time        `bson:"salesvalidfrom,omitempty"`
 	SalesValidTo          time.Time        `bson:"salesvalidto,omitempty"`
 	SalesValidToExclusive time.Time        `bson:"salesvalidtoexclusive,omitempty"`
+	// Validity for travel is independent of when the ticket can be bought.
+	UsageValidFrom        time.Time `bson:"usagevalidfrom,omitempty"`
+	UsageValidTo          time.Time `bson:"usagevalidto,omitempty"`
+	UsageValidToExclusive time.Time `bson:"usagevalidtoexclusive,omitempty"`
 }
 
 type FareLegRule struct {
@@ -640,13 +647,33 @@ const (
 	FareCertaintyUnavailable   FareCertainty = "unavailable"
 )
 
+// FareTicketCoverage uses 1-based, inclusive transit leg numbers. Walks do
+// not count. A through ticket can cover several consecutive legs.
+type FareTicketCoverage struct {
+	OfferRef    string          `json:"offer_ref" groups:"basic,web-planner"`
+	ProductRef  string          `json:"product_ref" groups:"basic,web-planner"`
+	ProductType FareProductType `json:"product_type" groups:"basic,web-planner"`
+	FromLeg     int             `json:"from_leg" groups:"basic,web-planner"`
+	ToLeg       int             `json:"to_leg" groups:"basic,web-planner"`
+}
+
+// Only eligible offers are exposed as priced alternatives. Exclusions have
+// no amount or purchase URL and cannot be mistaken for purchasable tickets.
+type FareExclusion struct {
+	OfferRef   string `json:"offer_ref" groups:"basic,web-planner"`
+	ReasonCode string `json:"reason_code" groups:"basic,web-planner"`
+}
+
 type FareQuoteAlternative struct {
-	ProductRef  string    `json:"product_ref" groups:"basic,web-planner"`
-	ProductRefs []string  `json:"product_refs,omitempty" groups:"basic,web-planner"`
-	Name        string    `json:"name" groups:"basic,web-planner"`
-	Price       FareMoney `json:"price" groups:"basic,web-planner"`
-	Conditions  []string  `json:"conditions,omitempty" groups:"basic,web-planner"`
-	PurchaseURL string    `json:"purchase_url,omitempty" groups:"basic,web-planner"`
+	Eligibility string               `json:"eligibility" groups:"basic,web-planner"`
+	Tickets     []FareTicketCoverage `json:"tickets,omitempty" groups:"basic,web-planner"`
+	Split       bool                 `json:"split,omitempty" groups:"basic,web-planner"`
+	ProductRef  string               `json:"product_ref" groups:"basic,web-planner"`
+	ProductRefs []string             `json:"product_refs,omitempty" groups:"basic,web-planner"`
+	Name        string               `json:"name" groups:"basic,web-planner"`
+	Price       FareMoney            `json:"price" groups:"basic,web-planner"`
+	Conditions  []string             `json:"conditions,omitempty" groups:"basic,web-planner"`
+	PurchaseURL string               `json:"purchase_url,omitempty" groups:"basic,web-planner"`
 }
 
 type FareQuoteComponent struct {
@@ -664,6 +691,7 @@ type FareQuoteComponent struct {
 }
 
 type FareQuote struct {
+	Exclusions           []FareExclusion        `json:"exclusions,omitempty" groups:"basic,web-planner"`
 	Certainty            FareCertainty          `json:"certainty" groups:"basic,web-planner"`
 	Availability         FareAvailability       `json:"availability" groups:"basic,web-planner"`
 	Price                *FareMoney             `json:"price,omitempty" groups:"basic,web-planner"`
@@ -791,6 +819,10 @@ func (offer FareOffer) Validate() error {
 	}
 	if !offer.SalesValidFrom.IsZero() && !offer.SalesValidTo.IsZero() && offer.SalesValidTo.Before(offer.SalesValidFrom) {
 		return fmt.Errorf("fare offer sales end precedes its start")
+	}
+	if !offer.UsageValidFrom.IsZero() && ((!offer.UsageValidTo.IsZero() && offer.UsageValidTo.Before(offer.UsageValidFrom)) ||
+		(!offer.UsageValidToExclusive.IsZero() && !offer.UsageValidToExclusive.After(offer.UsageValidFrom))) {
+		return fmt.Errorf("fare offer travel end precedes its start")
 	}
 	return nil
 }

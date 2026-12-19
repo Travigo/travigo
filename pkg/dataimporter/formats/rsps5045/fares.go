@@ -1968,7 +1968,7 @@ func (format *Fares) writeFlowFares(file *zip.File, dataset datasets.DataSet, da
 			if fareTOCName != "" {
 				conditions = append(conditions, "Fare setting TOC: "+fareTOCName)
 			}
-			offer := &ctdf.FareOffer{FareRecord: setRecordPrimary(record("offer", offerSource, segment.Start, segment.End), offerID), ProductRef: product.ProductRef, Price: price, Availability: ctdf.FareAvailabilityUnknown, SalesConditions: conditions, SalesValidFrom: segment.Start, SalesValidTo: inclusiveEndOfDay(segment.End)}
+			offer := &ctdf.FareOffer{FareRecord: setRecordPrimary(record("offer", offerSource, segment.Start, segment.End), offerID), ProductRef: product.ProductRef, Price: price, Availability: ctdf.FareAvailabilityUnknown, SalesConditions: conditions, UsageValidFrom: segment.Start, UsageValidTo: inclusiveEndOfDay(segment.End)}
 			if err := format.writers.Add("fare_offers", offerID, offer); err != nil {
 				return fmt.Errorf("write RSPS5045 offers: %w", err)
 			}

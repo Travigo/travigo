@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -320,8 +321,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 						DataSource:        datasource,
 						CreationDateTime:  time.Now(),
 					},
-					Name:      nodeText(zone, "Name"),
-					Type:      ctdf.FareLocationTypeStage,
+					Name:        nodeText(zone, "Name"),
+					Type:        ctdf.FareLocationTypeStage,
+					StageNumber: stageNumber, SourceNamespace: format.SourceNamespace,
 					StopRefs:  uniqueStrings(stopRefs),
 					ParentRef: locationRef,
 				}
@@ -411,6 +413,18 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 
 	mediaRefs := map[string][]string{}
+	type fareScope struct {
+		routes, operators []string
+		restricted        bool
+	}
+	resolveScope := func(node *xmlNode) fareScope {
+		return fareScope{
+			routes:     tariffRouteRefs(node, lineGroups, lineRouteRefs),
+			operators:  tariffOperatorRefs(node, operatorGroups),
+			restricted: hasUnsupportedFareCondition(node),
+		}
+	}
+	packageScopes := map[string]fareScope{}
 	packageNames := map[string]string{}
 	packageConditions := map[string][]string{}
 	packageRiders := map[string][]string{}
@@ -432,6 +446,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				filteredPackages[scopedPackageID] = true
 				continue
 			}
+			packageScopes[scopedPackageID] = resolveScope(salesPackage)
 			packageNames[scopedPackageID] = nodeText(salesPackage, "Name")
 			salesPackageProducts[scopedPackageID] = productIDs
 			packageRiders[scopedPackageID] = nodeRefValues(salesPackage, "UserProfileRef")
@@ -469,6 +484,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 
 	products := map[string]*ctdf.FareProduct{}
 	productRiders := map[string][]string{}
+	productScopes := map[string]fareScope{}
 	for _, frame := range frames {
 		for _, productNode := range append(findNodes(frame, "PreassignedFareProduct"), findNodes(frame, "AmountOfPriceUnitProduct")...) {
 			sourceID := nodeAttr(productNode, "id")
@@ -481,6 +497,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				continue
 			}
 			productType := productTypeFromNode(productNode)
+			productScopes[productSourceID] = resolveScope(productNode)
 			productRiders[productSourceID] = nodeRefValues(productNode, "UserProfileRef")
 			productRef := netexID(dataset.Identifier, "product", productSourceID)
 			product := &ctdf.FareProduct{
@@ -501,7 +518,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 
 	tariffs := map[string]*ctdf.FareTariff{}
-	tariffNodes := map[string]*xmlNode{}
+	tariffScopes := map[string]fareScope{}
 	for _, frame := range frames {
 		for _, tariffNode := range findNodes(frame, "Tariff") {
 			sourceID := nodeAttr(tariffNode, "id")
@@ -519,16 +536,16 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			tariff := &ctdf.FareTariff{
 				FareRecord:            baseRecord("tariff", sourceID),
 				Name:                  nodeText(tariffNode, "Name"),
-				SalesValidFrom:        from,
-				SalesValidTo:          to,
-				SalesValidToExclusive: exclusiveDateEnd(to, toIsDate),
+				UsageValidFrom:        from,
+				UsageValidTo:          to,
+				UsageValidToExclusive: exclusiveDateEnd(to, toIsDate),
 				Currency:              frameCurrency(frame),
 				Timezone:              "Europe/London",
 			}
 			scopedSourceID := format.scopeSourceID(sourceID)
 			tariff.PrimaryIdentifier = netexID(dataset.Identifier, "tariff", scopedSourceID)
 			tariffs[scopedSourceID] = tariff
-			tariffNodes[scopedSourceID] = tariffNode
+			tariffScopes[scopedSourceID] = resolveScope(tariffNode)
 			if err := writers.Add("fare_tariffs", tariff.PrimaryIdentifier, tariff); err != nil {
 				return report, err
 			}
@@ -537,10 +554,11 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	}
 
 	amounts := map[string]ctdf.FareMoney{}
+	priceScopes := map[string]farePriceScope{}
 	priceGroups := map[string][]string{}
 	matrix := map[string]netexDistanceMatrixElement{}
 	for _, frame := range frames {
-		frameAmounts, err := fareFrameAmounts(frame, format.scopeSourceID)
+		frameAmounts, err := readFareFrameAmounts(frame, format.scopeSourceID, priceScopes, policy)
 		if err != nil {
 			return report, err
 		}
@@ -581,11 +599,13 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	unpricedTableCount := 0
 	unmatchedProductTables := make([]string, 0)
 	for _, frame := range frames {
-		for _, table := range findFareTables(frame) {
+		for scope := range scopedFareTables(frame) {
+			table := scope.table
 			tableCount++
 			tableSourceID := format.scopeSourceID(nodeAttr(table, "id"))
 			salesPackageID := nodeAttr(firstRef(table, "SalesOfferPackageRef"), "ref")
-			if filteredPackages[format.scopeSourceID(salesPackageID)] || policy.excludes(table) {
+			scopedPackageID := format.scopeSourceID(salesPackageID)
+			if filteredPackages[scopedPackageID] || slices.ContainsFunc(scope.layers, policy.excludes) {
 				filteredTables++
 				continue
 			}
@@ -610,19 +630,19 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			matchedProductTableCount++
 			tariffSourceID := nodeAttr(firstRef(table, "TariffRef"), "ref")
 			var tariff *ctdf.FareTariff
-			var tariffNode *xmlNode
+			var restrictions fareScope
 			if tariffSourceID != "" {
 				tariff = tariffs[format.scopeSourceID(tariffSourceID)]
-				tariffNode = tariffNodes[format.scopeSourceID(tariffSourceID)]
+				restrictions = tariffScopes[format.scopeSourceID(tariffSourceID)]
 			}
-			if tariffSourceID != "" && (tariff == nil || tariffNode == nil) {
+			if tariffSourceID != "" && tariff == nil {
 				return report, fmt.Errorf("NeTEx fare table references unknown tariff %q", tariffSourceID)
 			}
 			userProfileIDs, eligible := combineFareProfiles(
-				nodeRefValues(table, "UserProfileRef"), productRiders[scopedProductID],
+				scope.riders, productRiders[scopedProductID],
 				packageRiders[format.scopeSourceID(salesPackageID)],
 			)
-			if !eligible {
+			if !eligible || scope.conflict {
 				filteredTables++
 				continue
 			}
@@ -641,22 +661,44 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			if len(prices) == 0 {
 				unpricedTableCount++
 			}
-			routeRefs := tariffRouteRefs(table, lineGroups, lineRouteRefs)
-			if len(routeRefs) == 0 {
-				routeRefs = tariffRouteRefs(tariffNode, lineGroups, lineRouteRefs)
+			productScope, packageScope := productScopes[scopedProductID], packageScopes[scopedPackageID]
+			routeRefs, routesOK := combineFareProfiles(restrictions.routes, productScope.routes, packageScope.routes)
+			operatorRefs, operatorsOK := combineFareProfiles(restrictions.operators, productScope.operators, packageScope.operators)
+			if !routesOK || !operatorsOK {
+				filteredTables++
+				continue
 			}
-			operatorRefs := tariffOperatorRefs(tariffNode, operatorGroups)
+			for _, layer := range scope.layers {
+				var ok bool
+				routeRefs, ok = combineFareProfiles(routeRefs, tariffRouteRefs(layer, lineGroups, lineRouteRefs))
+				if !ok {
+					scope.conflict = true
+					break
+				}
+				operatorRefs, ok = combineFareProfiles(operatorRefs, tariffOperatorRefs(layer, operatorGroups))
+				if !ok {
+					scope.conflict = true
+					break
+				}
+			}
+			if scope.conflict {
+				filteredTables++
+				continue
+			}
 			if len(operatorRefs) == 0 {
 				operatorRefs = append(operatorRefs, format.SourceOperators...)
 			}
 			if len(operatorRefs) == 0 {
 				return report, fmt.Errorf("NeTEx tariff %q has no resolvable operator", tariffSourceID)
 			}
-			tableMediaRefs := mediaRefs[format.scopeSourceID(salesPackageID)]
+			tableMediaRefs := mediaRefs[scopedPackageID]
+			var unresolved []string
+			if scope.restricted || restrictions.restricted || productScope.restricted || packageScope.restricted {
+				unresolved = append(unresolved, "unsupported NeTEx validity or group condition")
+			}
 			tableRiderRefs = uniqueStrings(tableRiderRefs)
 			operatorRefs = uniqueStrings(operatorRefs)
 			tableMediaRefs = uniqueStrings(tableMediaRefs)
-			scopedPackageID := format.scopeSourceID(salesPackageID)
 			tariffRef := ""
 			if tariff != nil {
 				tariffRef = tariff.PrimaryIdentifier
@@ -671,9 +713,30 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				strings.Join(routeRefs, "\x01"),
 				strings.Join(operatorRuleRefs, "\x01"),
 				strings.Join(tableMediaRefs, "\x01"),
+				strings.Join(unresolved, "\x01"),
 			}, "\x02")
 			for _, price := range prices {
 				scopedPriceID := format.scopeSourceID(price.priceID)
+				priceScope := priceScopes[scopedPriceID]
+				if priceScope.excluded {
+					continue
+				}
+				applicableRiders := tableRiderRefs
+				if len(priceScope.riders) > 0 {
+					refs := make([]string, 0, len(priceScope.riders))
+					for _, id := range priceScope.riders {
+						ref := riderRefs[format.scopeSourceID(id)]
+						if ref == "" {
+							return report, fmt.Errorf("NeTEx fare price references unknown user profile %q", id)
+						}
+						refs = append(refs, ref)
+					}
+					var ok bool
+					applicableRiders, ok = combineFareProfiles(tableRiderRefs, refs)
+					if !ok {
+						continue
+					}
+				}
 				money, amountExists := amounts[scopedPriceID]
 				if !amountExists {
 					return report, fmt.Errorf("NeTEx fare table references unknown price %q", price.priceID)
@@ -690,9 +753,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 						Availability:          ctdf.FareAvailabilityUnknown,
 						SalesOfferPackage:     packageNames[scopedPackageID],
 						SalesConditions:       packageConditions[scopedPackageID],
-						SalesValidFrom:        tariffDate(tariff, true),
-						SalesValidTo:          tariffDate(tariff, false),
-						SalesValidToExclusive: tariffDateExclusive(tariff),
+						UsageValidFrom:        tariffDate(tariff, true),
+						UsageValidTo:          tariffDate(tariff, false),
+						UsageValidToExclusive: tariffDateExclusive(tariff),
 					}
 					if err := writers.Add("fare_offers", offerRef, offer); err != nil {
 						return report, err
@@ -709,16 +772,23 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 					// SourceIdentifier must keep the feed namespace prefix: a
 					// failed BODS dataset is discarded by deleting records whose
 					// source identifier starts with that prefix.
-					FareRecord:     recordWithIdentifier(ruleKey, ruleRef),
-					LegGroupRef:    legGroupRef(product.PrimaryIdentifier),
-					ProductRef:     product.PrimaryIdentifier,
-					OfferRef:       offerRef,
-					OriginRef:      price.originRef,
-					DestinationRef: price.destinationRef,
-					RouteRefs:      routeRefs,
-					OperatorRefs:   operatorRuleRefs,
-					RiderRefs:      tableRiderRefs,
-					MediaRefs:      tableMediaRefs,
+					FareRecord:            recordWithIdentifier(ruleKey, ruleRef),
+					LegGroupRef:           legGroupRef(product.PrimaryIdentifier),
+					ProductRef:            product.PrimaryIdentifier,
+					OfferRef:              offerRef,
+					OriginRef:             price.originRef,
+					DestinationRef:        price.destinationRef,
+					RouteRefs:             routeRefs,
+					OperatorRefs:          operatorRuleRefs,
+					RiderRefs:             applicableRiders,
+					MediaRefs:             tableMediaRefs,
+					UnresolvedConstraints: unresolved,
+				}
+				if priceScope.restricted {
+					rule.UnresolvedConstraints = append(rule.UnresolvedConstraints, "unsupported price validity")
+				}
+				if len(routeRefs) == 0 && (price.originRef == "" || price.destinationRef == "") {
+					rule.UnresolvedConstraints = append(rule.UnresolvedConstraints, "unconfirmed service or zone coverage")
 				}
 				if err := writers.Add("fare_leg_rules", rule.PrimaryIdentifier, rule); err != nil {
 					return report, err
@@ -808,6 +878,10 @@ func salesOfferProductRefs(salesPackage *xmlNode) []string {
 }
 
 func fareFrameAmounts(frame *xmlNode, scopeSourceID func(string) string) (map[string]ctdf.FareMoney, error) {
+	return readFareFrameAmounts(frame, scopeSourceID, nil, fareEligibility{})
+}
+
+func readFareFrameAmounts(frame *xmlNode, scopeSourceID func(string) string, scopes map[string]farePriceScope, policy fareEligibility) (map[string]ctdf.FareMoney, error) {
 	amounts := make(map[string]ctdf.FareMoney)
 	currency := frameCurrency(frame)
 	for _, priceType := range []string{"FarePrice", "GeographicalIntervalPrice", "DistanceMatrixElementPrice", "TimeIntervalPrice"} {
@@ -821,6 +895,20 @@ func fareFrameAmounts(frame *xmlNode, scopeSourceID func(string) string) (map[st
 				return nil, fmt.Errorf("NeTEx price %s: %w", id, err)
 			}
 			amounts[scopeSourceID(id)] = money
+			if scopes != nil {
+				scope := farePriceScope{riders: nodeRefValues(price, "UserProfileRef"), excluded: policy.excludes(price), restricted: hasUnsupportedFareCondition(price)}
+				// Unresolved references on an individual price must never broaden
+				// to the whole table when the price is referenced elsewhere.
+				for _, kind := range []string{"LineRef", "GroupOfLinesRef", "OperatorRef", "GroupOfOperatorsRef"} {
+					if firstRef(price, kind) != nil {
+						scope.restricted = true
+						break
+					}
+				}
+				if scope.excluded || scope.restricted || len(scope.riders) > 0 {
+					scopes[scopeSourceID(id)] = scope
+				}
+			}
 		}
 	}
 	return amounts, nil
@@ -1303,16 +1391,16 @@ func tariffDate(tariff *ctdf.FareTariff, start bool) time.Time {
 		return time.Time{}
 	}
 	if start {
-		return tariff.SalesValidFrom
+		return tariff.UsageValidFrom
 	}
-	return tariff.SalesValidTo
+	return tariff.UsageValidTo
 }
 
 func tariffDateExclusive(tariff *ctdf.FareTariff) time.Time {
 	if tariff == nil {
 		return time.Time{}
 	}
-	return tariff.SalesValidToExclusive
+	return tariff.UsageValidToExclusive
 }
 
 func tariffRouteRefs(tariff *xmlNode, lineGroups, lineRouteRefs map[string][]string) []string {

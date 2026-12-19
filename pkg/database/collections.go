@@ -130,11 +130,16 @@ func createFareIndexes() error {
 	if err != nil {
 		return fmt.Errorf("create fare leg rule lookup indexes: %w", err)
 	}
-	_, err = GetCollection("fare_locations").Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "datasetid", Value: 1}, {Key: "fareversionid", Value: 1}, {Key: "stoprefs", Value: 1}},
-	})
+	_, err = GetCollection("fare_locations").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "datasetid", Value: 1}, {Key: "fareversionid", Value: 1}, {Key: "stagenumber", Value: 1}},
+			Options: options.Index().SetPartialFilterExpression(bson.M{"stagenumber": bson.M{"$exists": true}}),
+		},
+		{
+			Keys: bson.D{{Key: "datasetid", Value: 1}, {Key: "fareversionid", Value: 1}, {Key: "stoprefs", Value: 1}},
+		}})
 	if err != nil {
-		return fmt.Errorf("create fare location stop lookup index: %w", err)
+		return fmt.Errorf("create fare location lookup indexes: %w", err)
 	}
 	_, err = GetCollection("fare_route_networks").Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{Key: "datasetid", Value: 1}, {Key: "fareversionid", Value: 1}, {Key: "routeref", Value: 1}},
