@@ -169,15 +169,6 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	}
 	origins := slices.Sorted(maps.Keys(affected))
 	planDuration := time.Since(planStarted)
-	for batch := range slices.Chunk(origins, min(config.BatchSize, 128)) {
-		storedEdges, err := countGeneratedTransfersForOrigins(ctx, batch)
-		if err != nil {
-			return err
-		}
-		if storedEdges > transferRepairMaxEdges {
-			return repair("stored edge limit")
-		}
-	}
 	// Record affected origins before mutating edges so a crashed incremental
 	// batch is replayed by the next full repair.
 	err = lease.MarkDirty(ctx, origins)
@@ -187,30 +178,37 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 	hasPending = len(origins) > 0
 	var inserted, updated, deleted int64
 	var computeDuration, writeDuration time.Duration
-	for batch := range slices.Chunk(origins, min(config.BatchSize, 128)) {
+	maxBatch := min(config.BatchSize, transferRepairOriginBatch)
+	for offset, size := 0, maxBatch; offset < len(origins); {
+		batch := origins[offset:min(len(origins), offset+size)]
 		computeStarted := time.Now()
 		edges, err := ix.edgesForOriginsBounded(batch, transferRepairMaxEdges)
-		if errors.Is(err, errTransferRepairLimit) {
-			return repair("generated edge limit")
-		}
-		if err != nil {
-			return err
-		}
-		if transferEdgeReferenceBytes(edges) > transferRepairQueryBytes {
-			return repair("edge byte limit")
+		if err == nil && transferEdgeReferenceBytes(edges) > transferRepairQueryBytes {
+			err = errTransferRepairLimit
 		}
 		computeDuration += time.Since(computeStarted)
-		writeStarted := time.Now()
 		var i, u, d int64
-		err = lease.WithBatch(ctx, func(tx context.Context) error {
-			var err error
-			i, u, d, err = reconcileTransferEdges(tx, batch, edges, config)
-			return err
-		})
+		if err == nil {
+			writeStarted := time.Now()
+			err = lease.WithBatch(ctx, func(tx context.Context) error {
+				var writeErr error
+				i, u, d, writeErr = reconcileTransferEdges(tx, batch, edges, config)
+				return writeErr
+			})
+			writeDuration += time.Since(writeStarted)
+		}
+		if errors.Is(err, errTransferRepairLimit) {
+			if len(batch) == 1 {
+				return repair("single origin edge limit")
+			}
+			size = len(batch) / 2
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		writeDuration += time.Since(writeStarted)
+		offset += len(batch)
+		size = min(maxBatch, size*2)
 		inserted += i
 		updated += u
 		deleted += d

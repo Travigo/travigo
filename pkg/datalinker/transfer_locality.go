@@ -219,10 +219,10 @@ func transferLocalityCandidates(seeds []transferSnapshot, radius int) ([]string,
 // transferRepairLocalityTiles uses a finer, repair-only tile grid. It bounds
 // longitude by both the exact distance window and the existing walk-grid
 // window, then filters candidates by exact directional distance.
-func transferRepairLocalityTiles(seeds []transferSnapshot, radius int) []string {
+func transferRepairLocalityTiles(seeds []transferSnapshot, radius int, incoming bool) []string {
 	tileSet := make(map[string]struct{})
 	for _, seed := range seeds {
-		lat0, lat1, lon0, lon1, tileCount := transferRepairTileBounds(seed, radius)
+		lat0, lat1, lon0, lon1, tileCount := transferRepairTileBounds(seed, radius, incoming)
 		for lat := lat0; lat <= lat1; lat++ {
 			for lon := lon0; lon <= lon1; lon++ {
 				wrapped := lon % tileCount
@@ -243,7 +243,7 @@ func transferRepairLocalityTiles(seeds []transferSnapshot, radius int) []string 
 	return tiles
 }
 
-func transferRepairTileBounds(seed transferSnapshot, radius int) (lat0, lat1, lon0, lon1, tileCount int) {
+func transferRepairTileBounds(seed transferSnapshot, radius int, incoming bool) (lat0, lat1, lon0, lon1, tileCount int) {
 	if radius < 0 {
 		radius = 0
 	}
@@ -254,7 +254,13 @@ func transferRepairTileBounds(seed transferSnapshot, radius int) (lat0, lat1, lo
 	lat1 = int(math.Floor((math.Nextafter(maxLat, math.Inf(1)) + 90) / transferRepairTileDegrees))
 	tileCount = int(math.Round(360 / transferRepairTileDegrees))
 
-	cosLatitude := math.Abs(math.Cos(seed.Latitude * math.Pi / 180))
+	// Walking distance uses the origin's latitude. For incoming edges the
+	// origin can lie anywhere in this band, including closer to the pole.
+	latitude := seed.Latitude
+	if incoming {
+		latitude = math.Max(math.Abs(minLat), math.Abs(maxLat))
+	}
+	cosLatitude := math.Abs(math.Cos(latitude * math.Pi / 180))
 	distanceLonRange := 180.0
 	if cosLatitude > 0 {
 		distanceLonRange = float64(radius) / (metresPerDegree * cosLatitude)

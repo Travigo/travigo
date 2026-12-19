@@ -22,7 +22,7 @@ func reconcileTransferEdges(ctx context.Context, origins []string, desired map[t
 	collection := database.GetCollection("stop_transfers")
 	query := bson.M{"datasource.originalformat": stopTransferGeneratorFormat, "fromstopref": bson.M{"$in": origins}}
 	projection := bson.M{"_id": 1, "fromstopref": 1, "tostopref": 1, "type": 1, "distancemetres": 1, "walkdurationseconds": 1, "minchangedurationseconds": 1, "totaldurationseconds": 1, "generatedradiusmetres": 1}
-	cursor, err := collection.Find(ctx, query, options.Find().SetProjection(projection))
+	cursor, err := collection.Find(ctx, query, options.Find().SetProjection(projection).SetBatchSize(transferRepairWritePage).SetLimit(transferRepairMaxEdges+1))
 	if err != nil {
 		return 0, 0, 0, err
 	}
@@ -39,10 +39,17 @@ func reconcileTransferEdges(ctx context.Context, origins []string, desired map[t
 		Radius   int                   `bson:"generatedradiusmetres"`
 	}
 	existing := map[transferKey][]storedEdge{}
+	var count, rowBytes int
 	for cursor.Next(ctx) {
 		var edge storedEdge
 		if err = cursor.Decode(&edge); err != nil {
 			return 0, 0, 0, err
+		}
+		// Bound the same read used for reconciliation, before issuing any writes.
+		count++
+		rowBytes += len(edge.From) + len(edge.To) + 128
+		if count > transferRepairMaxEdges || rowBytes > transferRepairQueryBytes {
+			return 0, 0, 0, errTransferRepairLimit
 		}
 		k := transferKey{edge.From, edge.To}
 		existing[k] = append(existing[k], edge)

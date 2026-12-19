@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -24,7 +23,7 @@ import (
 const (
 	transferRepairStagePrefix         = "stop_transfer_repair_"
 	transferRepairStageBatch          = 1024
-	transferRepairOriginBatch         = 128
+	transferRepairOriginBatch         = 256
 	transferRepairMaxCandidates       = 10000
 	transferRepairMaxCandidateBytes   = 32 << 20
 	transferRepairMaxEdges            = 20000
@@ -42,11 +41,12 @@ const (
 var errTransferRepairLimit = errors.New("stop-transfer repair partition exceeded its memory bound")
 
 type transferRepairStats struct {
-	Stops    int64
-	Origins  int64
-	Inserted int64
-	Updated  int64
-	Deleted  int64
+	Neighborhood, Generate, Write time.Duration
+	Stops                         int64
+	Origins                       int64
+	Inserted                      int64
+	Updated                       int64
+	Deleted                       int64
 }
 
 func buildStreamingTransferRepair(
@@ -195,25 +195,26 @@ func buildStreamingTransferRepair(
 	log.Info().Int64("stops", stageCount).Dur("duration", time.Since(stageStarted)).Msg("Staged stop-transfer inputs")
 
 	stats := transferRepairStats{Stops: stageCount}
-	var affected []string
-	if canDiff {
-		var err error
-		affected, err = changedRepairOrigins(ctx, stage, lease.db.Collection(transferSnapshotCollection), config.MaxDistanceMetres)
-		if errors.Is(err, errTransferRepairLimit) {
-			log.Info().Msg("Stop-transfer difference exceeds bounded neighbourhood, repairing all origins")
-			affected = nil
-		} else if err != nil {
+	diffStarted := time.Now()
+	canDiff, saved, dropped, err := syncTransferSnapshots(ctx, lease, stage, config, &stats, canDiff)
+	if err != nil {
+		return fmt.Errorf("compare transfer snapshots: %w", err)
+	}
+	log.Info().Dur("duration", time.Since(diffStarted)).Bool("targeted", canDiff).Int64("saved", saved).Int64("removed", dropped).Msg("Compared transfer snapshots")
+	reconcileStarted := time.Now()
+	if !canDiff || saved+dropped > 0 {
+		if err := processTransferRepairOrigins(ctx, lease, stage, edgeStage, nearbyStage, config, &stats, canDiff); err != nil {
 			return err
 		}
 	}
-	if err := processTransferRepairOrigins(ctx, lease, stage, edgeStage, nearbyStage, config, &stats, affected); err != nil {
-		return err
-	}
-	if err := removeOrphanTransferOrigins(ctx, lease, stage, config, &stats); err != nil {
-		return err
-	}
-	if err := removeObsoleteTransferSnapshots(ctx, lease, stage); err != nil {
-		return err
+	log.Info().Dur("duration", time.Since(reconcileStarted)).Int64("origins", stats.Origins).
+		Dur("load_neighbourhoods", stats.Neighborhood).Dur("generate_edges", stats.Generate).
+		Dur("reconcile_edges", stats.Write).Msg("Reconciled transfer origins")
+	cleanupStarted := time.Now()
+	if !canDiff {
+		if err := removeOrphanTransferOrigins(ctx, lease, stage, config, &stats); err != nil {
+			return err
+		}
 	}
 	if err := finalizeStreamingTransferRepair(ctx, lease, checkpointFilter, started, cp, linkRevision, rules, view); err != nil {
 		return err
@@ -223,6 +224,8 @@ func buildStreamingTransferRepair(
 	}
 
 	log.Info().
+		Dur("duration", time.Since(started)).
+		Dur("cleanup", time.Since(cleanupStarted)).
 		Int("changed_datasets", len(changedSources)).
 		Int64("live_stops_read", stats.Stops).
 		Int64("affected_origins", stats.Origins).
@@ -316,6 +319,7 @@ func dropTransferRepairStages(ctx context.Context, db *mongo.Database, token str
 
 func ensureTransferRepairStageIndexes(ctx context.Context, stage *mongo.Collection) error {
 	indexes := []mongo.IndexModel{
+		{Keys: bson.D{{Key: "affected", Value: 1}, {Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("affected_origins").SetPartialFilterExpression(bson.M{"affected": true})},
 		{Keys: bson.D{{Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("repairtile_service_id")},
 		{Keys: bson.D{{Key: "associations", Value: 1}}, Options: options.Index().SetName("associations")},
 		{Keys: bson.D{{Key: "platforms", Value: 1}}, Options: options.Index().SetName("platforms")},
@@ -356,87 +360,138 @@ func confirmTransferRepairInputs(ctx context.Context, lease *transferBuildLease,
 	return stopservices.ConfirmTransferMembershipView(ctx, lease.db, view)
 }
 
-// When only the change history is incomplete, compare the two snapshots in
-// ID order. Both the old and new neighbourhoods need fresh nearest-N choices.
-func changedRepairOrigins(ctx context.Context, stage, previous *mongo.Collection, radius int) ([]string, error) {
-	opts := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetBatchSize(transferRepairStageBatch)
-	next, err := stage.Find(ctx, bson.M{}, opts)
-	if err != nil {
-		return nil, err
-	}
-	defer next.Close(ctx)
-	old, err := previous.Find(ctx, bson.M{}, opts)
-	if err != nil {
-		return nil, err
-	}
-	defer old.Close(ctx)
-	seeds := []transferSnapshot{}
-	bytes := 0
-	a, b := old.Next(ctx), next.Next(ctx)
-	for a || b {
-		var before, after transferSnapshot
-		if a {
-			if err := old.Decode(&before); err != nil {
-				return nil, err
+func syncTransferSnapshots(ctx context.Context, lease *transferBuildLease, stage *mongo.Collection, config StopTransferBuildConfig, stats *transferRepairStats, canDiff bool) (targeted bool, saved, dropped int64, err error) {
+	// The fullrepair checkpoint protects partial snapshot and edge writes until
+	// finalization. Only modify IDs already passed by both ordered cursors.
+	err = changedRepairOrigins(ctx, stage, lease.db.Collection(transferSnapshotCollection), func(seeds, fresh []transferSnapshot, removed []string) error {
+		if canDiff {
+			err := markRepairOrigins(ctx, stage, seeds, config.MaxDistanceMetres)
+			if errors.Is(err, errTransferRepairLimit) {
+				log.Info().Msg("Stop identifier exceeds repair query limit, repairing all origins")
+				canDiff = false
+			} else if err != nil {
+				return err
 			}
 		}
-		if b {
-			if err := next.Decode(&after); err != nil {
+		if canDiff && len(removed) > 0 {
+			deleted, err := removeOrphanTransferOriginBatch(ctx, lease, removed, config)
+			if err != nil {
+				return err
+			}
+			stats.Deleted += deleted
+			stats.Origins += int64(len(removed))
+		}
+		saved += int64(len(fresh))
+		dropped += int64(len(removed))
+		return lease.WithBatch(ctx, func(tx context.Context) error { return lease.SaveSnapshots(tx, fresh, removed) })
+	})
+	return canDiff, saved, dropped, err
+}
+
+// Fetch one page at a time. A long run of additions or removals can
+// otherwise leave the opposite cursor idle through many write transactions.
+func transferSnapshotReader(ctx context.Context, coll *mongo.Collection) func() (*transferSnapshot, error) {
+	opts := options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetHint("_id_").SetLimit(-transferRepairStageBatch).SetBatchSize(transferRepairStageBatch)
+	filter := bson.M{}
+	var page []transferSnapshot
+	return func() (*transferSnapshot, error) {
+		if len(page) == 0 {
+			cur, err := coll.Find(ctx, filter, opts)
+			if err != nil {
 				return nil, err
 			}
+			if err := cur.All(ctx, &page); err != nil {
+				return nil, err
+			}
+			if len(page) == 0 {
+				return nil, nil
+			}
+			filter["_id"] = bson.M{"$gt": page[len(page)-1].ID}
+		}
+		row := &page[0]
+		page = page[1:]
+		return row, nil
+	}
+}
+
+// Merge by immutable ID. Keep both locations of moved stops together so
+// displaced neighbours on either side get fresh nearest-N choices.
+func changedRepairOrigins(ctx context.Context, stage, previous *mongo.Collection, apply func(seeds, fresh []transferSnapshot, removed []string) error) error {
+	next, old := transferSnapshotReader(ctx, stage), transferSnapshotReader(ctx, previous)
+	var seeds, fresh []transferSnapshot
+	var removed []string
+	bytes := 0
+	after, err := next()
+	if err != nil {
+		return err
+	}
+	before, err := old()
+	if err != nil {
+		return err
+	}
+	for before != nil || after != nil {
+		if after != nil {
 			after.RepairTile = ""
 		}
-		takeOld := a && (!b || before.ID <= after.ID)
-		takeNew := b && (!a || after.ID <= before.ID)
+		takeOld := before != nil && (after == nil || before.ID <= after.ID)
+		takeNew := after != nil && (before == nil || after.ID <= before.ID)
 		changed := !takeOld || !takeNew || !reflect.DeepEqual(before, after)
 		if takeOld {
 			if changed {
-				seeds = append(seeds, before)
-				bytes += transferSnapshotMemoryEstimate(before)
+				if !takeNew {
+					removed = append(removed, before.ID)
+				}
+				seeds = append(seeds, *before)
+				bytes += transferSnapshotMemoryEstimate(*before)
 			}
-			a = old.Next(ctx)
+			before, err = old()
+			if err != nil {
+				return err
+			}
 		}
 		if takeNew {
 			if changed {
-				seeds = append(seeds, after)
-				bytes += transferSnapshotMemoryEstimate(after)
+				fresh = append(fresh, *after)
+				seeds = append(seeds, *after)
+				bytes += transferSnapshotMemoryEstimate(*after)
 			}
-			b = next.Next(ctx)
+			after, err = next()
+			if err != nil {
+				return err
+			}
 		}
-		if len(seeds) > transferRepairMaxCandidates || bytes > transferRepairMaxCandidateBytes {
-			return nil, errTransferRepairLimit
+		if len(seeds) >= transferRepairOriginBatch || bytes >= transferRepairMaxCandidateBytes/8 {
+			if err := apply(seeds, fresh, removed); err != nil {
+				return err
+			}
+			seeds, fresh, removed = nil, nil, nil
+			bytes = 0
 		}
 	}
-	if err := errors.Join(old.Err(), next.Err()); err != nil {
-		return nil, err
+	if len(seeds) > 0 {
+		return apply(seeds, fresh, removed)
 	}
-	if len(seeds) == 0 {
-		return []string{}, nil
-	}
-	nearby, err := loadTransferRepairNeighborhood(ctx, stage, seeds, radius)
-	if err != nil {
-		return nil, err
-	}
-	ids := slices.Collect(maps.Keys(nearby))
-	size := 0
-	for _, id := range ids {
-		size += len(id) + 16
-	}
-	if size > transferRepairQueryBytes {
-		return nil, errTransferRepairLimit
-	}
-	return ids, nil
+	return nil
 }
 
-func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease, stage, edgeStage, nearbyStage *mongo.Collection, config StopTransferBuildConfig, stats *transferRepairStats, affected []string) error {
+// The disposable stage deduplicates overlapping neighbourhoods across batches.
+func markRepairOrigins(ctx context.Context, stage *mongo.Collection, seeds []transferSnapshot, radius int) error {
+	return visitTransferNeighborhood(seeds, radius, true, func(filter bson.M, hint string) error {
+		filter["affected"] = bson.M{"$ne": true}
+		_, err := stage.UpdateMany(ctx, filter, bson.M{"$set": bson.M{"affected": true}}, options.Update().SetHint(hint))
+		return err
+	})
+}
+
+func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease, stage, edgeStage, nearbyStage *mongo.Collection, config StopTransferBuildConfig, stats *transferRepairStats, targeted bool) error {
 	filter := bson.M{}
 	opts := options.Find().SetBatchSize(transferRepairOriginBatch)
-	if affected != nil {
-		filter["_id"] = bson.M{"$in": affected}
-		opts.SetHint("_id_")
-	} else {
-		opts.SetSort(bson.D{{Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}).SetHint("repairtile_service_id")
+	opts.SetSort(bson.D{{Key: "repairtile", Value: 1}, {Key: "service", Value: 1}, {Key: "_id", Value: 1}}).SetHint("repairtile_service_id")
+	if targeted {
+		filter["affected"] = true
+		opts.SetHint("affected_origins")
 	}
+	progress := time.Now()
 	cur, err := stage.Find(ctx, filter, opts)
 	if err != nil {
 		return fmt.Errorf("stream staged transfer origins: %w", err)
@@ -445,6 +500,10 @@ func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease
 	batch := make([]transferSnapshot, 0, transferRepairOriginBatch)
 	batchBytes := 0
 	for cur.Next(ctx) {
+		if time.Since(progress) >= time.Minute {
+			log.Info().Int64("origins", stats.Origins).Int64("inserted", stats.Inserted).Int64("updated", stats.Updated).Int64("deleted", stats.Deleted).Msg("Repairing transfer origins")
+			progress = time.Now()
+		}
 		var snapshot transferSnapshot
 		if err := cur.Decode(&snapshot); err != nil {
 			return fmt.Errorf("decode staged transfer origin: %w", err)
@@ -482,13 +541,18 @@ func processTransferRepairOrigins(ctx context.Context, lease *transferBuildLease
 }
 
 func processTransferRepairBatch(ctx context.Context, lease *transferBuildLease, stage, edgeStage, nearbyStage *mongo.Collection, config StopTransferBuildConfig, origins []transferSnapshot, stats *transferRepairStats) error {
-	candidates, err := loadTransferRepairNeighborhood(ctx, stage, origins, config.MaxDistanceMetres)
-	if errors.Is(err, errTransferRepairLimit) && len(origins) > 1 {
+	split := func() error {
 		middle := len(origins) / 2
 		if err := processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[:middle], stats); err != nil {
 			return err
 		}
 		return processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[middle:], stats)
+	}
+	readStarted := time.Now()
+	candidates, err := loadTransferRepairNeighborhood(ctx, stage, origins, config.MaxDistanceMetres)
+	stats.Neighborhood += time.Since(readStarted)
+	if errors.Is(err, errTransferRepairLimit) && len(origins) > 1 {
+		return split()
 	}
 	if errors.Is(err, errTransferRepairLimit) && len(origins) == 1 {
 		return processDenseTransferOrigin(ctx, lease, stage, edgeStage, nearbyStage, config, origins[0], stats)
@@ -496,6 +560,7 @@ func processTransferRepairBatch(ctx context.Context, lease *transferBuildLease, 
 	if err != nil {
 		return fmt.Errorf("load local stop-transfer candidates for %q: %w", origins[0].ID, err)
 	}
+	generateStarted := time.Now()
 	rows := make([]*transferStop, 0, len(candidates))
 	for _, snapshot := range candidates {
 		rows = append(rows, snapshot.stop(len(rows)))
@@ -510,61 +575,37 @@ func processTransferRepairBatch(ctx context.Context, lease *transferBuildLease, 
 		originIDs = append(originIDs, origin.ID)
 	}
 	edges, err := index.edgesForOriginsBounded(originIDs, transferRepairMaxEdges)
+	stats.Generate += time.Since(generateStarted)
 	if errors.Is(err, errTransferRepairLimit) && len(origins) > 1 {
-		middle := len(origins) / 2
-		if err := processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[:middle], stats); err != nil {
-			return err
-		}
-		return processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[middle:], stats)
+		return split()
 	}
 	if err != nil {
 		return fmt.Errorf("generate bounded stop-transfer edges for %q: %w", origins[0].ID, err)
 	}
-	storedEdges, err := countGeneratedTransfersForOrigins(ctx, originIDs)
+	var inserted, updated, deleted int64
+	writeStarted := time.Now()
+	err = errTransferRepairLimit
+	if transferEdgeReferenceBytes(edges) <= transferRepairQueryBytes {
+		err = lease.WithBatch(ctx, func(tx context.Context) error {
+			var writeErr error
+			inserted, updated, deleted, writeErr = reconcileTransferEdges(tx, originIDs, edges, config)
+			return writeErr
+		})
+	}
+	if errors.Is(err, errTransferRepairLimit) {
+		if len(origins) > 1 {
+			stats.Write += time.Since(writeStarted)
+			return split()
+		}
+		inserted, updated, deleted, err = reconcileTransferOriginStreaming(ctx, lease, originIDs[0], edges, config)
+	}
+	stats.Write += time.Since(writeStarted)
 	if err != nil {
-		return err
+		return fmt.Errorf("reconcile stop-transfer partition: %w", err)
 	}
-	streamOrigin := storedEdges > transferRepairMaxEdges || transferEdgeReferenceBytes(edges) > transferRepairQueryBytes
-	if streamOrigin && len(origins) > 1 {
-		middle := len(origins) / 2
-		if err := processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[:middle], stats); err != nil {
-			return err
-		}
-		return processTransferRepairBatch(ctx, lease, stage, edgeStage, nearbyStage, config, origins[middle:], stats)
-	}
-	if streamOrigin {
-		desired := make(map[transferKey]transferCandidate)
-		for key, candidate := range edges {
-			if key.from == originIDs[0] {
-				desired[key] = candidate
-			}
-		}
-		inserted, updated, deleted, err := reconcileTransferOriginStreaming(ctx, lease, originIDs[0], desired, config)
-		if err != nil {
-			return fmt.Errorf("reconcile generated transfers from %q: %w", originIDs[0], err)
-		}
-		if err := lease.WithBatch(ctx, func(tx context.Context) error { return lease.SaveSnapshots(tx, origins, nil) }); err != nil {
-			return fmt.Errorf("save rebuilt transfer snapshot: %w", err)
-		}
-		stats.Inserted += inserted
-		stats.Updated += updated
-		stats.Deleted += deleted
-	} else {
-		var inserted, updated, deleted int64
-		if err := lease.WithBatch(ctx, func(tx context.Context) error {
-			var err error
-			inserted, updated, deleted, err = reconcileTransferEdges(tx, originIDs, edges, config)
-			if err != nil {
-				return err
-			}
-			return lease.SaveSnapshots(tx, origins, nil)
-		}); err != nil {
-			return fmt.Errorf("reconcile stop-transfer partition: %w", err)
-		}
-		stats.Inserted += inserted
-		stats.Updated += updated
-		stats.Deleted += deleted
-	}
+	stats.Inserted += inserted
+	stats.Updated += updated
+	stats.Deleted += deleted
 	stats.Origins += int64(len(originIDs))
 	return nil
 }
@@ -586,6 +627,22 @@ func loadTransferRepairNeighborhood(ctx context.Context, stage *mongo.Collection
 		result[origin.ID] = origin
 		resultBytes += originBytes
 	}
+	err := visitTransferNeighborhood(origins, radius, false, func(filter bson.M, hint string) error {
+		cur, err := stage.Find(ctx, filter, options.Find().SetHint(hint).SetBatchSize(512))
+		if err != nil {
+			return err
+		}
+		return mergeTransferRepairCursor(ctx, cur, result, &resultBytes, transferRepairMaxCandidates)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Use identical neighbourhood filters for planning and generation. During
+// generation the caller already holds each origin's staged snapshot.
+func visitTransferNeighborhood(origins []transferSnapshot, radius int, includeOrigins bool, visit func(bson.M, string) error) error {
 	spatialOrigins := make([]transferSnapshot, 0, len(origins))
 	groupIDs := make([]string, 0)
 	platformIDs := make([]string, 0)
@@ -599,56 +656,41 @@ func loadTransferRepairNeighborhood(ctx context.Context, stage *mongo.Collection
 		originIDs = append(originIDs, origin.ID)
 	}
 	if len(spatialOrigins) > 0 && radius > 0 {
-		tiles := transferRepairLocalityTiles(spatialOrigins, radius)
+		visitTiles := func(tiles []string) error {
+			return visit(bson.M{"repairtile": bson.M{"$in": tiles}, "service": true}, "repairtile_service_id")
+		}
+		tiles := transferRepairLocalityTiles(spatialOrigins, radius, includeOrigins)
 		if tiles == nil {
-			return nil, errTransferRepairLimit
-		}
-		for start := 0; start < len(tiles); start += transferRepairQueryTiles {
-			end := min(start+transferRepairQueryTiles, len(tiles))
-			filter := bson.M{"repairtile": bson.M{"$in": tiles[start:end]}, "service": true}
-			cur, err := stage.Find(ctx, filter, options.Find().SetHint("repairtile_service_id").SetBatchSize(512))
-			if err != nil {
-				return nil, err
+			if !includeOrigins {
+				return errTransferRepairLimit
 			}
-			if err := mergeTransferRepairCursor(ctx, cur, result, &resultBytes, transferRepairMaxCandidates); err != nil {
-				return nil, err
+			for _, origin := range spatialOrigins {
+				if err := streamTransferRepairTileBatches(origin, radius, transferRepairQueryTiles, true, visitTiles); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	if err := loadTransferRepairRelationshipCandidates(ctx, stage, result, &resultBytes,
-		"associations", uniqueNonempty(groupIDs)); err != nil {
-		return nil, err
-	}
-	if err := loadTransferRepairRelationshipCandidates(ctx, stage, result, &resultBytes,
-		"_id", uniqueNonempty(platformIDs)); err != nil {
-		return nil, err
-	}
-	if err := loadTransferRepairRelationshipCandidates(ctx, stage, result, &resultBytes,
-		"platforms", uniqueNonempty(originIDs)); err != nil {
-		return nil, err
-	}
-	return result, nil
-}
-
-func loadTransferRepairRelationshipCandidates(ctx context.Context, stage *mongo.Collection, result map[string]transferSnapshot, resultBytes *int, field string, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	return forEachTransferRepairIDBatch(ids, func(refs []string) error {
-		filter := bson.M{field: bson.M{"$in": refs}}
-		hint := field
-		if field == "_id" {
-			hint = "_id_"
+		for batch := range slices.Chunk(tiles, transferRepairQueryTiles) {
+			if err := visitTiles(batch); err != nil {
+				return err
+			}
 		}
-		cur, err := stage.Find(ctx, filter, options.Find().SetHint(hint).SetBatchSize(512))
-		if err != nil {
-			return err
-		}
-		if err := mergeTransferRepairCursor(ctx, cur, result, resultBytes, transferRepairMaxCandidates); err != nil {
-			return err
-		}
-		return nil
-	})
+	}
+	if includeOrigins {
+		platformIDs = append(platformIDs, originIDs...)
+	}
+	byID := func(field, hint string, ids []string) error {
+		return forEachTransferRepairIDBatch(uniqueNonempty(ids), func(refs []string) error {
+			return visit(bson.M{field: bson.M{"$in": refs}}, hint)
+		})
+	}
+	if err := byID("associations", "associations", groupIDs); err != nil {
+		return err
+	}
+	if err := byID("_id", "_id_", platformIDs); err != nil {
+		return err
+	}
+	return byID("platforms", "platforms", originIDs)
 }
 
 func mergeTransferRepairCursor(ctx context.Context, cur *mongo.Cursor, into map[string]transferSnapshot, totalBytes *int, maxCandidates int) error {
@@ -934,7 +976,7 @@ func processDenseTransferOrigin(ctx context.Context, lease *transferBuildLease, 
 			lonRange = 1
 		}
 		maxDistanceSquared := float64(config.MaxDistanceMetres) * float64(config.MaxDistanceMetres)
-		err := streamTransferRepairTileBatches(origin, config.MaxDistanceMetres, transferRepairQueryTiles, func(tiles []string) error {
+		err := streamTransferRepairTileBatches(origin, config.MaxDistanceMetres, transferRepairQueryTiles, false, func(tiles []string) error {
 			cur, err := stage.Find(ctx, bson.M{"repairtile": bson.M{"$in": tiles}, "service": true}, options.Find().SetHint("repairtile_service_id").SetBatchSize(512))
 			if err != nil {
 				return err
@@ -1044,9 +1086,6 @@ func processDenseTransferOrigin(ctx context.Context, lease *transferBuildLease, 
 		return fmt.Errorf("prune stale transfers for dense origin %q: %w", origin.ID, err)
 	}
 	stats.Deleted += deleted
-	if err := lease.WithBatch(ctx, func(tx context.Context) error { return lease.SaveSnapshots(tx, []transferSnapshot{origin}, nil) }); err != nil {
-		return fmt.Errorf("save dense transfer snapshot: %w", err)
-	}
 	stats.Origins++
 	return nil
 }
@@ -1104,11 +1143,11 @@ func forEachTransferRepairIDBatch(ids []string, visit func([]string) error) erro
 	return nil
 }
 
-func streamTransferRepairTileBatches(seed transferSnapshot, radius, batchSize int, visit func([]string) error) error {
+func streamTransferRepairTileBatches(seed transferSnapshot, radius, batchSize int, incoming bool, visit func([]string) error) error {
 	if batchSize <= 0 {
 		batchSize = 5000
 	}
-	lat0, lat1, lon0, lon1, tileCount := transferRepairTileBounds(seed, radius)
+	lat0, lat1, lon0, lon1, tileCount := transferRepairTileBounds(seed, radius, incoming)
 	tiles := make([]string, 0, batchSize)
 	flush := func() error {
 		if len(tiles) == 0 {
@@ -1699,19 +1738,13 @@ func removeOrphanTransferOriginBatch(ctx context.Context, lease *transferBuildLe
 	if len(origins) == 0 {
 		return 0, nil
 	}
-	count, err := countGeneratedTransfersForOrigins(ctx, origins)
-	if err != nil {
-		return 0, err
-	}
-	if count <= transferRepairMaxEdges {
-		var deleted int64
-		err := forEachTransferRepairIDBatch(origins, func(refs []string) error {
-			return lease.WithBatch(ctx, func(tx context.Context) error {
-				_, _, removed, err := reconcileTransferEdges(tx, refs, nil, config)
-				deleted += removed
-				return err
-			})
-		})
+	var deleted int64
+	err := lease.WithBatch(ctx, func(tx context.Context) error {
+		var err error
+		_, _, deleted, err = reconcileTransferEdges(tx, origins, nil, config)
+		return err
+	})
+	if !errors.Is(err, errTransferRepairLimit) {
 		return deleted, err
 	}
 	if len(origins) > 1 {
@@ -1723,143 +1756,8 @@ func removeOrphanTransferOriginBatch(ctx context.Context, lease *transferBuildLe
 		right, err := removeOrphanTransferOriginBatch(ctx, lease, origins[middle:], config)
 		return left + right, err
 	}
-	_, _, deleted, err := reconcileTransferOriginStreaming(ctx, lease, origins[0], nil, config)
+	_, _, deleted, err = reconcileTransferOriginStreaming(ctx, lease, origins[0], nil, config)
 	return deleted, err
-}
-
-func countGeneratedTransfersForOrigins(ctx context.Context, origins []string) (int64, error) {
-	if len(origins) == 0 {
-		return 0, nil
-	}
-	var count int64
-	var rowBytes int
-	exceeded := false
-	err := forEachTransferRepairIDBatch(origins, func(refs []string) error {
-		if exceeded {
-			return nil
-		}
-		remaining := int64(transferRepairMaxEdges+1) - count
-		cur, err := database.GetCollection("stop_transfers").Find(ctx, bson.M{
-			"datasource.originalformat": stopTransferGeneratorFormat,
-			"fromstopref":               bson.M{"$in": refs},
-		}, options.Find().SetProjection(bson.M{"_id": 0, "fromstopref": 1, "tostopref": 1}).SetLimit(remaining).SetBatchSize(transferRepairWritePage))
-		if err != nil {
-			return err
-		}
-		for cur.Next(ctx) {
-			var edge struct {
-				From string `bson:"fromstopref"`
-				To   string `bson:"tostopref"`
-			}
-			if err := cur.Decode(&edge); err != nil {
-				cur.Close(ctx)
-				return err
-			}
-			count++
-			rowBytes += len(edge.From) + len(edge.To) + 128
-			if count > transferRepairMaxEdges || rowBytes > transferRepairQueryBytes {
-				count = int64(transferRepairMaxEdges + 1)
-				exceeded = true
-				break
-			}
-		}
-		iterationErr := cur.Err()
-		closeErr := cur.Close(ctx)
-		if iterationErr != nil {
-			return iterationErr
-		}
-		return closeErr
-	})
-	if err != nil {
-		return count, err
-	}
-	return count, nil
-}
-
-func removeObsoleteTransferSnapshots(ctx context.Context, lease *transferBuildLease, stage *mongo.Collection) error {
-	snapshots := lease.db.Collection(transferSnapshotCollection)
-	var last string
-	hasLast := false
-	for {
-		filter := bson.M{}
-		if hasLast {
-			filter["_id"] = bson.M{"$gt": last}
-		}
-		cur, err := snapshots.Find(ctx, filter, options.Find().SetProjection(bson.M{"_id": 1}).SetSort(bson.D{{Key: "_id", Value: 1}}).SetLimit(transferRepairStageBatch).SetBatchSize(transferRepairStageBatch))
-		if err != nil {
-			return fmt.Errorf("stream saved transfer snapshots: %w", err)
-		}
-		ids := make([]string, 0, transferRepairStageBatch)
-		idBytes := 0
-		for cur.Next(ctx) {
-			var row struct {
-				ID string `bson:"_id"`
-			}
-			if err := cur.Decode(&row); err != nil {
-				cur.Close(ctx)
-				return err
-			}
-			rowBytes := len(row.ID) + 16
-			if rowBytes > transferRepairMaxQuerySingleID {
-				cur.Close(ctx)
-				return errTransferRepairLimit
-			}
-			if len(ids) > 0 && idBytes+rowBytes > transferRepairQueryBytes {
-				break
-			}
-			ids = append(ids, row.ID)
-			idBytes += rowBytes
-		}
-		iterationErr := cur.Err()
-		closeErr := cur.Close(ctx)
-		if iterationErr != nil {
-			return iterationErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		last = ids[len(ids)-1]
-		hasLast = true
-		present := make(map[string]bool, len(ids))
-		if err := forEachTransferRepairIDBatch(ids, func(refs []string) error {
-			stageCur, err := stage.Find(ctx, bson.M{"_id": bson.M{"$in": refs}}, options.Find().SetProjection(bson.M{"_id": 1}).SetBatchSize(transferRepairStageBatch))
-			if err != nil {
-				return err
-			}
-			for stageCur.Next(ctx) {
-				var row struct {
-					ID string `bson:"_id"`
-				}
-				if err := stageCur.Decode(&row); err != nil {
-					stageCur.Close(ctx)
-					return err
-				}
-				present[row.ID] = true
-			}
-			iterationErr := stageCur.Err()
-			closeErr := stageCur.Close(ctx)
-			if iterationErr != nil {
-				return iterationErr
-			}
-			return closeErr
-		}); err != nil {
-			return fmt.Errorf("check rebuilt transfer snapshots: %w", err)
-		}
-		removed := make([]string, 0, len(ids))
-		for _, id := range ids {
-			if !present[id] {
-				removed = append(removed, id)
-			}
-		}
-		if len(removed) > 0 {
-			if err := lease.WithBatch(ctx, func(tx context.Context) error { return lease.SaveSnapshots(tx, nil, removed) }); err != nil {
-				return fmt.Errorf("remove obsolete transfer snapshots: %w", err)
-			}
-		}
-	}
 }
 
 func finalizeStreamingTransferRepair(ctx context.Context, lease *transferBuildLease, filter bson.M, started time.Time, cp transferBuildCheckpoint, linkRevision, rules string, view *stopservices.TransferMembershipView) error {
