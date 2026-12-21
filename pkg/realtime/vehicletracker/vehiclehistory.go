@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
 	"math"
 	"time"
 	"unicode/utf8"
@@ -135,7 +136,7 @@ func decodeVehicleHistory(raw []byte, h *vehicleJourneyHistory) error {
 	if !bytes.HasPrefix(raw, []byte(vehicleHistoryMagic)) {
 		return json.Unmarshal(raw, h)
 	}
-	if len(raw) > maxVehicleHistoryWireBytes || !bytes.HasPrefix(raw, []byte(vehicleHistoryVersion)) {
+	if len(raw) > cachewire.MaxPayloadBytes || !bytes.HasPrefix(raw, []byte(vehicleHistoryVersion)) {
 		return fmt.Errorf("unsupported vehicle history format")
 	}
 	ts, body, ok := bytes.Cut(raw[len(vehicleHistoryVersion):], []byte{'\n'})

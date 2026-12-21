@@ -532,6 +532,9 @@ func applyStoredLocation(journey *ctdf.RealtimeJourney, location storedVehicleLo
 		journey.VehicleLocationObservedAt = nil
 		if !location.ObservedAt.IsZero() {
 			journey.VehicleLocationObservedAt = &location.ObservedAt
+		} else if location.Position != nil && !location.Position.ObservedAt.IsZero() {
+			// Historical rail rows may carry the observation time only inside position.
+			journey.VehicleLocationObservedAt = &location.Position.ObservedAt
 		}
 		journey.VehicleLocationSource = ""
 		journey.VehicleLocationConfidence = ""

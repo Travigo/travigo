@@ -1,10 +1,7 @@
 package detailswire
 
-// Bound amplification of malformed length prefixes independently of total bytes.
-const maxCollectionEntries = 65536
+// Large valid collections grow as their elements are actually decoded.
+const maxInitialItems = 1024
 
-// Every MessagePack element (and every map key) consumes at least one byte.
-// Reject a count that cannot fit before reserving the collection.
-func collectionFits(count uint32, remaining []byte) bool {
-	return count <= maxCollectionEntries && uint64(count) <= uint64(len(remaining))
-}
+// Kept on writes until every reader can accept larger collections.
+const maxCollectionEntries = 65536

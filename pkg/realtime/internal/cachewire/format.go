@@ -1,12 +1,16 @@
 package cachewire
 
+import "unicode/utf8"
+
 const (
-	MaxPayloadBytes      = 4 << 20
-	maxCollectionEntries = 1 << 16
+	MaxPayloadBytes = 512 << 20 // Default maximum Redis string size.
+	maxInitialItems = 1024      // Grow larger collections as their elements are decoded.
 )
 
-// Every collection entry uses at least a byte. Check the limit before the
-// generated reader allocates a slice on behalf of a corrupted cache record.
-func collectionFits(count uint32, remaining []byte) bool {
-	return count <= maxCollectionEntries && uint64(count) <= uint64(len(remaining))
+// Text matches encoding/json's one replacement rune per invalid input byte.
+func Text(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return string([]rune(s))
 }

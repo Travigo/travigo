@@ -80,6 +80,8 @@ func (p *queuePacker) coordinates(values []float64) []float64 {
 // separate so the tracker can reuse its prepared timetable without decoding it.
 const msgpDetailsFamily = "TVDS"
 const msgpDetailsHeader = msgpDetailsFamily + "\x01"
+const msgpRailDetailsHeader = msgpDetailsFamily + "\x02"
+const maxReadMsgpDetailsBytes = 512 << 20
 const maxMsgpDetailsBytes = 16 << 20
 
 func isMsgpDetails(raw []byte) bool { return bytes.HasPrefix(raw, []byte(msgpDetailsFamily)) }
@@ -104,8 +106,11 @@ func encodeMsgpDetails(stored *storedRealtimeJourney, timetable []byte) ([]byte,
 	}
 	return out, err
 }
+func supportedDetails(raw []byte) bool {
+	return len(raw) <= maxReadMsgpDetailsBytes && (bytes.HasPrefix(raw, []byte(msgpDetailsHeader)) || bytes.HasPrefix(raw, []byte(msgpRailDetailsHeader)))
+}
 func decodeMsgpDetails(raw []byte) (*storedRealtimeJourney, []byte, error) {
-	if len(raw) > maxMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(msgpDetailsHeader)) {
+	if !supportedDetails(raw) {
 		return nil, nil, fmt.Errorf("unsupported snapshot payload")
 	}
 	timeout, rest, err := msgp.ReadIntBytes(raw[len(msgpDetailsHeader):])
@@ -121,10 +126,19 @@ func decodeMsgpDetails(raw []byte) (*storedRealtimeJourney, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	v := unpackstoredRealtimeJourney(d)
+	if raw[4] == 2 {
+		var w wire.JourneyDetailedRail
+		rest, err = w.UnmarshalMsg(rest)
+		if err != nil {
+			return nil, nil, err
+		}
+		rail := unpackJourneyDetailedRail(w)
+		v.DetailedRail = &rail
+	}
 	if len(rest) != 0 {
 		return nil, nil, fmt.Errorf("trailing snapshot bytes")
 	}
-	v := unpackstoredRealtimeJourney(d)
 	v.TimeoutDurationMinutes = timeout
 	return &v, timetable, nil
 }
@@ -142,7 +156,7 @@ func encodeMsgpTimetable(journey *storedJourney) ([]byte, error) {
 
 // decodeMsgpDetailsTimeout reads the prefix without decoding stop data.
 func decodeMsgpDetailsTimeout(raw []byte) (int, error) {
-	if len(raw) > maxMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(msgpDetailsHeader)) {
+	if !supportedDetails(raw) {
 		return 0, fmt.Errorf("unsupported snapshot payload")
 	}
 	timeout, _, err := msgp.ReadIntBytes(raw[len(msgpDetailsHeader):])

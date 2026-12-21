@@ -446,7 +446,11 @@ func marshalCacheLocation(v storedVehicleLocation) ([]byte, error) {
 	if p.invalid {
 		return json.Marshal(v)
 	}
-	meta := strconv.AppendInt(nil, legacyCacheObservedMillis(v.ObservedAt, v.ObservedAtUnixMillis), 10)
+	observed := v.ObservedAt
+	if observed.IsZero() && v.Position != nil {
+		observed = v.Position.ObservedAt
+	}
+	meta := strconv.AppendInt(nil, legacyCacheObservedMillis(observed, v.ObservedAtUnixMillis), 10)
 	if raw, err := appendAuxValue(locationMessagePackFamily, meta, &w); err == nil {
 		return raw, nil
 	}
@@ -540,11 +544,22 @@ func appendAuxValue(family string, meta []byte, w auxMarshaler) ([]byte, error) 
 }
 
 func unmarshalAuxValue(raw []byte, family string, w auxUnmarshaler) error {
-	if len(raw) < 7 || len(raw) > maxMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(family+auxVersion)) {
+	if len(raw) < 7 || len(raw) > maxReadMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(family)) {
 		return fmt.Errorf("invalid realtime auxiliary envelope")
 	}
-	begin := 7 + int(binary.BigEndian.Uint16(raw[5:7]))
-	if begin >= len(raw) {
+	var begin uint64
+	switch raw[4] {
+	case 1:
+		begin = 7 + uint64(binary.BigEndian.Uint16(raw[5:7]))
+	case 2:
+		if len(raw) < 9 {
+			return fmt.Errorf("short extended auxiliary header")
+		}
+		begin = 9 + uint64(binary.BigEndian.Uint32(raw[5:9]))
+	default:
+		return fmt.Errorf("unknown auxiliary version")
+	}
+	if begin >= uint64(len(raw)) {
 		return fmt.Errorf("truncated realtime auxiliary payload")
 	}
 	rest, err := w.UnmarshalMsg(raw[begin:])

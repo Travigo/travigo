@@ -509,7 +509,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 15
 	o = append(o, 0x9f)
-	if len(z.Trains) > maxCollectionEntries {
+	if len(z.Trains) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Trains)))
@@ -521,7 +521,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.TrainsSet)
-	if len(z.Formations) > maxCollectionEntries {
+	if len(z.Formations) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Formations)))
@@ -533,7 +533,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.FormationsSet)
-	if len(z.Seating) > maxCollectionEntries {
+	if len(z.Seating) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Seating)))
@@ -542,7 +542,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendBool(o, z.SeatingSet)
 	o = msgp.AppendBool(o, z.SleeperAvailable)
-	if len(z.Sleepers) > maxCollectionEntries {
+	if len(z.Sleepers) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Sleepers)))
@@ -577,15 +577,19 @@ func (z *JourneyDetailedRail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Trains")
 		return
 	}
-	if cap(z.Trains) >= int(zb0002) {
-		z.Trains = (z.Trains)[:zb0002]
-	} else {
-		if !collectionFits(zb0002, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Trains = make([]RailTrain, zb0002)
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.Trains {
+	if cap(z.Trains) >= int(zb0002) {
+		z.Trains = z.Trains[:zb0002]
+	} else {
+		z.Trains = make([]RailTrain, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.Trains) {
+			var zero RailTrain
+			z.Trains = append(z.Trains, zero)
+		}
 		bts, err = z.Trains[za0001].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Trains", za0001)
@@ -603,15 +607,19 @@ func (z *JourneyDetailedRail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Formations")
 		return
 	}
-	if cap(z.Formations) >= int(zb0003) {
-		z.Formations = (z.Formations)[:zb0003]
-	} else {
-		if !collectionFits(zb0003, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Formations = make([]RailTrainFormation, zb0003)
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.Formations {
+	if cap(z.Formations) >= int(zb0003) {
+		z.Formations = z.Formations[:zb0003]
+	} else {
+		z.Formations = make([]RailTrainFormation, min(zb0003, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0003); za0002++ {
+		if za0002 == len(z.Formations) {
+			var zero RailTrainFormation
+			z.Formations = append(z.Formations, zero)
+		}
 		bts, err = z.Formations[za0002].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Formations", za0002)
@@ -629,15 +637,19 @@ func (z *JourneyDetailedRail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Seating")
 		return
 	}
-	if cap(z.Seating) >= int(zb0004) {
-		z.Seating = (z.Seating)[:zb0004]
-	} else {
-		if !collectionFits(zb0004, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Seating = make([]string, zb0004)
+	if uint64(zb0004) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0003 := range z.Seating {
+	if cap(z.Seating) >= int(zb0004) {
+		z.Seating = z.Seating[:zb0004]
+	} else {
+		z.Seating = make([]string, min(zb0004, maxInitialItems))
+	}
+	for za0003 := 0; za0003 < int(zb0004); za0003++ {
+		if za0003 == len(z.Seating) {
+			var zero string
+			z.Seating = append(z.Seating, zero)
+		}
 		z.Seating[za0003], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Seating", za0003)
@@ -660,15 +672,19 @@ func (z *JourneyDetailedRail) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Sleepers")
 		return
 	}
-	if cap(z.Sleepers) >= int(zb0005) {
-		z.Sleepers = (z.Sleepers)[:zb0005]
-	} else {
-		if !collectionFits(zb0005, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Sleepers = make([]string, zb0005)
+	if uint64(zb0005) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0004 := range z.Sleepers {
+	if cap(z.Sleepers) >= int(zb0005) {
+		z.Sleepers = z.Sleepers[:zb0005]
+	} else {
+		z.Sleepers = make([]string, min(zb0005, maxInitialItems))
+	}
+	for za0004 := 0; za0004 < int(zb0005); za0004++ {
+		if za0004 == len(z.Sleepers) {
+			var zero string
+			z.Sleepers = append(z.Sleepers, zero)
+		}
 		z.Sleepers[za0004], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Sleepers", za0004)
@@ -742,7 +758,7 @@ func (z *Location) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 3
 	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.Type)
-	if len(z.Coordinates) > maxCollectionEntries {
+	if len(z.Coordinates) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Coordinates)))
@@ -776,15 +792,19 @@ func (z *Location) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Coordinates")
 		return
 	}
-	if cap(z.Coordinates) >= int(zb0002) {
-		z.Coordinates = (z.Coordinates)[:zb0002]
-	} else {
-		if !collectionFits(zb0002, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Coordinates = make([]float64, zb0002)
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.Coordinates {
+	if cap(z.Coordinates) >= int(zb0002) {
+		z.Coordinates = z.Coordinates[:zb0002]
+	} else {
+		z.Coordinates = make([]float64, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.Coordinates) {
+			var zero float64
+			z.Coordinates = append(z.Coordinates, zero)
+		}
 		z.Coordinates[za0001], bts, err = msgp.ReadFloat64Bytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Coordinates", za0001)
@@ -930,7 +950,7 @@ func (z *RailCarriage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Label)
 	o = msgp.AppendString(o, z.CarriageType)
 	o = msgp.AppendString(o, z.VehicleRole)
-	if len(z.SeatingClasses) > maxCollectionEntries {
+	if len(z.SeatingClasses) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.SeatingClasses)))
@@ -938,7 +958,7 @@ func (z *RailCarriage) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, z.SeatingClasses[za0001])
 	}
 	o = msgp.AppendBool(o, z.SeatingClassesSet)
-	if len(z.Toilets) > maxCollectionEntries {
+	if len(z.Toilets) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Toilets)))
@@ -1005,15 +1025,19 @@ func (z *RailCarriage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "SeatingClasses")
 		return
 	}
-	if cap(z.SeatingClasses) >= int(zb0002) {
-		z.SeatingClasses = (z.SeatingClasses)[:zb0002]
-	} else {
-		if !collectionFits(zb0002, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.SeatingClasses = make([]string, zb0002)
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.SeatingClasses {
+	if cap(z.SeatingClasses) >= int(zb0002) {
+		z.SeatingClasses = z.SeatingClasses[:zb0002]
+	} else {
+		z.SeatingClasses = make([]string, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.SeatingClasses) {
+			var zero string
+			z.SeatingClasses = append(z.SeatingClasses, zero)
+		}
 		z.SeatingClasses[za0001], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "SeatingClasses", za0001)
@@ -1031,15 +1055,19 @@ func (z *RailCarriage) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Toilets")
 		return
 	}
-	if cap(z.Toilets) >= int(zb0003) {
-		z.Toilets = (z.Toilets)[:zb0003]
-	} else {
-		if !collectionFits(zb0003, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Toilets = make([]RailCarriageToilet, zb0003)
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.Toilets {
+	if cap(z.Toilets) >= int(zb0003) {
+		z.Toilets = z.Toilets[:zb0003]
+	} else {
+		z.Toilets = make([]RailCarriageToilet, min(zb0003, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0003); za0002++ {
+		if za0002 == len(z.Toilets) {
+			var zero RailCarriageToilet
+			z.Toilets = append(z.Toilets, zero)
+		}
 		var zb0004 uint32
 		zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
 		if err != nil {
@@ -1291,7 +1319,7 @@ func (z *RailTrain) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.ValidUntil)
 	o = msgp.AppendString(o, z.ValidFromStopRef)
 	o = msgp.AppendString(o, z.ValidUntilStopRef)
-	if len(z.AllocationWindows) > maxCollectionEntries {
+	if len(z.AllocationWindows) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.AllocationWindows)))
@@ -1309,7 +1337,7 @@ func (z *RailTrain) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.PowerType)
 	o = msgp.AppendString(o, z.FleetID)
 	o = msgp.AppendInt(o, z.TrainLength)
-	if len(z.Carriages) > maxCollectionEntries {
+	if len(z.Carriages) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Carriages)))
@@ -1394,15 +1422,19 @@ func (z *RailTrain) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "AllocationWindows")
 		return
 	}
-	if cap(z.AllocationWindows) >= int(zb0002) {
-		z.AllocationWindows = (z.AllocationWindows)[:zb0002]
-	} else {
-		if !collectionFits(zb0002, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.AllocationWindows = make([]RailTrainAllocationWindow, zb0002)
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.AllocationWindows {
+	if cap(z.AllocationWindows) >= int(zb0002) {
+		z.AllocationWindows = z.AllocationWindows[:zb0002]
+	} else {
+		z.AllocationWindows = make([]RailTrainAllocationWindow, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.AllocationWindows) {
+			var zero RailTrainAllocationWindow
+			z.AllocationWindows = append(z.AllocationWindows, zero)
+		}
 		bts, err = z.AllocationWindows[za0001].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "AllocationWindows", za0001)
@@ -1450,15 +1482,19 @@ func (z *RailTrain) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Carriages")
 		return
 	}
-	if cap(z.Carriages) >= int(zb0003) {
-		z.Carriages = (z.Carriages)[:zb0003]
-	} else {
-		if !collectionFits(zb0003, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Carriages = make([]RailCarriage, zb0003)
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.Carriages {
+	if cap(z.Carriages) >= int(zb0003) {
+		z.Carriages = z.Carriages[:zb0003]
+	} else {
+		z.Carriages = make([]RailCarriage, min(zb0003, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0003); za0002++ {
+		if za0002 == len(z.Carriages) {
+			var zero RailCarriage
+			z.Carriages = append(z.Carriages, zero)
+		}
 		bts, err = z.Carriages[za0002].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Carriages", za0002)
@@ -1626,7 +1662,7 @@ func (z *RailTrainFormation) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 4
 	o = append(o, 0x94)
-	if len(z.Trains) > maxCollectionEntries {
+	if len(z.Trains) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Trains)))
@@ -1638,7 +1674,7 @@ func (z *RailTrainFormation) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.TrainsSet)
-	if len(z.AllocationWindows) > maxCollectionEntries {
+	if len(z.AllocationWindows) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.AllocationWindows)))
@@ -1671,15 +1707,19 @@ func (z *RailTrainFormation) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Trains")
 		return
 	}
-	if cap(z.Trains) >= int(zb0002) {
-		z.Trains = (z.Trains)[:zb0002]
-	} else {
-		if !collectionFits(zb0002, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Trains = make([]RailTrain, zb0002)
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.Trains {
+	if cap(z.Trains) >= int(zb0002) {
+		z.Trains = z.Trains[:zb0002]
+	} else {
+		z.Trains = make([]RailTrain, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.Trains) {
+			var zero RailTrain
+			z.Trains = append(z.Trains, zero)
+		}
 		bts, err = z.Trains[za0001].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Trains", za0001)
@@ -1697,15 +1737,19 @@ func (z *RailTrainFormation) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "AllocationWindows")
 		return
 	}
-	if cap(z.AllocationWindows) >= int(zb0003) {
-		z.AllocationWindows = (z.AllocationWindows)[:zb0003]
-	} else {
-		if !collectionFits(zb0003, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.AllocationWindows = make([]RailTrainFormationWindow, zb0003)
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.AllocationWindows {
+	if cap(z.AllocationWindows) >= int(zb0003) {
+		z.AllocationWindows = z.AllocationWindows[:zb0003]
+	} else {
+		z.AllocationWindows = make([]RailTrainFormationWindow, min(zb0003, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0003); za0002++ {
+		if za0002 == len(z.AllocationWindows) {
+			var zero RailTrainFormationWindow
+			z.AllocationWindows = append(z.AllocationWindows, zero)
+		}
 		bts, err = z.AllocationWindows[za0002].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "AllocationWindows", za0002)
@@ -1989,7 +2033,7 @@ func (z *StoredJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.DepartureTimezone)
 	o = msgp.AppendString(o, z.TrackRef)
 	o = msgp.AppendString(o, z.DestinationDisplay)
-	if len(z.ReplacesJourneyRefs) > maxCollectionEntries {
+	if len(z.ReplacesJourneyRefs) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.ReplacesJourneyRefs)))
@@ -1998,7 +2042,7 @@ func (z *StoredJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendBool(o, z.ReplacesJourneyRefsSet)
 	o = msgp.AppendString(o, z.ScheduleAmendmentRef)
-	if len(z.Calls) > maxCollectionEntries {
+	if len(z.Calls) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Calls)))
@@ -2113,15 +2157,19 @@ func (z *StoredJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "ReplacesJourneyRefs")
 		return
 	}
-	if cap(z.ReplacesJourneyRefs) >= int(zb0003) {
-		z.ReplacesJourneyRefs = (z.ReplacesJourneyRefs)[:zb0003]
-	} else {
-		if !collectionFits(zb0003, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.ReplacesJourneyRefs = make([]string, zb0003)
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.ReplacesJourneyRefs {
+	if cap(z.ReplacesJourneyRefs) >= int(zb0003) {
+		z.ReplacesJourneyRefs = z.ReplacesJourneyRefs[:zb0003]
+	} else {
+		z.ReplacesJourneyRefs = make([]string, min(zb0003, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0003); za0001++ {
+		if za0001 == len(z.ReplacesJourneyRefs) {
+			var zero string
+			z.ReplacesJourneyRefs = append(z.ReplacesJourneyRefs, zero)
+		}
 		z.ReplacesJourneyRefs[za0001], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "ReplacesJourneyRefs", za0001)
@@ -2144,15 +2192,19 @@ func (z *StoredJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Calls")
 		return
 	}
-	if cap(z.Calls) >= int(zb0004) {
-		z.Calls = (z.Calls)[:zb0004]
-	} else {
-		if !collectionFits(zb0004, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Calls = make([]StoredJourneyCall, zb0004)
+	if uint64(zb0004) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.Calls {
+	if cap(z.Calls) >= int(zb0004) {
+		z.Calls = z.Calls[:zb0004]
+	} else {
+		z.Calls = make([]StoredJourneyCall, min(zb0004, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0004); za0002++ {
+		if za0002 == len(z.Calls) {
+			var zero StoredJourneyCall
+			z.Calls = append(z.Calls, zero)
+		}
 		bts, err = z.Calls[za0002].UnmarshalMsg(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Calls", za0002)
@@ -2220,7 +2272,7 @@ func (z *StoredJourneyCall) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendInt(o, z.Departure.Offset)
 	}
 	o = msgp.AppendString(o, z.Platform)
-	if len(z.Activity) > maxCollectionEntries {
+	if len(z.Activity) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Activity)))
@@ -2233,7 +2285,7 @@ func (z *StoredJourneyCall) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt(o, z.Distance)
 	o = msgp.AppendString(o, z.DestinationDisplay)
 	o = msgp.AppendString(o, z.TrackRef)
-	if len(z.PassingPath) > maxCollectionEntries {
+	if len(z.PassingPath) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.PassingPath)))
@@ -2349,15 +2401,19 @@ func (z *StoredJourneyCall) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Activity")
 		return
 	}
-	if cap(z.Activity) >= int(zb0004) {
-		z.Activity = (z.Activity)[:zb0004]
-	} else {
-		if !collectionFits(zb0004, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.Activity = make([]string, zb0004)
+	if uint64(zb0004) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0001 := range z.Activity {
+	if cap(z.Activity) >= int(zb0004) {
+		z.Activity = z.Activity[:zb0004]
+	} else {
+		z.Activity = make([]string, min(zb0004, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0004); za0001++ {
+		if za0001 == len(z.Activity) {
+			var zero string
+			z.Activity = append(z.Activity, zero)
+		}
 		z.Activity[za0001], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "Activity", za0001)
@@ -2400,15 +2456,19 @@ func (z *StoredJourneyCall) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "PassingPath")
 		return
 	}
-	if cap(z.PassingPath) >= int(zb0005) {
-		z.PassingPath = (z.PassingPath)[:zb0005]
-	} else {
-		if !collectionFits(zb0005, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.PassingPath = make([]string, zb0005)
+	if uint64(zb0005) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0002 := range z.PassingPath {
+	if cap(z.PassingPath) >= int(zb0005) {
+		z.PassingPath = z.PassingPath[:zb0005]
+	} else {
+		z.PassingPath = make([]string, min(zb0005, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0005); za0002++ {
+		if za0002 == len(z.PassingPath) {
+			var zero string
+			z.PassingPath = append(z.PassingPath, zero)
+		}
 		z.PassingPath[za0002], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "PassingPath", za0002)
@@ -2503,7 +2563,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 41
 	o = append(o, 0xdc, 0x0, 0x29)
 	o = msgp.AppendString(o, z.PrimaryIdentifier)
-	if len(z.OtherIdentifiers) > maxCollectionEntries {
+	if len(z.OtherIdentifiers) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.OtherIdentifiers)))
@@ -2558,7 +2618,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.DepartedStopRef)
 	o = msgp.AppendString(o, z.NextStopRef)
 	o = msgp.AppendInt(o, z.NextStopIndex)
-	if len(z.Stops) > maxCollectionEntries {
+	if len(z.Stops) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.Stops)))
@@ -2578,7 +2638,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt64(o, z.Offset)
 	o = msgp.AppendString(o, z.Reliability)
 	o = msgp.AppendString(o, z.VehicleRef)
-	if len(z.VehicleRefs) > maxCollectionEntries {
+	if len(z.VehicleRefs) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.VehicleRefs)))
@@ -2587,7 +2647,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, za0006)
 	}
 	o = msgp.AppendBool(o, z.VehicleRefsSet)
-	if len(z.VehicleRefObservedAt) > maxCollectionEntries {
+	if len(z.VehicleRefObservedAt) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.VehicleRefObservedAt)))
@@ -2602,7 +2662,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.VehicleRegistration)
 	o = msgp.AppendBool(o, z.Cancelled)
 	o = msgp.AppendBool(o, z.SuppressFromDepartures)
-	if len(z.SuppressFromDepartureDates) > maxCollectionEntries {
+	if len(z.SuppressFromDepartureDates) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.SuppressFromDepartureDates)))
@@ -2630,7 +2690,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = append(o, 0x92)
 	o = msgp.AppendTime(o, z.DarwinFormationLoadingObservedAt.At)
 	o = msgp.AppendInt(o, z.DarwinFormationLoadingObservedAt.Offset)
-	if len(z.DarwinFormationLoadingLocationByFID) > maxCollectionEntries {
+	if len(z.DarwinFormationLoadingLocationByFID) > 65536 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.DarwinFormationLoadingLocationByFID)))
@@ -2677,10 +2737,10 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	if z.OtherIdentifiers == nil {
-		if !collectionFits(zb0002, bts) {
+		if uint64(zb0002)*2 > uint64(len(bts)) {
 			return nil, msgp.ErrShortBytes
 		}
-		z.OtherIdentifiers = make(map[string]string, zb0002)
+		z.OtherIdentifiers = make(map[string]string, min(zb0002, maxInitialItems))
 	} else if len(z.OtherIdentifiers) > 0 {
 		clear(z.OtherIdentifiers)
 	}
@@ -2857,10 +2917,10 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	if z.Stops == nil {
-		if !collectionFits(zb0006, bts) {
+		if uint64(zb0006)*2 > uint64(len(bts)) {
 			return nil, msgp.ErrShortBytes
 		}
-		z.Stops = make(map[string]*StoredRealtimeStop, zb0006)
+		z.Stops = make(map[string]*StoredRealtimeStop, min(zb0006, maxInitialItems))
 	} else if len(z.Stops) > 0 {
 		clear(z.Stops)
 	}
@@ -2918,10 +2978,10 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	if z.VehicleRefs == nil {
-		if !collectionFits(zb0007, bts) {
+		if uint64(zb0007)*2 > uint64(len(bts)) {
 			return nil, msgp.ErrShortBytes
 		}
-		z.VehicleRefs = make(map[string]string, zb0007)
+		z.VehicleRefs = make(map[string]string, min(zb0007, maxInitialItems))
 	} else if len(z.VehicleRefs) > 0 {
 		clear(z.VehicleRefs)
 	}
@@ -2953,10 +3013,10 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	if z.VehicleRefObservedAt == nil {
-		if !collectionFits(zb0008, bts) {
+		if uint64(zb0008)*2 > uint64(len(bts)) {
 			return nil, msgp.ErrShortBytes
 		}
-		z.VehicleRefObservedAt = make(map[string]WireTime, zb0008)
+		z.VehicleRefObservedAt = make(map[string]WireTime, min(zb0008, maxInitialItems))
 	} else if len(z.VehicleRefObservedAt) > 0 {
 		clear(z.VehicleRefObservedAt)
 	}
@@ -3017,15 +3077,19 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "SuppressFromDepartureDates")
 		return
 	}
-	if cap(z.SuppressFromDepartureDates) >= int(zb0010) {
-		z.SuppressFromDepartureDates = (z.SuppressFromDepartureDates)[:zb0010]
-	} else {
-		if !collectionFits(zb0010, bts) {
-			return nil, msgp.ErrShortBytes
-		}
-		z.SuppressFromDepartureDates = make([]string, zb0010)
+	if uint64(zb0010) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
 	}
-	for za0009 := range z.SuppressFromDepartureDates {
+	if cap(z.SuppressFromDepartureDates) >= int(zb0010) {
+		z.SuppressFromDepartureDates = z.SuppressFromDepartureDates[:zb0010]
+	} else {
+		z.SuppressFromDepartureDates = make([]string, min(zb0010, maxInitialItems))
+	}
+	for za0009 := 0; za0009 < int(zb0010); za0009++ {
+		if za0009 == len(z.SuppressFromDepartureDates) {
+			var zero string
+			z.SuppressFromDepartureDates = append(z.SuppressFromDepartureDates, zero)
+		}
 		z.SuppressFromDepartureDates[za0009], bts, err = msgp.ReadStringBytes(bts)
 		if err != nil {
 			err = msgp.WrapError(err, "SuppressFromDepartureDates", za0009)
@@ -3115,10 +3179,10 @@ func (z *StoredRealtimeJourney) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		return
 	}
 	if z.DarwinFormationLoadingLocationByFID == nil {
-		if !collectionFits(zb0013, bts) {
+		if uint64(zb0013)*2 > uint64(len(bts)) {
 			return nil, msgp.ErrShortBytes
 		}
-		z.DarwinFormationLoadingLocationByFID = make(map[string]string, zb0013)
+		z.DarwinFormationLoadingLocationByFID = make(map[string]string, min(zb0013, maxInitialItems))
 	} else if len(z.DarwinFormationLoadingLocationByFID) > 0 {
 		clear(z.DarwinFormationLoadingLocationByFID)
 	}

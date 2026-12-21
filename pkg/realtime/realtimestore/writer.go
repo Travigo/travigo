@@ -1,6 +1,7 @@
 package realtimestore
 
 import (
+	"bytes"
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/hex"
@@ -40,10 +41,17 @@ const locationObservedAtLua = `
 local function realtimeOrderingFields(raw)
 	local header = string.sub(raw, 1, 4)
 	if header == 'TVLC' or header == 'TVRA' then
-		if string.byte(raw, 5) ~= 1 or #raw < 8 then error('invalid realtime cache envelope') end
+		local version = string.byte(raw,5)
+		if (version ~= 1 and version ~= 2) or #raw < 8 then error('invalid realtime cache envelope') end
 		local n = string.byte(raw, 6) * 256 + string.byte(raw, 7)
-		if n < 1 or #raw < 8 + n then error('truncated realtime cache envelope') end
-		local meta = string.sub(raw, 8, 7 + n)
+		local start = 8
+		if version == 2 then
+			if #raw < 10 then error('invalid extended cache envelope') end
+			n = n * 65536 + string.byte(raw,8)*256 + string.byte(raw,9)
+			start = 10
+		end
+		if n < 1 or #raw < start + n then error('truncated realtime cache envelope') end
+		local meta = string.sub(raw, start, start - 1 + n)
 		if header == 'TVLC' then
 			local observed = tonumber(meta)
 			if not observed then error('invalid realtime cache ordering') end
@@ -62,6 +70,9 @@ local function locationObservedAtMillis(value)
 	local numeric = tonumber(value.observedAtUnixMillis)
 	if numeric and numeric > 0 then return numeric end
 	local observedAt = value.observedAt
+ if (not observedAt or observedAt == '0001-01-01T00:00:00Z') and type(value.position) == 'table' then
+  observedAt = value.position.observedAt
+ end
 	if type(observedAt) ~= 'string' then return 0 end
 	local year, month, day, hour, minute, second, tail = string.match(observedAt, '^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(.*)$')
 	if not year then return 0 end
@@ -408,6 +419,14 @@ func encodeFullDetails(stored *storedRealtimeJourney) ([]byte, error) {
 }
 
 func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSchedule) ([]byte, error) {
+	// A later writer can emit inline rail during a rolling upgrade. Preserve the rail and timetable
+	// while writing this revision's original JSON-compatible representation.
+	if bytes.HasPrefix(snapshot.raw, []byte(msgpRailDetailsHeader)) || (snapshot.previous != nil && !isMsgpDetails(snapshot.raw) && !reflect.ValueOf(&snapshot.previous.DetailedRailInformation).Elem().IsZero()) {
+		stored := storedRealtimeJourneyFromCTDF(snapshot.Journey)
+		rail := snapshot.Journey.DetailedRailInformation
+		stored.DetailedRail = &rail
+		return encodeFullDetails(stored)
+	}
 	journey := snapshot.Journey.Journey
 	if schedule == nil || journey == nil || journey.PrimaryIdentifier != schedule.timetable.PrimaryIdentifier ||
 		journey.PrimaryIdentifier == snapshot.identifier || !journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {

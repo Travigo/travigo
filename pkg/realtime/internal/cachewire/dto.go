@@ -7,10 +7,10 @@ import "github.com/travigo/travigo/pkg/ctdf"
 //msgp:shim ctdf.AccessibilityStatus as:string using:string/ctdf.AccessibilityStatus
 //msgp:shim ctdf.AccessibilityPathwayMode as:string using:string/ctdf.AccessibilityPathwayMode
 //msgp:shim ctdf.TransportType as:string using:string/ctdf.TransportType
-//msgp:tuple RailStop DataSource Location Accessibility Pathway Association Platform Entrance DarwinIdentity
+//msgp:tuple RailStop DataSource Location Accessibility Pathway Association Platform Entrance DarwinIdentity StopServices StopService ServiceRoute
 
 // RailStop preserves the JSON-visible fields of a BSON-backed CTDF stop.
-// A populated Services relation is outside this cache's data model.
+// A populated Services relation follows the v1 tuple as a v2 suffix.
 type RailStop struct {
 	PrimaryIdentifier     string
 	OtherIdentifiers      []string
@@ -136,3 +136,19 @@ type DarwinIdentity struct {
 	RID  string
 	UID  string
 }
+
+// StopServices is present only in TVRS v2. Keep the v1 RailStop tuple stable.
+type StopServices struct{ Services []*StopService }
+type StopService struct {
+	PrimaryIdentifier                                              string
+	OtherIdentifiers                                               []string
+	CreationDateTime, ModificationDateTime                         string
+	DataSource                                                     *DataSource
+	ServiceName, Description, Website, NetworkRef, OperatorRef     string
+	Routes                                                         []ServiceRoute
+	BrandColour, SecondaryBrandColour, BrandIcon, BrandDisplayMode string
+	StopNameOverrides                                              map[string]string
+	TransportType                                                  ctdf.TransportType
+	IdentifiersSet, RoutesSet, OverridesSet                        bool
+}
+type ServiceRoute struct{ Origin, Destination, Description string }

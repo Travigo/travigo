@@ -14,6 +14,8 @@ import (
 
 const railStopFamily = "TVRS"
 const railStopHeader = railStopFamily + "\x01"
+const railStopWithServicesHeader = railStopFamily + "\x02"
+const maxLegacyStopWriteBytes = 4 << 20
 const missingRailStop = "N/A"
 
 func encodeRailStopCache(stop *ctdf.Stop, binary bool) string {
@@ -25,8 +27,8 @@ func encodeRailStopCache(stop *ctdf.Stop, binary bool) string {
 	if binary && len(stop.Services) == 0 && validStopClock(stop.CreationDateTime) && validStopClock(stop.ModificationDateTime) {
 		wire := packRailStop(stop)
 		if validRailStop(&wire) {
-			out, err := wire.MarshalMsg(make([]byte, 0, min(wire.Msgsize(), cachewire.MaxPayloadBytes)))
-			if err == nil && len(out)+len(railStopHeader) <= cachewire.MaxPayloadBytes {
+			out, err := wire.MarshalMsg(make([]byte, 0, min(wire.Msgsize(), maxLegacyStopWriteBytes)))
+			if err == nil && len(out)+len(railStopHeader) <= maxLegacyStopWriteBytes {
 				return railStopHeader + string(out)
 			}
 		}
@@ -46,16 +48,35 @@ func decodeRailStopCache(raw string) *ctdf.Stop {
 		_ = json.Unmarshal([]byte(raw), &stop)
 		return stop
 	}
-	if !strings.HasPrefix(raw, railStopHeader) || len(raw) > cachewire.MaxPayloadBytes {
+	if (!strings.HasPrefix(raw, railStopHeader) && !strings.HasPrefix(raw, railStopWithServicesHeader)) || len(raw) > cachewire.MaxPayloadBytes {
 		return nil
 	}
 	var wire cachewire.RailStop
 	remainder, err := wire.UnmarshalMsg([]byte(raw[len(railStopHeader):]))
-	if err != nil || len(remainder) != 0 || !validRailStop(&wire) {
+	if err != nil || !validRailStop(&wire) {
 		return nil
 	}
 	stop, err := unpackRailStop(&wire)
 	if err != nil {
+		return nil
+	}
+	if strings.HasPrefix(raw, railStopWithServicesHeader) {
+		var v cachewire.StopServices
+		remainder, err = v.UnmarshalMsg(remainder)
+		if err != nil {
+			return nil
+		}
+		stop.Services = make([]*ctdf.Service, len(v.Services))
+		for i, svc := range v.Services {
+			if svc != nil {
+				stop.Services[i], err = unpackStopService(svc)
+				if err != nil {
+					return nil
+				}
+			}
+		}
+	}
+	if len(remainder) != 0 {
 		return nil
 	}
 	return stop
@@ -275,4 +296,48 @@ func validRailAccessibility(profile *cachewire.Accessibility) bool {
 		profile.AccessAreaHeight, profile.WheelchairTurningCircle, profile.Note,
 		profile.InformationURL,
 	)
+}
+
+func unpackStopService(w *cachewire.StopService) (*ctdf.Service, error) {
+	s := &ctdf.Service{
+		PrimaryIdentifier:    w.PrimaryIdentifier,
+		ServiceName:          w.ServiceName,
+		Description:          w.Description,
+		Website:              w.Website,
+		NetworkRef:           w.NetworkRef,
+		OperatorRef:          w.OperatorRef,
+		BrandColour:          w.BrandColour,
+		SecondaryBrandColour: w.SecondaryBrandColour,
+		BrandIcon:            w.BrandIcon,
+		BrandDisplayMode:     w.BrandDisplayMode,
+		TransportType:        w.TransportType,
+	}
+	var err error
+	s.CreationDateTime, err = time.Parse(time.RFC3339Nano, w.CreationDateTime)
+	if err != nil {
+		return nil, err
+	}
+	s.ModificationDateTime, err = time.Parse(time.RFC3339Nano, w.ModificationDateTime)
+	if err != nil {
+		return nil, err
+	}
+	if ds := w.DataSource; ds != nil {
+		s.DataSource = &ctdf.DataSourceReference{OriginalFormat: ds.OriginalFormat, ProviderName: ds.ProviderName, ProviderID: ds.ProviderID, DatasetID: ds.DatasetID, Timestamp: ds.Timestamp}
+	}
+	if w.IdentifiersSet {
+		s.OtherIdentifiers = restoreRailSlice(w.OtherIdentifiers, true)
+	}
+	if w.RoutesSet {
+		s.Routes = make([]ctdf.Route, len(w.Routes))
+		for i, r := range w.Routes {
+			s.Routes[i] = ctdf.Route(r)
+		}
+	}
+	if w.OverridesSet {
+		s.StopNameOverrides = w.StopNameOverrides
+		if s.StopNameOverrides == nil {
+			s.StopNameOverrides = map[string]string{}
+		}
+	}
+	return s, nil
 }

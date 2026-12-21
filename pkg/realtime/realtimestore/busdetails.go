@@ -102,7 +102,15 @@ func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDe
 		stored.DetailedBus = &details
 		// Keep the wire format and exact timetable bytes of the existing
 		// snapshot. This patch neither creates a key nor renews its TTL.
-		return encodeMsgpDetails(stored, timetable)
+		if out, err := encodeMsgpDetails(stored, timetable); err == nil {
+			return out, nil
+		}
+		// During rollout an upgraded writer can leave a v2/large snapshot. Retain it in full,
+		// without emitting a wire format that a pre-rollout reader cannot consume.
+		if err := readSnapshotTimetable(stored, timetable); err != nil {
+			return nil, err
+		}
+		return json.Marshal(stored)
 	}
 
 	var journey vehicleEnrichmentState

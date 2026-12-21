@@ -33,7 +33,7 @@ func decodeDarwinIdentityPayload(raw string) (darwinWorkingIdentity, error) {
 		err := json.Unmarshal([]byte(raw), &identity)
 		return identity, err
 	}
-	if !strings.HasPrefix(raw, darwinIdentityHeader) || len(raw) > maxDarwinIdentityBytes {
+	if !strings.HasPrefix(raw, darwinIdentityHeader) || len(raw) > cachewire.MaxPayloadBytes {
 		return darwinWorkingIdentity{}, fmt.Errorf("unsupported cached Darwin identity")
 	}
 	var wire cachewire.DarwinIdentity

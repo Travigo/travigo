@@ -42,3 +42,13 @@ writers and confirm all binary entries have expired or been replaced.
 Use a complete, bounded scan of the affected key families and inspect
 their version prefixes. Cache families have different TTLs; neither a
 queue drain nor a set waiting period verifies that Redis is clear.
+
+### Reader-first transition for full MessagePack coverage
+
+This intermediate release reads inline rail TVDS v2, hydrated stop TVRS v2,
+extended allocation TVRA v2 and larger valid v1 records. Its writers retain
+the previous v1/JSON output and limits. Read/modify/write paths preserve
+future inline rail, schedule, ordering and TTL. It needs no feature flag or
+queue drain. Do not release the new writers until the previous (pre-reader)
+API, tracker, importer, job and other cache-reading processes have stopped.
+A successful Helm upgrade without rollout readiness is not sufficient.

@@ -99,7 +99,7 @@ func TestStandaloneMessagePackRealRedis(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seedLegacy(lk, storedVehicleLocation{Location: point, ObservedAt: now, ObservedAtUnixMillis: now.UnixMilli()})
+	seedLegacy(lk, storedVehicleLocation{Location: point, Position: &RailObservation{ObservedAt: now, Source: "TRUST"}})
 	seedLegacy(ak, storedRailAllocation{JourneyDetailedRail: rail, Enriched: true, ObservedAt: &now,
 		ObservedAtUnixMillis: now.UnixMilli(), ReceivedAtUnixMillis: now.UnixMilli(), ReceivedAtOrder: "1"})
 	seedLegacy(sk, rail)
