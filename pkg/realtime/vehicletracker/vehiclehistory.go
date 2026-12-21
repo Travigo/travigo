@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
 	"math"
 	"time"
 	"unicode/utf8"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
 	"github.com/travigo/travigo/pkg/realtime/vehicletracker/internal/historywire"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
@@ -19,7 +19,6 @@ const vehicleHistoryTTL = 15 * time.Minute
 
 const vehicleHistoryMagic = "TVVH"
 const vehicleHistoryVersion = vehicleHistoryMagic + "\x01"
-const maxVehicleHistoryWireBytes = 1 << 20
 
 var saveVehicleHistory = redis.NewScript(`
 local current = redis.call('GET', KEYS[1])
@@ -88,20 +87,19 @@ func loadVehicleJourneyHistory(ctx context.Context, event *VehicleUpdateEvent) *
 }
 
 func storeVehicleJourneyHistory(ctx context.Context, key string, recordedAt time.Time, journeyID string, progress float64, block string) {
-	storeVehicleJourneyHistoryWithFormat(ctx, key, recordedAt, journeyID, progress, block, true)
-}
-
-func storeVehicleJourneyHistoryWithFormat(ctx context.Context, key string, recordedAt time.Time, journeyID string, progress float64, block string, binary bool) {
 	if journeyID == "" {
 		return
 	}
 	recordedAt = recordedAt.UTC()
 	history := vehicleJourneyHistory{JourneyID: journeyID, Progress: progress, RecordedAt: recordedAt}
 	history.Block = block
-	value, err := encodeVehicleHistory(history, binary)
+	value, err := encodeVehicleHistory(history)
 	if err != nil {
 		return
 	}
+	saveHistoryValue(ctx, key, recordedAt, value)
+}
+func saveHistoryValue(ctx context.Context, key string, recordedAt time.Time, value []byte) {
 	args := []interface{}{value, recordedAt.Format(time.RFC3339Nano), int64(vehicleHistoryTTL / time.Second)}
 	legacy, err := saveVehicleHistory.Run(ctx, redis_client.Client, []string{key}, args...).Text()
 	if err != nil {
@@ -117,19 +115,19 @@ func storeVehicleJourneyHistoryWithFormat(ctx context.Context, key string, recor
 	_ = saveVehicleHistory.Run(ctx, redis_client.Client, []string{key}, append(args, legacy)...).Err()
 }
 
-func encodeVehicleHistory(h vehicleJourneyHistory, binary bool) ([]byte, error) {
-	if !binary || !utf8.ValidString(h.Block) || !utf8.ValidString(h.JourneyID) ||
-		h.RecordedAt.Year() < 0 || h.RecordedAt.Year() > 9999 || math.IsNaN(h.Progress) || math.IsInf(h.Progress, 0) {
-		return json.Marshal(h)
+func encodeVehicleHistory(h vehicleJourneyHistory) ([]byte, error) {
+	if h.RecordedAt.UTC().Year() < 0 || h.RecordedAt.UTC().Year() > 9999 || math.IsNaN(h.Progress) || math.IsInf(h.Progress, 0) {
+		return nil, fmt.Errorf("invalid vehicle history timestamp or progress")
 	}
-	v := historywire.History{Block: h.Block, JourneyID: h.JourneyID, Progress: h.Progress}
-	if len(h.Block)+len(h.JourneyID) > maxVehicleHistoryWireBytes-128 {
-		return json.Marshal(h)
-	}
+	v := historywire.History{Block: cachewire.Text(h.Block), JourneyID: cachewire.Text(h.JourneyID), Progress: h.Progress}
 	prefix := append(make([]byte, 0, len(vehicleHistoryVersion)+32+v.Msgsize()), vehicleHistoryVersion...)
 	prefix = h.RecordedAt.UTC().AppendFormat(prefix, time.RFC3339Nano)
 	prefix = append(prefix, '\n')
-	return v.MarshalMsg(prefix)
+	out, err := v.MarshalMsg(prefix)
+	if len(out) > cachewire.MaxPayloadBytes {
+		return nil, fmt.Errorf("vehicle history exceeds Redis string limit")
+	}
+	return out, err
 }
 
 func decodeVehicleHistory(raw []byte, h *vehicleJourneyHistory) error {

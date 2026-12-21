@@ -1,9 +1,11 @@
 package realtimestore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -63,10 +65,6 @@ return 1
 // UpdateBusDetails attaches enrichment from the creation event to the same
 // tracked run, preserving intervening prediction updates and the Redis expiry.
 func UpdateBusDetails(ctx context.Context, identifier string, createdAt time.Time, details ctdf.JourneyDetailedBus) error {
-	data, err := json.Marshal(details)
-	if err != nil {
-		return err
-	}
 	key := realtimeJourneyDetailsKey(identifier)
 	for range 4 {
 		raw, err := redis_client.Client.Get(ctx, key).Bytes()
@@ -77,7 +75,7 @@ func UpdateBusDetails(ctx context.Context, identifier string, createdAt time.Tim
 			return err
 		}
 
-		updated, err := enrichStoredJourney(raw, createdAt, details, data)
+		updated, err := enrichStoredJourney(raw, createdAt, details)
 		if err != nil || updated == nil {
 			return err
 		}
@@ -90,7 +88,7 @@ func UpdateBusDetails(ctx context.Context, identifier string, createdAt time.Tim
 	return ErrRealtimeJourneyConflict
 }
 
-func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDetailedBus, data json.RawMessage) ([]byte, error) {
+func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDetailedBus) ([]byte, error) {
 	if isMsgpDetails(raw) {
 		stored, timetable, err := decodeMsgpDetails(raw)
 		if err != nil {
@@ -102,15 +100,7 @@ func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDe
 		stored.DetailedBus = &details
 		// Keep the wire format and exact timetable bytes of the existing
 		// snapshot. This patch neither creates a key nor renews its TTL.
-		if out, err := encodeMsgpDetails(stored, timetable); err == nil {
-			return out, nil
-		}
-		// During rollout an upgraded writer can leave a v2/large snapshot. Retain it in full,
-		// without emitting a wire format that a pre-rollout reader cannot consume.
-		if err := readSnapshotTimetable(stored, timetable); err != nil {
-			return nil, err
-		}
-		return json.Marshal(stored)
+		return encodeMsgpDetails(stored, timetable)
 	}
 
 	var journey vehicleEnrichmentState
@@ -121,11 +111,18 @@ func enrichStoredJourney(raw []byte, createdAt time.Time, details ctdf.JourneyDe
 		return nil, nil
 	}
 
-	// Keep the exact stored values for timetable, stops and other fields.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	// Upgrade historic compact JSON on the first actual patch. The raw bytes
+	// remain the CAS token and the script retains the original TTL.
+	var stored storedRealtimeJourney
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	// Never drop an unknown extension when upgrading a historical record.
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&stored); err != nil {
 		return nil, err
 	}
-	fields["bus"] = data
-	return json.Marshal(fields)
+	if stored.PrimaryIdentifier == "" {
+		return nil, fmt.Errorf("missing compact snapshot identifier")
+	}
+	stored.DetailedBus = &details
+	return encodeFullDetails(&stored)
 }

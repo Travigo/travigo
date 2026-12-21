@@ -417,12 +417,9 @@ func marshalLoading(v ctdf.JourneyDetailedRail) ([]byte, error) {
 	var p queuePacker
 	w := p.packJourneyDetailedRail(v)
 	if p.invalid {
-		return json.Marshal(v)
+		return nil, fmt.Errorf("invalid timestamp or number in realtime cache value")
 	}
-	if raw, err := appendAuxValue(loadingMessagePackFamily, nil, &w); err == nil {
-		return raw, nil
-	}
-	return json.Marshal(v)
+	return appendAuxValue(loadingMessagePackFamily, nil, &w)
 }
 
 func unmarshalLoading(raw []byte, v *ctdf.JourneyDetailedRail) error {
@@ -444,17 +441,14 @@ func marshalCacheLocation(v storedVehicleLocation) ([]byte, error) {
 		w.Position = &wire.RailObservation{ObservedAt: p.clock(r.ObservedAt), Source: p.text(r.Source), Confidence: p.text(r.Confidence), SignallingArea: p.text(r.SignallingArea), BerthID: p.text(r.BerthID)}
 	}
 	if p.invalid {
-		return json.Marshal(v)
+		return nil, fmt.Errorf("invalid timestamp or number in realtime cache value")
 	}
 	observed := v.ObservedAt
 	if observed.IsZero() && v.Position != nil {
 		observed = v.Position.ObservedAt
 	}
 	meta := strconv.AppendInt(nil, legacyCacheObservedMillis(observed, v.ObservedAtUnixMillis), 10)
-	if raw, err := appendAuxValue(locationMessagePackFamily, meta, &w); err == nil {
-		return raw, nil
-	}
-	return json.Marshal(v)
+	return appendAuxValue(locationMessagePackFamily, meta, &w)
 }
 
 func unmarshalCacheLocation(raw []byte, v *storedVehicleLocation) error {
@@ -484,16 +478,13 @@ func marshalCacheAllocation(v storedRailAllocation) ([]byte, error) {
 		observed = v.ObservedAtUnixMillis
 	}
 	if p.invalid {
-		return json.Marshal(v)
+		return nil, fmt.Errorf("invalid timestamp or number in realtime cache value")
 	}
 	meta := strconv.AppendInt(nil, observed, 10)
 	meta = strconv.AppendInt(append(meta, ','), v.ReceivedAtUnixMillis, 10)
 	meta = strconv.AppendInt(append(meta, ','), v.ProviderObservedAtWatermarkUnixMillis, 10)
 	meta = append(append(meta, ','), w.ReceivedAtOrder...)
-	if raw, err := appendAuxValue(allocationMessagePackFamily, meta, &w); err == nil {
-		return raw, nil
-	}
-	return json.Marshal(v)
+	return appendAuxValue(allocationMessagePackFamily, meta, &w)
 }
 
 func unmarshalCacheAllocation(raw []byte, v *storedRailAllocation) error {
@@ -529,12 +520,17 @@ type auxUnmarshaler interface{ UnmarshalMsg([]byte) ([]byte, error) }
 // Lua reads only the short ordering metadata: decimal milliseconds and,
 // for allocations, the raw receipt-order string. The body is MessagePack.
 func appendAuxValue(family string, meta []byte, w auxMarshaler) ([]byte, error) {
-	if len(meta) > 65535 {
+	if len(meta) >= maxMsgpDetailsBytes {
 		return nil, fmt.Errorf("realtime auxiliary metadata too large")
 	}
 	out := make([]byte, 0, min(maxMsgpDetailsBytes, len(family)+3+len(meta)+w.Msgsize()))
-	out = append(out, family+auxVersion...)
-	out = binary.BigEndian.AppendUint16(out, uint16(len(meta)))
+	if len(meta) <= 65535 {
+		out = append(out, family+auxVersion...)
+		out = binary.BigEndian.AppendUint16(out, uint16(len(meta)))
+	} else {
+		out = append(out, family+"\x02"...)
+		out = binary.BigEndian.AppendUint32(out, uint32(len(meta)))
+	}
 	out = append(out, meta...)
 	out, err := w.MarshalMsg(out)
 	if len(out) > maxMsgpDetailsBytes {
@@ -544,7 +540,7 @@ func appendAuxValue(family string, meta []byte, w auxMarshaler) ([]byte, error) 
 }
 
 func unmarshalAuxValue(raw []byte, family string, w auxUnmarshaler) error {
-	if len(raw) < 7 || len(raw) > maxReadMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(family)) {
+	if len(raw) < 7 || len(raw) > maxMsgpDetailsBytes || !bytes.HasPrefix(raw, []byte(family)) {
 		return fmt.Errorf("invalid realtime auxiliary envelope")
 	}
 	var begin uint64

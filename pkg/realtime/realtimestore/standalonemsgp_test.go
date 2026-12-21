@@ -170,6 +170,18 @@ func TestStandaloneMessagePackRealRedis(t *testing.T) {
 	if ok, err := UpdateRailDetailedAllocationAt(ctx, id, rail, now, now, now.Add(time.Second), "2"); err != nil || ok {
 		t.Fatalf("shorter receipt order replaced binary allocation: %v, %v", ok, err)
 	}
+	longOrder := strings.Repeat("z", 65536)
+	if ok, e := UpdateRailDetailedAllocationAt(ctx, id, rail, now, now, now.Add(time.Second), longOrder); e != nil || !ok {
+		t.Fatalf("extended envelope write: %v %v", ok, e)
+	}
+	if data := raw(ak); data[4] != 2 {
+		t.Fatal("expected extended allocation envelope")
+	} else if e := unmarshalCacheAllocation(data, &gotAlloc); e != nil || gotAlloc.ReceivedAtOrder != longOrder {
+		t.Fatalf("extended allocation read: %v", e)
+	}
+	if ok, e := UpdateRailDetailedAllocationAt(ctx, id, rail, now, now, now.Add(time.Second), "a"); e != nil || ok {
+		t.Fatalf("stale write bypassed extended ordering: %v %v", ok, e)
+	}
 	if e := UpdateRailDetailedLoading(ctx, id, rail); e != nil {
 		t.Fatal(e)
 	}
@@ -201,4 +213,32 @@ func TestStandaloneMessagePackRealRedis(t *testing.T) {
 		t.Fatal(changed, e)
 	}
 
+}
+
+func TestMessagePackBeyondOldSizeLimits(t *testing.T) {
+	big := strings.Repeat("G", 16<<20)
+	st := &storedRealtimeJourney{PrimaryIdentifier: "oversized", Journey: &storedJourney{DestinationDisplay: big}, DetailedRail: &ctdf.JourneyDetailedRail{CateringDescription: "lots of stops"}}
+	b, err := encodeFullDetails(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, tt, err := decodeMsgpDetails(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := readSnapshotTimetable(got, tt); err != nil || got.Journey.DestinationDisplay != big {
+		t.Fatalf("large timetable: %v", err)
+	}
+	loc := storedVehicleLocation{Position: &RailObservation{Source: big}}
+	b, err = marshalCacheLocation(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after storedVehicleLocation
+	if !bytes.HasPrefix(b, []byte(locationMessagePackFamily)) {
+		t.Fatal("location is not binary")
+	}
+	if err = unmarshalCacheLocation(b, &after); err != nil || after.Position.Source != big {
+		t.Fatalf("large location: %v", err)
+	}
 }

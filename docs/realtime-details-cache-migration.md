@@ -9,9 +9,19 @@ draining the queue or flushing Redis.
 
 Journey details (including tracker, full and merged snapshots), location
 payloads, rail allocation and loading, vehicle history, Darwin RID identity,
-and positive rail stop records convert on normal writes, not in bulk. Values
-the binary representation cannot support retain their JSON path. Bus enrichment can patch an existing
-binary snapshot without changing its timetable or extending TTL.
+and positive rail stop records convert on normal writes, not in bulk.
+All new values in these families use MessagePack, including full timetables,
+inline detailed rail and hydrated stop services. Oversized valid values are
+not rewritten as JSON. Each binary cache value is limited by the default
+Redis string ceiling (512 MiB), not the former 16 MiB cutoff. Collection
+lengths are checked against remaining bytes; large collections grow as
+their elements decode rather than allocating the entire advertised count.
+Invalid UTF-8 is normalized as historical JSON readers saw it. An invalid
+timestamp or non-finite float is not silently written as JSON: encoding
+fails without replacing the previous value (best-effort caches skip it).
+Bus enrichment upgrades a historic compact JSON snapshot on a successful
+patch, preserving its timetable and expiry. Unknown JSON extensions prevent
+the partial rewrite rather than being silently discarded.
 Tracker and enrichment compare exact original bytes. Lua ordering rules,
 GPS expiry duration, timestamp watermarks, and key/index lifetimes do not
 change.
@@ -25,9 +35,12 @@ MongoDB records and other queue formats are outside this cache change.
 
 ## Rollout
 
-Deploy all affected Redis readers and writers together, without overlap
-with JSON-only processes. Starting multiple Kubernetes rolling updates at
-the same time does not ensure this. Stop the old affected processes before
+The deployed reader-first revision understands both v1 and v2 but retains the old writer formats and limits. Once every affected reader is demonstrably on that revision or newer (including long-running importer jobs), this writer revision may roll normally alongside those compatible readers. No flag, cache flush or queue drain is needed.
+
+For installations upgrading directly from v1-only readers, deploy all affected Redis readers and writers together, without overlap with those older readers. Detailed rail
+(TVDS), hydrated stops (TVRS), and allocation metadata longer than 65,535
+bytes have a v2 wire representation; unaffected records retain v1. Starting
+multiple Kubernetes rolling updates at the same time does not ensure this. Stop the old affected processes before
 starting the new ones: old map readers can mistake a MessagePack value for
 a missing journey and remove its location index member. Existing JSON
 cache entries remain readable throughout the cutover.
@@ -43,12 +56,13 @@ Use a complete, bounded scan of the affected key families and inspect
 their version prefixes. Cache families have different TTLs; neither a
 queue drain nor a set waiting period verifies that Redis is clear.
 
-### Reader-first transition for full MessagePack coverage
 
-This intermediate release reads inline rail TVDS v2, hydrated stop TVRS v2,
-extended allocation TVRA v2 and larger valid v1 records. Its writers retain
-the previous v1/JSON output and limits. Read/modify/write paths preserve
-future inline rail, schedule, ordering and TTL. It needs no feature flag or
-queue drain. Do not release the new writers until the previous (pre-reader)
-API, tracker, importer, job and other cache-reading processes have stopped.
-A successful Helm upgrade without rollout readiness is not sufficient.
+## Removing legacy reads later
+
+Start the clock at the last *old writer*, not at the first MessagePack
+deployment. History expires after 15 minutes, positive stops after 90 minutes,
+allocation after 24 hours and Darwin identities within 72 hours of observation.
+Journey details and their overlays use configured journey timeouts; dated
+cancellations can extend retention. Check each family with a complete
+rate-limited SCAN and examine its prefix and TTL (including any missing TTL).
+Do not remove JSON readers merely because 72 hours have passed.

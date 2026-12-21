@@ -6,7 +6,9 @@ import (
 	"github.com/tinylib/msgp/msgp"
 	"github.com/travigo/travigo/pkg/ctdf"
 	wire "github.com/travigo/travigo/pkg/realtime/realtimestore/internal/detailswire"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -50,17 +52,44 @@ func (p *queuePacker) strings(m map[string]string) map[string]string {
 	for k, v := range m {
 		if !utf8.ValidString(k) || !utf8.ValidString(v) {
 			out := make(map[string]string, len(m))
-			for key, value := range m {
+			// Match the legacy encoder: sorted input keys, last normalized key wins.
+			for _, key := range slices.Sorted(maps.Keys(m)) {
+				value := m[key]
 				k := p.text(key)
-				if _, exists := out[k]; exists {
-					p.invalid = true
-				}
 				out[k] = p.text(value)
 			}
 			return out
 		}
 	}
 	return m
+}
+func (p *queuePacker) texts(values []string) []string {
+	for _, s := range values {
+		if !utf8.ValidString(s) {
+			out := make([]string, len(values))
+			for i, s := range values {
+				out[i] = p.text(s)
+			}
+			return out
+		}
+	}
+	return values
+}
+
+// Match JSON's sorted-key collision rule only when keys need normalization.
+func cacheMapEntries[V any](m map[string]V) func(func(string, V) bool) {
+	for k := range m {
+		if !utf8.ValidString(k) {
+			return func(yield func(string, V) bool) {
+				for _, k := range slices.Sorted(maps.Keys(m)) {
+					if !yield(k, m[k]) {
+						return
+					}
+				}
+			}
+		}
+	}
+	return maps.All(m)
 }
 func (p *queuePacker) number(v float64) float64 {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
@@ -81,33 +110,55 @@ func (p *queuePacker) coordinates(values []float64) []float64 {
 const msgpDetailsFamily = "TVDS"
 const msgpDetailsHeader = msgpDetailsFamily + "\x01"
 const msgpRailDetailsHeader = msgpDetailsFamily + "\x02"
-const maxReadMsgpDetailsBytes = 512 << 20
-const maxMsgpDetailsBytes = 16 << 20
+const maxMsgpDetailsBytes = 512 << 20 // Default Redis string limit; also bound decoder input.
 
 func isMsgpDetails(raw []byte) bool { return bytes.HasPrefix(raw, []byte(msgpDetailsFamily)) }
 
-// Snapshots with rail detail remain on the existing JSON path; never discard it.
+// Version 1 stays byte-compatible for non-rail snapshots. Version 2 appends a
+// generated rail tuple after the same timetable and dynamic payload.
 func encodeMsgpDetails(stored *storedRealtimeJourney, timetable []byte) ([]byte, error) {
-	if stored == nil || stored.DetailedRail != nil || stored.Journey != nil {
-		return nil, fmt.Errorf("snapshot not eligible for MessagePack")
+	if stored == nil {
+		return nil, fmt.Errorf("nil realtime snapshot")
+	}
+	if stored.Journey != nil {
+		if len(timetable) != 0 {
+			return nil, fmt.Errorf("ambiguous snapshot timetable")
+		}
+		var err error
+		timetable, err = encodeMsgpTimetable(stored.Journey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var p queuePacker
 	d := p.packstoredRealtimeJourney(*stored)
-	if p.invalid {
-		return nil, fmt.Errorf("invalid snapshot")
+	header := msgpDetailsHeader
+	var rail *wire.JourneyDetailedRail
+	size := len(header) + d.Msgsize() + msgp.IntSize + msgp.BytesPrefixSize + len(timetable)
+	if stored.DetailedRail != nil {
+		r := p.packJourneyDetailedRail(*stored.DetailedRail)
+		rail = &r
+		header = msgpRailDetailsHeader
+		size += r.Msgsize()
 	}
-	out := make([]byte, len(msgpDetailsHeader), min(maxMsgpDetailsBytes, len(msgpDetailsHeader)+d.Msgsize()+msgp.IntSize+msgp.BytesPrefixSize+len(timetable)))
-	copy(out, msgpDetailsHeader)
+	if p.invalid {
+		return nil, fmt.Errorf("invalid realtime snapshot")
+	}
+	out := make([]byte, len(header), min(maxMsgpDetailsBytes, size))
+	copy(out, header)
 	out = msgp.AppendInt(out, stored.TimeoutDurationMinutes)
 	out = msgp.AppendBytes(out, timetable)
 	out, err := d.MarshalMsg(out)
+	if err == nil && rail != nil {
+		out, err = rail.MarshalMsg(out)
+	}
 	if len(out) > maxMsgpDetailsBytes {
-		return nil, fmt.Errorf("snapshot too large")
+		return nil, fmt.Errorf("realtime snapshot exceeds Redis string limit")
 	}
 	return out, err
 }
 func supportedDetails(raw []byte) bool {
-	return len(raw) <= maxReadMsgpDetailsBytes && (bytes.HasPrefix(raw, []byte(msgpDetailsHeader)) || bytes.HasPrefix(raw, []byte(msgpRailDetailsHeader)))
+	return len(raw) <= maxMsgpDetailsBytes && (bytes.HasPrefix(raw, []byte(msgpDetailsHeader)) || bytes.HasPrefix(raw, []byte(msgpRailDetailsHeader)))
 }
 func decodeMsgpDetails(raw []byte) (*storedRealtimeJourney, []byte, error) {
 	if !supportedDetails(raw) {
@@ -151,7 +202,11 @@ func encodeMsgpTimetable(journey *storedJourney) ([]byte, error) {
 	if p.invalid {
 		return nil, fmt.Errorf("invalid snapshot timetable")
 	}
-	return d.MarshalMsg(make([]byte, 0, d.Msgsize()))
+	out, err := d.MarshalMsg(make([]byte, 0, min(d.Msgsize(), maxMsgpDetailsBytes)))
+	if len(out) > maxMsgpDetailsBytes {
+		return nil, fmt.Errorf("timetable exceeds Redis string limit")
+	}
+	return out, err
 }
 
 // decodeMsgpDetailsTimeout reads the prefix without decoding stop data.
@@ -207,7 +262,7 @@ func (p *queuePacker) packstoredRealtimeJourney(v storedRealtimeJourney) wire.St
 	o.StopsSet = v.Stops != nil
 	if o.StopsSet {
 		o.Stops = make(map[string]*wire.StoredRealtimeStop, len(v.Stops))
-		for k, z := range v.Stops {
+		for k, z := range cacheMapEntries(v.Stops) {
 			key := p.text(k)
 			if z == nil {
 				o.Stops[key] = nil
@@ -225,7 +280,7 @@ func (p *queuePacker) packstoredRealtimeJourney(v storedRealtimeJourney) wire.St
 	o.VehicleRefObservedAtSet = v.VehicleRefObservedAt != nil
 	if o.VehicleRefObservedAtSet {
 		o.VehicleRefObservedAt = make(map[string]wire.WireTime, len(v.VehicleRefObservedAt))
-		for k, z := range v.VehicleRefObservedAt {
+		for k, z := range cacheMapEntries(v.VehicleRefObservedAt) {
 			o.VehicleRefObservedAt[p.text(k)] = p.clock(z)
 		}
 	}
@@ -233,7 +288,7 @@ func (p *queuePacker) packstoredRealtimeJourney(v storedRealtimeJourney) wire.St
 	o.Cancelled = v.Cancelled
 	o.SuppressFromDepartures = v.SuppressFromDepartures
 	o.SuppressFromDepartureDatesSet = v.SuppressFromDepartureDates != nil
-	o.SuppressFromDepartureDates = v.SuppressFromDepartureDates
+	o.SuppressFromDepartureDates = p.texts(v.SuppressFromDepartureDates)
 	o.ReplacedByJourneyRef = p.text(v.ReplacedByJourneyRef)
 	if v.Occupancy != nil {
 		z := p.packRealtimeJourneyOccupancy(*v.Occupancy)
@@ -359,7 +414,7 @@ func (p *queuePacker) packstoredJourney(v storedJourney) wire.StoredJourney {
 	o.TrackRef = p.text(v.TrackRef)
 	o.DestinationDisplay = p.text(v.DestinationDisplay)
 	o.ReplacesJourneyRefsSet = v.ReplacesJourneyRefs != nil
-	o.ReplacesJourneyRefs = v.ReplacesJourneyRefs
+	o.ReplacesJourneyRefs = p.texts(v.ReplacesJourneyRefs)
 	o.ScheduleAmendmentRef = p.text(v.ScheduleAmendmentRef)
 	o.CallsSet = v.Calls != nil
 	if o.CallsSet {
@@ -429,7 +484,7 @@ func (p *queuePacker) packstoredJourneyCall(v storedJourneyCall) wire.StoredJour
 	o.DestinationDisplay = p.text(v.DestinationDisplay)
 	o.TrackRef = p.text(v.TrackRef)
 	o.PassingPathSet = v.PassingPath != nil
-	o.PassingPath = v.PassingPath
+	o.PassingPath = p.texts(v.PassingPath)
 	return o
 }
 func unpackstoredJourneyCall(v wire.StoredJourneyCall) storedJourneyCall {

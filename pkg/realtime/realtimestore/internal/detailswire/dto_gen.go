@@ -509,7 +509,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 15
 	o = append(o, 0x9f)
-	if len(z.Trains) > 65536 {
+	if len(z.Trains) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Trains)))
@@ -521,7 +521,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.TrainsSet)
-	if len(z.Formations) > 65536 {
+	if len(z.Formations) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Formations)))
@@ -533,7 +533,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.FormationsSet)
-	if len(z.Seating) > 65536 {
+	if len(z.Seating) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Seating)))
@@ -542,7 +542,7 @@ func (z *JourneyDetailedRail) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendBool(o, z.SeatingSet)
 	o = msgp.AppendBool(o, z.SleeperAvailable)
-	if len(z.Sleepers) > 65536 {
+	if len(z.Sleepers) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Sleepers)))
@@ -758,7 +758,7 @@ func (z *Location) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 3
 	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.Type)
-	if len(z.Coordinates) > 65536 {
+	if len(z.Coordinates) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Coordinates)))
@@ -950,7 +950,7 @@ func (z *RailCarriage) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Label)
 	o = msgp.AppendString(o, z.CarriageType)
 	o = msgp.AppendString(o, z.VehicleRole)
-	if len(z.SeatingClasses) > 65536 {
+	if len(z.SeatingClasses) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.SeatingClasses)))
@@ -958,7 +958,7 @@ func (z *RailCarriage) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, z.SeatingClasses[za0001])
 	}
 	o = msgp.AppendBool(o, z.SeatingClassesSet)
-	if len(z.Toilets) > 65536 {
+	if len(z.Toilets) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Toilets)))
@@ -1319,7 +1319,7 @@ func (z *RailTrain) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.ValidUntil)
 	o = msgp.AppendString(o, z.ValidFromStopRef)
 	o = msgp.AppendString(o, z.ValidUntilStopRef)
-	if len(z.AllocationWindows) > 65536 {
+	if len(z.AllocationWindows) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.AllocationWindows)))
@@ -1337,7 +1337,7 @@ func (z *RailTrain) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.PowerType)
 	o = msgp.AppendString(o, z.FleetID)
 	o = msgp.AppendInt(o, z.TrainLength)
-	if len(z.Carriages) > 65536 {
+	if len(z.Carriages) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Carriages)))
@@ -1662,7 +1662,7 @@ func (z *RailTrainFormation) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 4
 	o = append(o, 0x94)
-	if len(z.Trains) > 65536 {
+	if len(z.Trains) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Trains)))
@@ -1674,7 +1674,7 @@ func (z *RailTrainFormation) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.TrainsSet)
-	if len(z.AllocationWindows) > 65536 {
+	if len(z.AllocationWindows) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.AllocationWindows)))
@@ -2033,7 +2033,7 @@ func (z *StoredJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.DepartureTimezone)
 	o = msgp.AppendString(o, z.TrackRef)
 	o = msgp.AppendString(o, z.DestinationDisplay)
-	if len(z.ReplacesJourneyRefs) > 65536 {
+	if len(z.ReplacesJourneyRefs) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.ReplacesJourneyRefs)))
@@ -2042,7 +2042,7 @@ func (z *StoredJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	}
 	o = msgp.AppendBool(o, z.ReplacesJourneyRefsSet)
 	o = msgp.AppendString(o, z.ScheduleAmendmentRef)
-	if len(z.Calls) > 65536 {
+	if len(z.Calls) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Calls)))
@@ -2272,7 +2272,7 @@ func (z *StoredJourneyCall) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendInt(o, z.Departure.Offset)
 	}
 	o = msgp.AppendString(o, z.Platform)
-	if len(z.Activity) > 65536 {
+	if len(z.Activity) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Activity)))
@@ -2285,7 +2285,7 @@ func (z *StoredJourneyCall) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt(o, z.Distance)
 	o = msgp.AppendString(o, z.DestinationDisplay)
 	o = msgp.AppendString(o, z.TrackRef)
-	if len(z.PassingPath) > 65536 {
+	if len(z.PassingPath) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.PassingPath)))
@@ -2563,7 +2563,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 41
 	o = append(o, 0xdc, 0x0, 0x29)
 	o = msgp.AppendString(o, z.PrimaryIdentifier)
-	if len(z.OtherIdentifiers) > 65536 {
+	if len(z.OtherIdentifiers) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.OtherIdentifiers)))
@@ -2618,7 +2618,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.DepartedStopRef)
 	o = msgp.AppendString(o, z.NextStopRef)
 	o = msgp.AppendInt(o, z.NextStopIndex)
-	if len(z.Stops) > 65536 {
+	if len(z.Stops) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.Stops)))
@@ -2638,7 +2638,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendInt64(o, z.Offset)
 	o = msgp.AppendString(o, z.Reliability)
 	o = msgp.AppendString(o, z.VehicleRef)
-	if len(z.VehicleRefs) > 65536 {
+	if len(z.VehicleRefs) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.VehicleRefs)))
@@ -2647,7 +2647,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 		o = msgp.AppendString(o, za0006)
 	}
 	o = msgp.AppendBool(o, z.VehicleRefsSet)
-	if len(z.VehicleRefObservedAt) > 65536 {
+	if len(z.VehicleRefObservedAt) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.VehicleRefObservedAt)))
@@ -2662,7 +2662,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.VehicleRegistration)
 	o = msgp.AppendBool(o, z.Cancelled)
 	o = msgp.AppendBool(o, z.SuppressFromDepartures)
-	if len(z.SuppressFromDepartureDates) > 65536 {
+	if len(z.SuppressFromDepartureDates) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.SuppressFromDepartureDates)))
@@ -2690,7 +2690,7 @@ func (z *StoredRealtimeJourney) MarshalMsg(b []byte) (o []byte, err error) {
 	o = append(o, 0x92)
 	o = msgp.AppendTime(o, z.DarwinFormationLoadingObservedAt.At)
 	o = msgp.AppendInt(o, z.DarwinFormationLoadingObservedAt.Offset)
-	if len(z.DarwinFormationLoadingLocationByFID) > 65536 {
+	if len(z.DarwinFormationLoadingLocationByFID) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.DarwinFormationLoadingLocationByFID)))

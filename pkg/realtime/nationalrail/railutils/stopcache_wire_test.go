@@ -62,8 +62,15 @@ func setupRailStopRedis(t *testing.T) (*miniredis.Miniredis, *StopCache) {
 func TestRailStopCacheMixedFormatsAreEquivalent(t *testing.T) {
 	server, cache := setupRailStopRedis(t)
 	stop := fixtureRailStop()
-	legacy := encodeRailStopCache(stop, false)
-	binary := encodeRailStopCache(stop, true)
+	legacyBytes, err := json.Marshal(stop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := string(legacyBytes)
+	binary, err := encodeRailStopCache(stop)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !json.Valid([]byte(legacy)) || !strings.HasPrefix(binary, railStopHeader) || json.Valid([]byte(binary)) {
 		t.Fatal("expected JSON and generated MessagePack wire formats")
 	}
@@ -124,20 +131,27 @@ func TestRailStopCacheColdReadsPreserveBindingAndPolicy(t *testing.T) {
 	})
 }
 
-func TestRailStopUnsupportedValuesRemainLegacy(t *testing.T) {
+func TestRailStopExpandedCoverage(t *testing.T) {
+	zero := time.Date(2025, 1, 1, 12, 21, 0, 4, time.FixedZone("fixture", -5*3600))
 	populated := fixtureRailStop()
-	populated.Services = []*ctdf.Service{{PrimaryIdentifier: "extra"}}
-	if got := encodeRailStopCache(populated, true); !json.Valid([]byte(got)) {
-		t.Fatal("hydrated relations must stay on the complete JSON path")
+	populated.Services = []*ctdf.Service{nil, {PrimaryIdentifier: "extra", CreationDateTime: zero, OtherIdentifiers: []string{}, Routes: []ctdf.Route{{Origin: "start", Destination: "end"}}, StopNameOverrides: map[string]string{}, DataSource: populated.DataSource}}
+	populated.PrimaryName = "invalid\xffUTF-8"
+	raw, err := encodeRailStopCache(populated)
+	if err != nil || !strings.HasPrefix(raw, railStopWithServicesHeader) {
+		t.Fatalf("expanded encode: %v", err)
 	}
-	invalid := fixtureRailStop()
-	invalid.AccessibilityPathways[0].LengthMetres = math.Inf(1)
-	if got := encodeRailStopCache(invalid, true); got != encodeRailStopCache(invalid, false) {
-		t.Fatal("unsupported numeric data changed prior marshal-failure behavior")
+	got, _ := json.Marshal(decodeRailStopCache(raw))
+	legacy, _ := json.Marshal(populated)
+	var legacyStop ctdf.Stop
+	if err := json.Unmarshal(legacy, &legacyStop); err != nil {
+		t.Fatal(err)
 	}
-	invalid = fixtureRailStop()
-	invalid.PrimaryName = "invalid\xffUTF-8"
-	if got := encodeRailStopCache(invalid, true); got != encodeRailStopCache(invalid, false) {
-		t.Fatal("unsupported UTF-8 changed prior JSON substitution behavior")
+	want, _ := json.Marshal(&legacyStop)
+	if !bytes.Equal(want, got) {
+		t.Fatalf("changed stop: %s != %s", got, want)
+	}
+	populated.AccessibilityPathways[0].LengthMetres = math.Inf(1)
+	if _, err = encodeRailStopCache(populated); err == nil {
+		t.Fatal("invalid numeric accepted")
 	}
 }

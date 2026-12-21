@@ -590,7 +590,7 @@ func (z *Location) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 3
 	o = append(o, 0x93)
 	o = msgp.AppendString(o, z.Type)
-	if len(z.Coordinates) > 65536 {
+	if len(z.Coordinates) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Coordinates)))
@@ -872,7 +872,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 21
 	o = append(o, 0xdc, 0x0, 0x15)
 	o = msgp.AppendString(o, z.PrimaryIdentifier)
-	if len(z.OtherIdentifiers) > 65536 {
+	if len(z.OtherIdentifiers) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.OtherIdentifiers)))
@@ -905,7 +905,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 			return
 		}
 	}
-	if len(z.AccessibilityPathways) > 65536 {
+	if len(z.AccessibilityPathways) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.AccessibilityPathways)))
@@ -916,7 +916,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 			return
 		}
 	}
-	if len(z.TransportTypes) > 65536 {
+	if len(z.TransportTypes) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.TransportTypes)))
@@ -934,7 +934,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 		}
 	}
 	o = msgp.AppendBool(o, z.Active)
-	if len(z.Associations) > 65536 {
+	if len(z.Associations) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Associations)))
@@ -948,7 +948,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 			o = msgp.AppendString(o, z.Associations[za0004].AssociatedIdentifier)
 		}
 	}
-	if len(z.Platforms) > 65536 {
+	if len(z.Platforms) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Platforms)))
@@ -963,7 +963,7 @@ func (z *RailStop) MarshalMsg(b []byte) (o []byte, err error) {
 			}
 		}
 	}
-	if len(z.Entrances) > 65536 {
+	if len(z.Entrances) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Entrances)))
@@ -1422,7 +1422,7 @@ func (z *StopService) MarshalMsg(b []byte) (o []byte, err error) {
 	// array header, size 20
 	o = append(o, 0xdc, 0x0, 0x14)
 	o = msgp.AppendString(o, z.PrimaryIdentifier)
-	if len(z.OtherIdentifiers) > 65536 {
+	if len(z.OtherIdentifiers) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.OtherIdentifiers)))
@@ -1445,7 +1445,7 @@ func (z *StopService) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.Website)
 	o = msgp.AppendString(o, z.NetworkRef)
 	o = msgp.AppendString(o, z.OperatorRef)
-	if len(z.Routes) > 65536 {
+	if len(z.Routes) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Routes)))
@@ -1460,7 +1460,7 @@ func (z *StopService) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.AppendString(o, z.SecondaryBrandColour)
 	o = msgp.AppendString(o, z.BrandIcon)
 	o = msgp.AppendString(o, z.BrandDisplayMode)
-	if len(z.StopNameOverrides) > 65536 {
+	if len(z.StopNameOverrides) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendMapHeader(o, uint32(len(z.StopNameOverrides)))
@@ -1725,7 +1725,7 @@ func (z *StopServices) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 1
 	o = append(o, 0x91)
-	if len(z.Services) > 65536 {
+	if len(z.Services) > 512<<20 {
 		return nil, msgp.ErrShortBytes
 	}
 	o = msgp.AppendArrayHeader(o, uint32(len(z.Services)))

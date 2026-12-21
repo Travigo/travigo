@@ -44,7 +44,9 @@ func (s *StopCache) Get(identifier string) *ctdf.Stop {
 	// then skip that location after the database has recovered. Negative-cache only
 	// confirmed absence, use a shorter bounded expiry, and propagate transient
 	// failures into the consumer's retry/backpressure path instead of acknowledging.
-	s.Cache.Set(context.Background(), identifier, encodeRailStopCache(stop, true))
+	if raw, err := encodeRailStopCache(stop); err == nil {
+		s.Cache.Set(context.Background(), identifier, raw)
+	}
 
 	return stop
 }

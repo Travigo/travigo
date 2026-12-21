@@ -23,9 +23,9 @@ maps = r"(?m)^([ \t]*)(z\.\w+ = make\(map\[[^,\n]+), (zb\d+)\)$"
 s, nmap = re.subn(maps,r"\1if uint64(\3)*2 > uint64(len(bts)) { return nil, msgp.ErrShortBytes }\n\1\2, min(\3, maxInitialItems))",s)
 if not expected or expected != arrays + nmap:
     sys.exit(f"unguarded cache collection: {expected} allocations, {arrays} slices and {nmap} maps")
-# During reader-first rollout, preserve the existing writer collection ceiling.
+# A valid Redis value cannot contain more than 512 MiB elements; guard uint32 conversions on encode.
 pattern = r"(?m)^([ \t]*)(o = msgp.Append(?:Array|Map)Header\(o, uint32\(len\((z\.[^\n]+?)\)\)\))$"
-s, encodes = re.subn(pattern,r"\1if len(\3) > 65536 { return nil, msgp.ErrShortBytes }\n\1\2",s)
+s, encodes = re.subn(pattern,r"\1if len(\3) > 512<<20 { return nil, msgp.ErrShortBytes }\n\1\2",s)
 if encodes != expected:
     sys.exit("unexpected cache collection encoder")
 p.write_text(s)

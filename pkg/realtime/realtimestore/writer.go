@@ -261,7 +261,7 @@ func SaveRealtimeJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJour
 	previousRealtimeJourney, previousRealtimeJourneyKnown := previousRealtimeJourneyForEvents(ctx, realtimeJourney.PrimaryIdentifier)
 
 	storedRealtimeJourney := storedRealtimeJourneyFromCTDF(realtimeJourney)
-	realtimeJourneyJSON, err := encodeFullDetails(storedRealtimeJourney)
+	realtimeJourneyData, err := encodeFullDetails(storedRealtimeJourney)
 	if err != nil {
 		return err
 	}
@@ -273,11 +273,11 @@ func SaveRealtimeJourney(ctx context.Context, realtimeJourney *ctdf.RealtimeJour
 	_, err = redis_client.Client.Pipelined(ctx, func(pipe redis.Pipeliner) error {
 		key := realtimeJourneyDetailsKey(realtimeJourney.PrimaryIdentifier)
 		if observation.run == "" {
-			pipe.Set(ctx, key, realtimeJourneyJSON, timeoutDuration)
+			pipe.Set(ctx, key, realtimeJourneyData, timeoutDuration)
 		} else {
 			keys := append([]string{key}, observation.keys()...)
 			dailyStatsResult = saveRealtimeJourneyWithDailyStatsScript.Eval(ctx, pipe, keys,
-				realtimeJourneyJSON, int64(timeoutDuration/time.Second), observation.expires, observation.run, observation.service)
+				realtimeJourneyData, int64(timeoutDuration/time.Second), observation.expires, observation.run, observation.service)
 		}
 		queueRealtimeJourneyMappings(ctx, pipe, realtimeJourney, timeoutDuration)
 		return nil
@@ -408,48 +408,24 @@ func SaveVehicleTrackerSnapshot(ctx context.Context, snapshot *RealtimeJourneySn
 }
 
 func encodeFullDetails(stored *storedRealtimeJourney) ([]byte, error) {
-	if timetable, err := encodeMsgpTimetable(stored.Journey); err == nil {
-		without := *stored
-		without.Journey = nil
-		if data, err := encodeMsgpDetails(&without, timetable); err == nil {
-			return data, nil
-		}
-	}
-	return json.Marshal(stored)
+	return encodeMsgpDetails(stored, nil)
 }
 
 func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSchedule) ([]byte, error) {
-	// A later writer can emit inline rail during a rolling upgrade. Preserve the rail and timetable
-	// while writing this revision's original JSON-compatible representation.
+	stored := storedRealtimeJourneyWithoutSchedule(snapshot.Journey)
+	// The current storage model owns rail allocation/loading in sidecars. Never
+	// copy a hydrated sidecar into details, but retain rail already present in
+	// a historical details record when tracker or merge rewrites that record.
 	if bytes.HasPrefix(snapshot.raw, []byte(msgpRailDetailsHeader)) || (snapshot.previous != nil && !isMsgpDetails(snapshot.raw) && !reflect.ValueOf(&snapshot.previous.DetailedRailInformation).Elem().IsZero()) {
-		stored := storedRealtimeJourneyFromCTDF(snapshot.Journey)
 		rail := snapshot.Journey.DetailedRailInformation
 		stored.DetailedRail = &rail
-		return encodeFullDetails(stored)
 	}
 	journey := snapshot.Journey.Journey
-	if schedule == nil || journey == nil || journey.PrimaryIdentifier != schedule.timetable.PrimaryIdentifier ||
-		journey.PrimaryIdentifier == snapshot.identifier || !journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {
-		return encodeFullDetails(storedRealtimeJourneyFromCTDF(snapshot.Journey))
+	if schedule != nil && len(schedule.encodedMsgp) != 0 && journey != nil && journey.PrimaryIdentifier == schedule.timetable.PrimaryIdentifier && journey.PrimaryIdentifier != snapshot.identifier && journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {
+		return encodeMsgpDetails(stored, schedule.encodedMsgp)
 	}
-
-	stored := storedRealtimeJourneyWithoutSchedule(snapshot.Journey)
-	if len(schedule.encodedMsgp) != 0 {
-		if data, err := encodeMsgpDetails(stored, schedule.encodedMsgp); err == nil {
-			return data, nil
-		} else {
-			// A binary encoding failure must not lose an otherwise valid update.
-			log.Debug().Err(err).Msg("Using JSON for unsupported tracker details")
-		}
-	}
-	encoded, err := schedule.jsonTimetable()
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(storedTrackerSnapshot{
-		storedRealtimeJourney: stored,
-		Timetable:             encoded,
-	})
+	stored.Journey = storedJourneyFromCTDF(journey, snapshot.identifier)
+	return encodeFullDetails(stored)
 }
 
 // SaveRealtimeJourneyMerged retries a full-record update from a snapshot

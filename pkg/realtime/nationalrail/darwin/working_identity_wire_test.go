@@ -2,6 +2,7 @@ package darwin
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"os/exec"
@@ -19,7 +20,7 @@ func TestDarwinIdentityBothFormatsResolveTheSameDatedRun(t *testing.T) {
 	identity := darwinWorkingIdentity{WorkingRun: realtimestore.WorkingRun{Ref: "journey", Date: "2026-12-16"}, RID: "run", UID: "P00001"}
 	now := time.Date(2026, 12, 16, 10, 40, 2, 1234567, time.UTC)
 	for _, binary := range []bool{false, true} {
-		raw, err := encodeDarwinIdentityPayload(identity, binary)
+		raw, err := identityFixture(identity, binary)
 		if err != nil || strings.HasPrefix(string(raw), darwinIdentityHeader) != binary {
 			t.Fatalf("encode binary=%t: %q, %v", binary, raw, err)
 		}
@@ -80,7 +81,7 @@ func TestDarwinIdentityMixedWirePreservesNewerWinsAndProjection(t *testing.T) {
 	now := time.Now().UTC()
 	save := func(value darwinWorkingIdentity, binary bool, at time.Time, ttl int, want int) {
 		t.Helper()
-		raw, err := encodeDarwinIdentityPayload(value, binary)
+		raw, err := identityFixture(value, binary)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,5 +139,24 @@ func TestDarwinIdentityWriterStoresMessagePack(t *testing.T) {
 	}
 	if got := decodeDarwinWorkingIdentity(raw, rid); got.run.Ref != "journey" || !got.version.Equal(now) {
 		t.Fatalf("production write was not readable: %+v", got)
+	}
+}
+
+func identityFixture(v darwinWorkingIdentity, binary bool) ([]byte, error) {
+	if !binary {
+		return json.Marshal(v)
+	}
+	return encodeDarwinIdentityPayload(v)
+}
+
+func TestLargeDarwinIdentityRemainsBinary(t *testing.T) {
+	id := darwinWorkingIdentity{WorkingRun: realtimestore.WorkingRun{Ref: strings.Repeat("x", 16<<10)}, RID: "foo", UID: "invalid\xff"}
+	b, e := encodeDarwinIdentityPayload(id)
+	if e != nil || !strings.HasPrefix(string(b), darwinIdentityHeader) {
+		t.Fatalf("encode: %v", e)
+	}
+	x, e := decodeDarwinIdentityPayload(string(b))
+	if e != nil || x.Ref != id.Ref || x.UID != "invalid�" {
+		t.Fatalf("decode: %v", e)
 	}
 }

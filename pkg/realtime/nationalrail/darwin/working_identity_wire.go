@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
@@ -12,19 +11,14 @@ import (
 
 const darwinIdentityFamily = "TVRI"
 const darwinIdentityHeader = darwinIdentityFamily + "\x01"
-const maxDarwinIdentityBytes = 16 << 10
 
-func encodeDarwinIdentityPayload(identity darwinWorkingIdentity, binary bool) ([]byte, error) {
-	// If any string requires JSON's legacy invalid-UTF-8 substitution or
-	// the payload is unexpectedly large, keep the original writer.
-	if binary && utf8.ValidString(identity.Ref) && utf8.ValidString(identity.Date) &&
-		utf8.ValidString(identity.RID) && utf8.ValidString(identity.UID) {
-		wire := cachewire.DarwinIdentity{Ref: identity.Ref, Date: identity.Date, RID: identity.RID, UID: identity.UID}
-		if wire.Msgsize()+len(darwinIdentityHeader) <= maxDarwinIdentityBytes {
-			return wire.MarshalMsg([]byte(darwinIdentityHeader))
-		}
+func encodeDarwinIdentityPayload(id darwinWorkingIdentity) ([]byte, error) {
+	w := cachewire.DarwinIdentity{Ref: cachewire.Text(id.Ref), Date: cachewire.Text(id.Date), RID: cachewire.Text(id.RID), UID: cachewire.Text(id.UID)}
+	out, err := w.MarshalMsg([]byte(darwinIdentityHeader))
+	if len(out) > cachewire.MaxPayloadBytes-len(darwinTimestampLayout) {
+		return nil, fmt.Errorf("Darwin identity exceeds Redis string limit")
 	}
-	return json.Marshal(identity)
+	return out, err
 }
 
 func decodeDarwinIdentityPayload(raw string) (darwinWorkingIdentity, error) {

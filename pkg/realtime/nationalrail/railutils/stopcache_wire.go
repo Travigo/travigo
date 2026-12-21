@@ -3,7 +3,9 @@ package railutils
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,28 +17,57 @@ import (
 const railStopFamily = "TVRS"
 const railStopHeader = railStopFamily + "\x01"
 const railStopWithServicesHeader = railStopFamily + "\x02"
-const maxLegacyStopWriteBytes = 4 << 20
 const missingRailStop = "N/A"
 
-func encodeRailStopCache(stop *ctdf.Stop, binary bool) string {
+func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
 	if stop == nil {
-		return missingRailStop
+		return missingRailStop, nil
 	}
-	// Services is not a BSON field of Stop. If a caller ever supplies a
-	// hydrated service, preserve it through the complete legacy codec.
-	if binary && len(stop.Services) == 0 && validStopClock(stop.CreationDateTime) && validStopClock(stop.ModificationDateTime) {
-		wire := packRailStop(stop)
-		if validRailStop(&wire) {
-			out, err := wire.MarshalMsg(make([]byte, 0, min(wire.Msgsize(), maxLegacyStopWriteBytes)))
-			if err == nil && len(out)+len(railStopHeader) <= maxLegacyStopWriteBytes {
-				return railStopHeader + string(out)
+	if !validStopClock(stop.CreationDateTime) || !validStopClock(stop.ModificationDateTime) {
+		return "", fmt.Errorf("invalid rail stop timestamp")
+	}
+	w := packRailStop(stop)
+	if !validRailStop(&w) {
+		// Exceptionally a source string is not UTF-8. Canonicalize the affected
+		// fields as legacy readers saw them. No JSON is stored in Redis.
+		b, err := json.Marshal(stop)
+		if err != nil {
+			return "", err
+		}
+		var clean ctdf.Stop
+		if err = json.Unmarshal(b, &clean); err != nil {
+			return "", err
+		}
+		w = packRailStop(&clean)
+	}
+	header := railStopHeader
+	if len(stop.Services) > 0 {
+		header = railStopWithServicesHeader
+	}
+	out := append(make([]byte, 0, len(header)+w.Msgsize()), header...)
+	out, err := w.MarshalMsg(out)
+	if err != nil {
+		return "", err
+	}
+	if len(stop.Services) > 0 {
+		v := cachewire.StopServices{Services: make([]*cachewire.StopService, len(stop.Services))}
+		for i, svc := range stop.Services {
+			if svc != nil {
+				v.Services[i], err = packStopService(svc)
+				if err != nil {
+					return "", err
+				}
 			}
 		}
+		out, err = v.MarshalMsg(out)
+		if err != nil {
+			return "", err
+		}
 	}
-	// Preserve the old positive cache path (including an empty value on
-	// marshal failure) for records the binary codec cannot represent.
-	data, _ := json.Marshal(stop)
-	return string(data)
+	if len(out) > cachewire.MaxPayloadBytes {
+		return "", fmt.Errorf("rail stop exceeds Redis string limit")
+	}
+	return string(out), nil
 }
 
 func decodeRailStopCache(raw string) *ctdf.Stop {
@@ -298,6 +329,45 @@ func validRailAccessibility(profile *cachewire.Accessibility) bool {
 	)
 }
 
+func packStopService(s *ctdf.Service) (*cachewire.StopService, error) {
+	if !validStopClock(s.CreationDateTime) || !validStopClock(s.ModificationDateTime) {
+		return nil, fmt.Errorf("invalid service clock")
+	}
+	w := &cachewire.StopService{
+		PrimaryIdentifier:    cachewire.Text(s.PrimaryIdentifier),
+		ServiceName:          cachewire.Text(s.ServiceName),
+		Description:          cachewire.Text(s.Description),
+		Website:              cachewire.Text(s.Website),
+		NetworkRef:           cachewire.Text(s.NetworkRef),
+		OperatorRef:          cachewire.Text(s.OperatorRef),
+		BrandColour:          cachewire.Text(s.BrandColour),
+		SecondaryBrandColour: cachewire.Text(s.SecondaryBrandColour),
+		BrandIcon:            cachewire.Text(s.BrandIcon),
+		BrandDisplayMode:     cachewire.Text(s.BrandDisplayMode),
+		CreationDateTime:     s.CreationDateTime.Format(time.RFC3339Nano),
+		ModificationDateTime: s.ModificationDateTime.Format(time.RFC3339Nano),
+		TransportType:        ctdf.TransportType(cachewire.Text(string(s.TransportType))),
+		IdentifiersSet:       s.OtherIdentifiers != nil,
+		RoutesSet:            s.Routes != nil,
+		OverridesSet:         s.StopNameOverrides != nil,
+	}
+	if ds := s.DataSource; ds != nil {
+		w.DataSource = &cachewire.DataSource{OriginalFormat: cachewire.Text(ds.OriginalFormat), ProviderName: cachewire.Text(ds.ProviderName), ProviderID: cachewire.Text(ds.ProviderID), DatasetID: cachewire.Text(ds.DatasetID), Timestamp: cachewire.Text(ds.Timestamp)}
+	}
+	for _, id := range s.OtherIdentifiers {
+		w.OtherIdentifiers = append(w.OtherIdentifiers, cachewire.Text(id))
+	}
+	for _, r := range s.Routes {
+		w.Routes = append(w.Routes, cachewire.ServiceRoute{Origin: cachewire.Text(r.Origin), Destination: cachewire.Text(r.Destination), Description: cachewire.Text(r.Description)})
+	}
+	if w.OverridesSet {
+		w.StopNameOverrides = make(map[string]string, len(s.StopNameOverrides))
+		for _, k := range slices.Sorted(maps.Keys(s.StopNameOverrides)) {
+			w.StopNameOverrides[cachewire.Text(k)] = cachewire.Text(s.StopNameOverrides[k])
+		}
+	}
+	return w, nil
+}
 func unpackStopService(w *cachewire.StopService) (*ctdf.Service, error) {
 	s := &ctdf.Service{
 		PrimaryIdentifier:    w.PrimaryIdentifier,

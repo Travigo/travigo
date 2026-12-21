@@ -3,8 +3,10 @@ package vehicletracker
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"math"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,12 +83,36 @@ func TestVehicleHistoryMessagePackMigration(t *testing.T) {
 
 func TestVehicleHistoryMessagePackInvalidValues(t *testing.T) {
 	h := vehicleJourneyHistory{JourneyID: "test", RecordedAt: time.Now().UTC(), Progress: math.NaN()}
-	if _, err := encodeVehicleHistory(h, true); err == nil {
+	if _, err := encodeVehicleHistory(h); err == nil {
 		t.Fatal("NaN accepted")
 	}
 	for _, raw := range []string{"TVVH", "TVVH\x01", "TVVH\x012026-12-16T20:44:03Z\n", "TVVH\x01invalid\n"} {
 		if err := decodeVehicleHistory([]byte(raw), &h); err == nil {
 			t.Fatalf("accepted malformed binary %q", raw)
 		}
+	}
+}
+
+func storeVehicleJourneyHistoryWithFormat(ctx context.Context, key string, at time.Time, id string, progress float64, block string, binary bool) {
+	if binary {
+		storeVehicleJourneyHistory(ctx, key, at, id, progress, block)
+		return
+	}
+	raw, err := json.Marshal(vehicleJourneyHistory{JourneyID: id, Progress: progress, Block: block, RecordedAt: at.UTC()})
+	if err != nil {
+		panic(err)
+	}
+	saveHistoryValue(ctx, key, at, raw)
+}
+
+func TestLargeVehicleHistoryRemainsBinary(t *testing.T) {
+	h := vehicleJourneyHistory{RecordedAt: time.Now().UTC(), Block: strings.Repeat("x", 1<<20), JourneyID: "invalid\xff"}
+	b, e := encodeVehicleHistory(h)
+	if e != nil || !bytes.HasPrefix(b, []byte(vehicleHistoryVersion)) {
+		t.Fatalf("encode: %v", e)
+	}
+	var x vehicleJourneyHistory
+	if e = decodeVehicleHistory(b, &x); e != nil || x.Block != h.Block || x.JourneyID != "invalid�" {
+		t.Fatalf("decode: %v", e)
 	}
 }

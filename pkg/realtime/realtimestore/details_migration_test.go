@@ -111,8 +111,11 @@ func TestRealtimeDetailsMixedMigrationPreservesCASAndTTL(t *testing.T) {
 	} else if err := client.Set(ctx, realtimeJourneyDetailsKey(legacy.PrimaryIdentifier), raw, time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
-	prepared := prepareTrackerSchedule(run.Journey, false)
-	compact, err := json.Marshal(storedTrackerSnapshot{storedRealtimeJourney: storedRealtimeJourneyWithoutSchedule(run), Timetable: prepared.encoded})
+	prepared, err := json.Marshal(storedJourneyFromCTDF(run.Journey, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := json.Marshal(storedTrackerSnapshot{storedRealtimeJourney: storedRealtimeJourneyWithoutSchedule(run), Timetable: prepared})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,10 +130,10 @@ func TestRealtimeDetailsMixedMigrationPreservesCASAndTTL(t *testing.T) {
 		t.Fatal("legacy fixture did not leave compact JSON")
 	}
 	binarySchedule := PrepareTrackerSchedule(run.Journey)
-	if len(binarySchedule.encodedMsgp) == 0 || len(binarySchedule.encoded) != 0 || binarySchedule.EncodedSize() != cap(binarySchedule.encodedMsgp) {
+	if len(binarySchedule.encodedMsgp) == 0 || binarySchedule.EncodedSize() != cap(binarySchedule.encodedMsgp) {
 		t.Fatal("eligible prepared bus timetable is missing its counted binary form")
 	}
-	jsonSchedule := prepareTrackerSchedule(run.Journey, false)
+	jsonSchedule := &TrackerSchedule{timetable: run.Journey} // Older/non-prepared reader fixture.
 	if len(jsonSchedule.encodedMsgp) != 0 {
 		t.Fatal("off mode prepared a binary writer")
 	}
@@ -249,7 +252,7 @@ func TestRealtimeDetailsBinaryTimetableRevisionAndAllTransportModes(t *testing.T
 	ctx := t.Context()
 	now := time.Now().UTC()
 	run := migrationDetailsFixture("binary-revision", now)
-	original := prepareTrackerSchedule(run.Journey, true)
+	original := PrepareTrackerSchedule(run.Journey)
 	if len(original.encodedMsgp) == 0 {
 		t.Fatal("expected binary timetable")
 	}
@@ -266,7 +269,7 @@ func TestRealtimeDetailsBinaryTimetableRevisionAndAllTransportModes(t *testing.T
 	updated.ModificationDateTime = updated.ModificationDateTime.Add(time.Minute)
 	updated.Calls = append([]ctdf.JourneyCall(nil), run.Journey.Calls...)
 	updated.Calls[0].Departure = updated.Calls[0].Departure.Add(time.Minute)
-	next := prepareTrackerSchedule(&updated, true)
+	next := PrepareTrackerSchedule(&updated)
 	previous, err := FindForVehicleTrackerUpdate(ctx, run.PrimaryIdentifier, next)
 	if err != nil || !previous.previous.Journey.Calls[0].Departure.Equal(run.Journey.Calls[0].Departure) {
 		t.Fatalf("mismatched revision replaced old timetable during read: %+v %v", previous, err)
@@ -299,7 +302,7 @@ func TestRealtimeDetailsBinaryTimetableRevisionAndAllTransportModes(t *testing.T
 				t.Fatal(err)
 			}
 			snapshot.Journey = run
-			if err := SaveVehicleTrackerSnapshot(t.Context(), snapshot, prepareTrackerSchedule(run.Journey, true)); err != nil {
+			if err := SaveVehicleTrackerSnapshot(t.Context(), snapshot, PrepareTrackerSchedule(run.Journey)); err != nil {
 				t.Fatal(err)
 			}
 			raw, err := redis_client.Client.Get(t.Context(), realtimeJourneyDetailsKey(tc.name)).Bytes()
@@ -307,5 +310,92 @@ func TestRealtimeDetailsBinaryTimetableRevisionAndAllTransportModes(t *testing.T
 				t.Fatalf("default write did not use binary: %v", err)
 			}
 		})
+	}
+}
+
+func TestHistoricalInlineRailRewritesPreserveScheduleAndFormation(t *testing.T) {
+	setupDetailsMigrationRedis(t)
+	for _, mode := range []string{"tracker", "merge", "enrichment"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			run := migrationDetailsFixture(t.Name(), time.Now().UTC().Truncate(time.Millisecond))
+			st := storedRealtimeJourneyFromCTDF(run)
+			st.DetailedRail = &ctdf.JourneyDetailedRail{Trains: []ctdf.RailTrain{{ID: "unit42", Carriages: []ctdf.RailCarriage{{ID: "A"}}}}, Seating: []ctdf.JourneyDetailedRailSeating{}}
+			raw, err := json.Marshal(st)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := realtimeJourneyDetailsKey(run.PrimaryIdentifier)
+			if err = redis_client.Client.Set(ctx, key, raw, time.Minute).Err(); err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "enrichment":
+				err = UpdateBusDetails(ctx, run.PrimaryIdentifier, run.CreationDateTime, ctdf.JourneyDetailedBus{RegistrationNumber: run.VehicleRegistration, VehicleMake: "Volvo"})
+			case "tracker":
+				var s *RealtimeJourneySnapshot
+				schedule := PrepareTrackerSchedule(run.Journey)
+				s, err = FindForVehicleTrackerUpdate(ctx, run.PrimaryIdentifier, schedule)
+				if err == nil {
+					s.Journey.NextStopRef = "end"
+					err = SaveVehicleTrackerSnapshot(ctx, s, schedule)
+				}
+			case "merge":
+				var s *RealtimeJourneySnapshot
+				s, err = FindForMergeUpdate(ctx, run.PrimaryIdentifier)
+				if err == nil {
+					s.Journey.NextStopRef = "end"
+					err = SaveRealtimeJourneyMerged(ctx, s)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "enrichment" {
+				if ttl := redis_client.Client.PTTL(ctx, key).Val(); ttl <= 55*time.Second || ttl > time.Minute {
+					t.Fatalf("TTL changed: %v", ttl)
+				}
+			}
+			raw, err = redis_client.Client.Get(ctx, key).Bytes()
+			if err != nil || !bytes.HasPrefix(raw, []byte(msgpRailDetailsHeader)) {
+				t.Fatalf("not v2: %v", err)
+			}
+			got, tt, err := decodeMsgpDetails(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := readSnapshotTimetable(got, tt); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "enrichment" && (got.DetailedBus == nil || got.DetailedBus.VehicleMake != "Volvo") {
+				t.Fatal("missing bus enrichment")
+			}
+			if got.Journey == nil || len(got.Journey.Calls) != len(st.Journey.Calls) || got.DetailedRail == nil || len(got.DetailedRail.Trains) != 1 || got.DetailedRail.Trains[0].ID != "unit42" || got.DetailedRail.Trains[0].Carriages[0].ID != "A" || got.DetailedRail.Seating == nil {
+				t.Fatalf("lost schedule or rail: %+v", got)
+			}
+		})
+	}
+}
+
+func TestBusEnrichmentDoesNotOverwriteUnknownHistoricalField(t *testing.T) {
+	setupDetailsMigrationRedis(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	run := migrationDetailsFixture("unknown-field", now)
+	key := realtimeJourneyDetailsKey(run.PrimaryIdentifier)
+	raw, err := json.Marshal(storedRealtimeJourneyFromCTDF(run))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw[:len(raw)-1], []byte(`,"future":{"keep":true}}`)...)
+	if err = redis_client.Client.Set(ctx, key, raw, time.Minute).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err = UpdateBusDetails(ctx, run.PrimaryIdentifier, run.CreationDateTime, ctdf.JourneyDetailedBus{RegistrationNumber: run.VehicleRegistration}); err == nil {
+		t.Fatal("unknown extension silently dropped")
+	}
+	got, err := redis_client.Client.Get(ctx, key).Bytes()
+	if err != nil || !bytes.Equal(got, raw) {
+		t.Fatal("invalid rewrite mutated previous record", err)
 	}
 }

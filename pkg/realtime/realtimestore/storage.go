@@ -122,52 +122,36 @@ type storedRealtimeStop struct {
 // TrackerSchedule holds the unchanged timetable portion of the Redis document.
 type TrackerSchedule struct {
 	timetable   *ctdf.Journey
-	encoded     json.RawMessage
 	encodedMsgp []byte
 }
 
 // PrepareTrackerSchedule accepts an immutable scheduled journey. Dynamic and
 // merge writers use their regular encoding path.
 func PrepareTrackerSchedule(journey *ctdf.Journey) *TrackerSchedule {
-	return prepareTrackerSchedule(journey, true)
-}
-
-func prepareTrackerSchedule(journey *ctdf.Journey, binary bool) *TrackerSchedule {
 	if journey == nil || journey.PrimaryIdentifier == "" {
 		return nil
 	}
-	stored := storedJourneyFromCTDF(journey, "")
-	if binary {
-		if data, err := encodeMsgpTimetable(stored); err == nil && len(data) > 0 {
-			// Msgsize is an upper bound. Avoid retaining substantial unused
-			// capacity for every cached schedule.
-			if cap(data)-len(data) > len(data)/4 {
-				data = bytes.Clone(data)
-			}
-			return &TrackerSchedule{timetable: journey, encodedMsgp: data}
-		}
-	}
-	data, err := json.Marshal(stored)
-	if err != nil {
+	data, err := encodeMsgpTimetable(storedJourneyFromCTDF(journey, ""))
+	if err != nil || len(data) == 0 {
 		return nil
 	}
-	return &TrackerSchedule{timetable: journey, encoded: data}
+	// Msgsize is an upper bound; don't retain unused capacity for cached schedules.
+	if cap(data)-len(data) > len(data)/4 {
+		data = bytes.Clone(data)
+	}
+	return &TrackerSchedule{timetable: journey, encodedMsgp: data}
 }
 
-// Keep one encoding in the cache. Legacy reads and unsupported binary
-// writes can still reproduce the same JSON from the immutable timetable.
+// Reproduce historic JSON only when comparing a legacy row to the immutable
+// timetable. All prepared schedules and new snapshots are binary.
 func (schedule *TrackerSchedule) jsonTimetable() (json.RawMessage, error) {
-	if len(schedule.encoded) != 0 {
-		return schedule.encoded, nil
-	}
 	return json.Marshal(storedJourneyFromCTDF(schedule.timetable, ""))
 }
-
 func (schedule *TrackerSchedule) EncodedSize() int {
 	if schedule == nil {
 		return 0
 	}
-	return cap(schedule.encoded) + cap(schedule.encodedMsgp)
+	return cap(schedule.encodedMsgp)
 }
 
 // The raw field shadows the normal timetable while preserving the JSON Redis format.

@@ -148,7 +148,7 @@ func saveDarwinWorkingIdentity(ctx context.Context, rid, uid, date, ref string, 
 		return nil
 	}
 	identity := darwinWorkingIdentity{realtimestore.WorkingRun{Ref: ref, Date: date}, rid, uid}
-	raw, err := encodeDarwinIdentityPayload(identity, true)
+	raw, err := encodeDarwinIdentityPayload(identity)
 	if err != nil {
 		return err
 	}

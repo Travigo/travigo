@@ -59,12 +59,27 @@ func fillDetailsTestValue(v reflect.Value) {
 func TestMsgpDetailsRoundTrip(t *testing.T) {
 	st := new(storedRealtimeJourney)
 	fillDetailsTestValue(reflect.ValueOf(st).Elem())
-	if _, err := encodeMsgpDetails(st, nil); err == nil {
-		t.Fatal("missing fallback for rail or non-separated schedule")
+	embedded, err := encodeMsgpDetails(st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, tt, err := decodeMsgpDetails(embedded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = readSnapshotTimetable(got, tt); err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, _ := json.Marshal(st)
+	gotJSON, _ := json.Marshal(got)
+	if !bytes.Equal(wantJSON, gotJSON) || !bytes.HasPrefix(embedded, []byte(msgpRailDetailsHeader)) {
+		t.Fatalf("complete embedded rail snapshot parity:\n%s\n%s", wantJSON, gotJSON)
+	}
+	if _, err := encodeMsgpDetails(st, tt); err == nil {
+		t.Fatal("ambiguous timetable accepted")
 	}
 	journey := st.Journey
 	st.Journey = nil
-	st.DetailedRail = nil
 	st.Stops["explicit-null"] = nil
 	st.VehicleRefObservedAt["zero"] = time.Time{}
 	for _, tt := range []*storedJourney{nil, journey} {
@@ -104,7 +119,7 @@ func TestMsgpDetailsRoundTrip(t *testing.T) {
 			t.Fatalf("legacy parity:\n%s\n%s", a, b)
 		}
 	}
-	if _, _, err := decodeMsgpDetails([]byte("TVDS\x02")); err == nil {
+	if _, _, err := decodeMsgpDetails([]byte("TVDS\x03")); err == nil {
 		t.Fatal("allowed future version")
 	}
 	if _, _, err := decodeMsgpDetails([]byte("TVDS\x01")); err == nil {
@@ -176,6 +191,50 @@ func BenchmarkMsgpDetails(b *testing.B) {
 						}
 					}
 				})
+			}
+		})
+	}
+}
+
+// Measure exactly the legacy inline-rail + timetable case that used to write JSON.
+func BenchmarkInlineRailCache(b *testing.B) {
+	var st storedRealtimeJourney
+	fillDetailsTestValue(reflect.ValueOf(&st).Elem())
+	st.Journey.Calls = make([]storedJourneyCall, 30)
+	for i := range st.Journey.Calls {
+		st.Journey.Calls[i] = storedJourneyCall{StopRef: "GB-rail-stop", Platform: "3", Departure: &detailsTestClock}
+	}
+	legacy, err := json.Marshal(&st)
+	if err != nil {
+		b.Fatal(err)
+	}
+	binary, err := encodeFullDetails(&st)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		size int
+		run  func() error
+	}{
+		{"json-encode", len(legacy), func() error { _, e := json.Marshal(&st); return e }},
+		{"msgp-encode", len(binary), func() error { _, e := encodeFullDetails(&st); return e }},
+		{"json-read", len(legacy), func() error { var v storedRealtimeJourney; return json.Unmarshal(legacy, &v) }},
+		{"msgp-read", len(binary), func() error {
+			v, tt, e := decodeMsgpDetails(binary)
+			if e != nil {
+				return e
+			}
+			return readSnapshotTimetable(v, tt)
+		}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			b.ReportMetric(float64(tc.size), "wire-B")
+			for b.Loop() {
+				if e := tc.run(); e != nil {
+					b.Fatal(e)
+				}
 			}
 		})
 	}
