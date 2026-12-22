@@ -541,7 +541,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllines
 - identifier: "schedule-kyotobus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261205"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261220"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -552,7 +552,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllinesanotherversion
 - identifier: "schedule-kyotobus-alllinesanotherversion"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261207"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261220"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -563,7 +563,7 @@ datasets:
 # ODPT resource key: schedule:kyotomunicipaltransportation:kyoto-city-bus-gtfs
 - identifier: "schedule-kyotomunicipaltransportation-kyoto-city-bus-gtfs"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoMunicipalTransportation/Kyoto_City_Bus_GTFS.zip?date=20261201"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoMunicipalTransportation/Kyoto_City_Bus_GTFS.zip?date=20261217"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -684,7 +684,7 @@ datasets:
 # ODPT resource key: schedule:nishitokyobus:ntbus
 - identifier: "schedule-nishitokyobus-ntbus"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261216"
+  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261221"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -816,7 +816,7 @@ datasets:
 # ODPT resource key: schedule:shimoden:shimoden-bus-gtfs-realtime
 - identifier: "schedule-shimoden-shimoden-bus-gtfs-realtime"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/Shimoden/Shimoden_BUS_GTFS_Realtime.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/Shimoden/Shimoden_BUS_GTFS_Realtime.zip?date=20261221"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -1147,6 +1147,149 @@ datasets:
 - identifier: "schedule-kochipref-yasudatownbus"
   format: "gtfs-schedule"
   source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/yasudatownbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Aki City Genki Bus
+# ODPT resource key: schedule:kochipref:akicitygenkibus
+- identifier: "schedule-kochipref-akicitygenkibus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/akicitygenkibus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Hidaka Village Bus
+# ODPT resource key: schedule:kochipref:hidakavillagebus
+- identifier: "schedule-kochipref-hidakavillagebus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/hidakavillagebus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Kami City Bus
+# ODPT resource key: schedule:kochipref:kamicitybus
+- identifier: "schedule-kochipref-kamicitybus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/kamicitybus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Kami City On-Demand Bus
+# ODPT resource key: schedule:kochipref:kamicitydemandbus
+- identifier: "schedule-kochipref-kamicitydemandbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/kamicitydemandbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Konan City Bus
+# ODPT resource key: schedule:kochipref:konancitybus
+- identifier: "schedule-kochipref-konancitybus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/konancitybus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Mihara Village Mihara Bus
+# ODPT resource key: schedule:kochipref:miharavillagebus
+- identifier: "schedule-kochipref-miharavillagebus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/miharavillagebus.zip?date=20261103"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Niyodogawa Town Citizen Bus
+# ODPT resource key: schedule:kochipref:niyodogawacitizenbus
+- identifier: "schedule-kochipref-niyodogawacitizenbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/niyodogawacitizenbus.zip?date=20261221"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Shimanto City Bus
+# ODPT resource key: schedule:kochipref:shimantocitybus
+- identifier: "schedule-kochipref-shimantocitybus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/shimantocitybus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Shimanto Town Community Bus
+# ODPT resource key: schedule:kochipref:shimantotownbus
+- identifier: "schedule-kochipref-shimantotownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/shimantotownbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Tano Town Community Bus
+# ODPT resource key: schedule:kochipref:tanotownbus
+- identifier: "schedule-kochipref-tanotownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/tanotownbus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# sukumocity - Sukumo City Community Bus
+# ODPT resource key: schedule:sukumocity:hanabus
+- identifier: "schedule-sukumocity-hanabus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SukumoCity/hanabus.zip?date=20261201"
+  datasetsize: "medium"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# sukumocity - Sukumo City Ferry
+# ODPT resource key: schedule:sukumocity:sukumocityferry
+- identifier: "schedule-sukumocity-sukumocityferry"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SukumoCity/sukumocityferry.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# sukumocity - Sukumo City "Yururin Bus"
+# ODPT resource key: schedule:sukumocity:yurubus
+- identifier: "schedule-sukumocity-yurubus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SukumoCity/yurubus.zip?date=20261201"
   datasetsize: "medium"
   supportedobjects:
     stops: true
