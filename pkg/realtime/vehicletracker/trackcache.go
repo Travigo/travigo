@@ -167,14 +167,15 @@ func loadJourneyTracks(refs []string) (map[string]ctdf.JourneyTrack, error) {
 	tracks := make(map[string]ctdf.JourneyTrack, len(refs))
 	var loadErr error
 	for cursor.Next(context.Background()) {
-		var track ctdf.JourneyTrack
-		if err := cursor.Decode(&track); err != nil {
+		var shape trackedShape
+		if err := cursor.Decode(&shape); err != nil {
 			if loadErr == nil {
 				loadErr = err
 			}
 			continue
 		}
-		tracks[track.PrimaryIdentifier] = track
+		shape.JourneyTrack.Track = shape.Points
+		tracks[shape.PrimaryIdentifier] = shape.JourneyTrack
 	}
 	if err := cursor.Err(); err != nil && loadErr == nil {
 		loadErr = err

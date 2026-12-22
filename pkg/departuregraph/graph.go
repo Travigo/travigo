@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-const snapshotVersion = 11
+const snapshotVersion = 12
 
 const journeyUsesGTFSClock uint8 = 1 << 1
 
@@ -183,6 +183,8 @@ type graphData struct {
 	JourneyPatterns         []uint32
 	PatternDepartureGroups  []patternDepartureGroup
 	PatternDepartureIndexes []uint32
+	PatternIndexes8         []uint8
+	PatternIndexes16        []uint16
 	StaticRoutingReady      bool
 	Journeys                []journeyRecord
 	PathTemplates           []pathTemplateRecord
@@ -829,6 +831,7 @@ func (d *graphData) completeRollingScan(dates []time.Time) {
 			delete(d.CompleteDays, day)
 		}
 	}
+	d.clearStaticRoutingIndexesLocked()
 	mergedBuckets := d.compactRollingDaysLocked(keepDays)
 	// Existing completed-day buckets are already ordered. Compaction remaps live
 	// journey IDs monotonically, preserving their tie order; only newly scanned
@@ -894,29 +897,48 @@ func (d *graphData) compactRollingDaysLocked(keepDays map[dayKey]bool) map[bucke
 }
 
 func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, discardBefore int, discardDatasets map[string]struct{}) map[bucketKey]struct{} {
+	// No more inserts before sealing. Drop construction maps before
+	// allocating replacement arrays, retaining day bits until remapping.
+	d.StringIDs, d.JourneyIDs, d.TemplateHashes = nil, nil, nil
 	if len(d.Journeys) == 0 {
 		d.pruneEmptyDayMapsLocked(keepDays)
 		return nil
 	}
 
-	active := make([]bool, len(d.Journeys))
-	for key, bucket := range d.DepartureBuckets {
-		if !keepDays[key.Day] {
-			continue
-		}
-		for _, entry := range d.FlatDepartures[bucket.DepartureStart : bucket.DepartureStart+bucket.DepartureCount] {
-			if j := int(entry.journey()); j < len(active) {
-				active[j] = true
+	// Size the new flat array during the liveness pass. Counting the entire
+	// old dataset as well as its replacement can require a second full copy.
+	const (
+		live      = 1
+		discarded = 2
+	)
+	state := make([]uint8, len(d.Journeys))
+	if len(discardDatasets) > 0 {
+		for index := 0; index < discardBefore; index++ {
+			if _, discard := discardDatasets[d.stringView(d.Journeys[index].DatasetID)]; discard {
+				state[index] = discarded
 			}
 		}
 	}
-	for key, entries := range d.Departures {
-		if !keepDays[key.Day] {
-			continue
-		}
+	totalDepartures, bucketCount := 0, 0
+	markEntries := func(entries []departureEntry) {
 		for _, entry := range entries {
-			if j := int(entry.journey()); j < len(active) {
-				active[j] = true
+			if j := int(entry.journey()); j < len(state) && state[j] != discarded {
+				state[j] = live
+				totalDepartures++
+			}
+		}
+	}
+	for key, bucket := range d.DepartureBuckets {
+		if keepDays[key.Day] {
+			markEntries(d.FlatDepartures[bucket.DepartureStart : bucket.DepartureStart+bucket.DepartureCount])
+			bucketCount++
+		}
+	}
+	for key, entries := range d.Departures {
+		if keepDays[key.Day] {
+			markEntries(entries)
+			if _, exists := d.DepartureBuckets[key]; !exists {
+				bucketCount++
 			}
 		}
 	}
@@ -929,27 +951,19 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 			for word != 0 {
 				bit := bits.TrailingZeros64(word)
 				j := wordIndex*64 + bit
-				if j < len(active) {
-					active[j] = true
+				if j < len(state) && state[j] != discarded {
+					state[j] = live
 				}
 				word &= word - 1
 			}
 		}
 	}
-	// Replacement records are appended after discardBefore. Remove the old
-	// generation even when its primary identifiers also occur in the new one.
-	for index := 0; index < discardBefore; index++ {
-		if _, discard := discardDatasets[d.stringView(d.Journeys[index].DatasetID)]; discard {
-			active[index] = false
-		}
-	}
-
 	remap := make([]journeyID, len(d.Journeys))
 	templateRemap := make(map[uint64]uint32)
 	newTemplates := make([]pathTemplateRecord, 0, len(d.PathTemplates))
 	nextJourney, nextTime, nextReplacement := 0, uint32(0), uint32(0)
 	for oldIndex, record := range d.Journeys {
-		if !active[oldIndex] {
+		if state[oldIndex] != live {
 			continue
 		}
 		oldTimeStart := record.PathStart
@@ -991,7 +1005,7 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 			for word != 0 {
 				bit := bits.TrailingZeros64(word)
 				oldID := wordIndex*64 + bit
-				if oldID < len(active) && active[oldID] {
+				if oldID < len(state) && state[oldID] == live {
 					newID := int(remap[oldID])
 					newWords[newID>>6] |= 1 << uint(newID&63)
 				}
@@ -1021,24 +1035,13 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 
 	// Flatten all kept departures (existing CSR + newly scanned/lazy-filled) into
 	// a single exact-fit FlatDepartures array and unified DepartureBuckets map.
-	totalDepartures := 0
-	for key, bucket := range d.DepartureBuckets {
-		if keepDays[key.Day] {
-			totalDepartures += int(bucket.DepartureCount)
-		}
-	}
-	for key, entries := range d.Departures {
-		if keepDays[key.Day] {
-			totalDepartures += len(entries)
-		}
-	}
-	newBuckets := make(map[bucketKey]departureBucket, len(d.DepartureBuckets)+len(d.Departures))
+	newBuckets := make(map[bucketKey]departureBucket, bucketCount)
 	newFlat := make([]departureEntry, 0, totalDepartures)
 	mergedBuckets := make(map[bucketKey]struct{})
 	appendRemapped := func(entries []departureEntry) {
 		for _, entry := range entries {
 			oldID := int(entry.journey())
-			if oldID >= len(remap) || !active[oldID] {
+			if oldID >= len(remap) || state[oldID] != live {
 				continue
 			}
 			if packed, ok := packDepartureEntry(remap[oldID], entry.pathIndex(), entry.departureSeconds()); ok {
@@ -1046,7 +1049,7 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 			}
 		}
 	}
-	consumedMutable := make(map[bucketKey]struct{}, len(d.Departures))
+
 	for oldKey, bucket := range d.DepartureBuckets {
 		if !keepDays[oldKey.Day] {
 			continue
@@ -1056,7 +1059,7 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 		newKey := bucketKey{Day: oldKey.Day, StopRef: remapStr(oldKey.StopRef)}
 		if extra, hasExtra := d.Departures[oldKey]; hasExtra {
 			appendRemapped(extra)
-			consumedMutable[oldKey] = struct{}{}
+			delete(d.Departures, oldKey)
 			mergedBuckets[newKey] = struct{}{}
 		}
 		if count := uint32(len(newFlat)) - start; count > 0 {
@@ -1067,9 +1070,7 @@ func (d *graphData) compactRollingDaysExcludingLocked(keepDays map[dayKey]bool, 
 		if !keepDays[oldKey.Day] {
 			continue
 		}
-		if _, done := consumedMutable[oldKey]; done {
-			continue
-		}
+
 		start := uint32(len(newFlat))
 		appendRemapped(entries)
 		if count := uint32(len(newFlat)) - start; count > 0 {
@@ -2019,6 +2020,8 @@ type Stats struct {
 	Journeys            int
 	Paths               int
 	DepartureBuckets    int
+	PatternIndexEntries int
+	PatternIndexBytes   int
 	ArrivalBuckets      int
 	CompleteStops       int
 	CompleteDays        int
@@ -2069,6 +2072,8 @@ func (d *graphData) stats() Stats {
 		Journeys:            len(d.Journeys),
 		Paths:               len(d.PathTimes),
 		DepartureBuckets:    len(d.DepartureBuckets) + len(d.Departures),
+		PatternIndexEntries: len(d.PatternIndexes8) + len(d.PatternIndexes16) + len(d.PatternDepartureIndexes),
+		PatternIndexBytes:   cap(d.PatternIndexes8) + 2*cap(d.PatternIndexes16) + 4*cap(d.PatternDepartureIndexes),
 		ArrivalBuckets:      0,
 		CompleteStops:       len(d.CompleteStops),
 		CompleteDays:        len(d.CompleteDays),

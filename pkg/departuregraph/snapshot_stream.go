@@ -10,6 +10,9 @@ import (
 const snapshotChunkEntries = 4096
 
 func snapshotUsesField(version int, name string) bool {
+	if version < 12 && (name == "PatternIndexes8" || name == "PatternIndexes16") {
+		return false
+	}
 	if name == "DatasetVersions" && version < 11 {
 		return false
 	}
@@ -141,6 +144,10 @@ func encodeSnapshotNamedField(encoder *gob.Encoder, name string, s *snapshotFile
 		return encodeSliceChunks(encoder, s.FlatDepartures)
 	case "PatternDepartureGroups":
 		return encodeSliceChunks(encoder, s.PatternDepartureGroups)
+	case "PatternIndexes8":
+		return encodeSliceChunks(encoder, s.PatternIndexes8)
+	case "PatternIndexes16":
+		return encodeSliceChunks(encoder, s.PatternIndexes16)
 	case "PatternDepartureIndexes":
 		return encodeSliceChunks(encoder, s.PatternDepartureIndexes)
 	case "ArrivalPatterns":
@@ -242,6 +249,12 @@ func decodeSnapshotNamedField(decoder *gob.Decoder, name string, s *snapshotFile
 		return err
 	case "PatternDepartureGroups":
 		s.PatternDepartureGroups, err = decodeSliceChunks[patternDepartureGroup](decoder)
+		return err
+	case "PatternIndexes8":
+		s.PatternIndexes8, err = decodeSliceChunks[uint8](decoder)
+		return err
+	case "PatternIndexes16":
+		s.PatternIndexes16, err = decodeSliceChunks[uint16](decoder)
 		return err
 	case "PatternDepartureIndexes":
 		s.PatternDepartureIndexes, err = decodeSliceChunks[uint32](decoder)

@@ -2,7 +2,7 @@ package departuregraph
 
 import (
 	"math"
-	"slices"
+
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -23,8 +23,7 @@ type corridorCacheEntry struct {
 	lastUsed       uint64
 }
 
-func (d *graphData) buildStaticRoutingIndexesLocked() {
-	started := time.Now()
+func (d *graphData) clearStaticRoutingIndexesLocked() {
 	d.StaticRoutingReady = false
 	d.ReverseTransferOffsets = nil
 	d.ReverseTransferOrigins = nil
@@ -35,10 +34,17 @@ func (d *graphData) buildStaticRoutingIndexesLocked() {
 	d.JourneyPatterns = nil
 	d.PatternDepartureGroups = nil
 	d.PatternDepartureIndexes = nil
+	d.PatternIndexes8 = nil
+	d.PatternIndexes16 = nil
 	d.corridorMu.Lock()
 	d.corridors = nil
 	d.corridorClock = 0
 	d.corridorMu.Unlock()
+}
+
+func (d *graphData) buildStaticRoutingIndexesLocked() {
+	started := time.Now()
+	d.clearStaticRoutingIndexesLocked()
 	if !d.TopologyReady || len(d.CompleteDays) == 0 || len(d.Stops) == 0 || len(d.TransferOffsets) != len(d.Stops)+1 || len(d.StopIndexByStringID) == 0 {
 		return
 	}
@@ -165,17 +171,39 @@ func nextHashCandidate(hashNext []uint32, current uint32) (uint32, bool) {
 	return next, next != math.MaxUint32
 }
 
-func (d *graphData) buildPatternDepartureIndexesLocked() {
-	d.fillPatternDepartureIndexesLocked(
-		make([]patternDepartureGroup, 0, len(d.DepartureBuckets)*2),
-		make([]uint32, 0, len(d.FlatDepartures)),
-	)
+// Positions are relative to the stop/day bucket. IndexStart counts elements
+// in the array selected by the bucket size, even for a small pattern group.
+func (d *graphData) patternPosition(count, index uint32) uint32 {
+	switch {
+	case count <= 1<<8:
+		return uint32(d.PatternIndexes8[index])
+	case count <= 1<<16:
+		return uint32(d.PatternIndexes16[index])
+	default:
+		return d.PatternDepartureIndexes[index]
+	}
 }
 
-// The snapshot upgrader can reuse its old buffers, which no reader has seen.
-func (d *graphData) fillPatternDepartureIndexesLocked(groups []patternDepartureGroup, indexes []uint32) {
+func (d *graphData) buildPatternDepartureIndexesLocked() {
+	d.fillPatternDepartureIndexesLocked(make([]patternDepartureGroup, 0, len(d.DepartureBuckets)*2))
+}
+
+func (d *graphData) fillPatternDepartureIndexesLocked(groups []patternDepartureGroup) {
 	d.PatternDepartureGroups = groups[:0]
-	d.PatternDepartureIndexes = indexes[:0]
+	var small, medium, large int
+	for _, bucket := range d.DepartureBuckets {
+		switch n := int(bucket.DepartureCount); {
+		case n <= 1<<8:
+			small += n
+		case n <= 1<<16:
+			medium += n
+		default:
+			large += n
+		}
+	}
+	d.PatternIndexes8 = make([]uint8, 0, small)
+	d.PatternIndexes16 = make([]uint16, 0, medium)
+	d.PatternDepartureIndexes = make([]uint32, 0, large)
 	type patternClock struct {
 		pattern  uint32
 		timezone stringID
@@ -224,15 +252,24 @@ func (d *graphData) fillPatternDepartureIndexesLocked(groups []patternDepartureG
 		}
 		bucket.GroupStart = uint32(len(d.PatternDepartureGroups))
 		bucket.GroupCount = uint32(len(patterns))
-		indexStart := uint32(len(d.PatternDepartureIndexes))
+		var indexStart uint32
+		switch {
+		case bucket.DepartureCount <= 1<<8:
+			indexStart = uint32(len(d.PatternIndexes8))
+			d.PatternIndexes8 = d.PatternIndexes8[:len(d.PatternIndexes8)+validDepartures]
+		case bucket.DepartureCount <= 1<<16:
+			indexStart = uint32(len(d.PatternIndexes16))
+			d.PatternIndexes16 = d.PatternIndexes16[:len(d.PatternIndexes16)+validDepartures]
+		default:
+			indexStart = uint32(len(d.PatternDepartureIndexes))
+			d.PatternDepartureIndexes = d.PatternDepartureIndexes[:len(d.PatternDepartureIndexes)+validDepartures]
+		}
 		for index, pattern := range patterns {
 			d.PatternDepartureGroups = append(d.PatternDepartureGroups, patternDepartureGroup{
 				Pattern: pattern.pattern, IndexStart: indexStart, IndexCount: counts[index],
 			})
 			indexStart += counts[index]
 		}
-		baseIndex := len(d.PatternDepartureIndexes)
-		d.PatternDepartureIndexes = slices.Grow(d.PatternDepartureIndexes, validDepartures)[:baseIndex+validDepartures]
 		cursors = cursors[:0]
 		for range patterns {
 			cursors = append(cursors, 0)
@@ -248,12 +285,22 @@ func (d *graphData) fillPatternDepartureIndexesLocked(groups []patternDepartureG
 				continue
 			}
 			record := d.PatternDepartureGroups[int(bucket.GroupStart)+group]
-			d.PatternDepartureIndexes[record.IndexStart+cursors[group]] = uint32(departureIndex)
+			position := record.IndexStart + cursors[group]
+			switch {
+			case bucket.DepartureCount <= 1<<8:
+				d.PatternIndexes8[position] = uint8(departureIndex)
+			case bucket.DepartureCount <= 1<<16:
+				d.PatternIndexes16[position] = uint16(departureIndex)
+			default:
+				d.PatternDepartureIndexes[position] = uint32(departureIndex)
+			}
 			cursors[group]++
 		}
 		d.DepartureBuckets[bucketKey] = bucket
 	}
 	d.PatternDepartureGroups = clipExact(d.PatternDepartureGroups)
+	d.PatternIndexes8 = clipExact(d.PatternIndexes8)
+	d.PatternIndexes16 = clipExact(d.PatternIndexes16)
 	d.PatternDepartureIndexes = clipExact(d.PatternDepartureIndexes)
 }
 

@@ -7,6 +7,9 @@ replicaCount: 3
 tracker:
   consumers: 17
   journeyCacheMiB: 1280
+  # Allow ~1.5 GiB of growth on a ~2 GiB live heap. Raise to 100 if
+  # extra collections cost too much CPU during a feed sweep.
+  gcPercent: 75
   resources:
     requests:
       cpu: 170m

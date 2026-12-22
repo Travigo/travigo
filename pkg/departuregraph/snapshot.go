@@ -46,6 +46,8 @@ type snapshotFile struct {
 	JourneyPatterns         []uint32
 	PatternDepartureGroups  []patternDepartureGroup
 	PatternDepartureIndexes []uint32
+	PatternIndexes8         []uint8
+	PatternIndexes16        []uint16
 	DatedServiceClocks      bool
 	StaticRoutingReady      bool
 	Journeys                []journeyRecord
@@ -273,6 +275,8 @@ func (data *graphData) writeSnapshot(w io.Writer) error {
 		JourneyPatterns:         data.JourneyPatterns,
 		PatternDepartureGroups:  data.PatternDepartureGroups,
 		PatternDepartureIndexes: data.PatternDepartureIndexes,
+		PatternIndexes8:         data.PatternIndexes8,
+		PatternIndexes16:        data.PatternIndexes16,
 		StaticRoutingReady:      data.StaticRoutingReady,
 		Journeys:                data.Journeys,
 		PathTemplates:           data.PathTemplates,
@@ -349,6 +353,8 @@ func (g *Graph) restore(path string) error {
 		JourneyPatterns:         snapshot.JourneyPatterns,
 		PatternDepartureGroups:  snapshot.PatternDepartureGroups,
 		PatternDepartureIndexes: snapshot.PatternDepartureIndexes,
+		PatternIndexes8:         snapshot.PatternIndexes8,
+		PatternIndexes16:        snapshot.PatternIndexes16,
 		StaticRoutingReady:      snapshot.StaticRoutingReady,
 		Journeys:                snapshot.Journeys,
 		Replacements:            snapshot.Replacements,
@@ -449,8 +455,11 @@ func (g *Graph) restore(path string) error {
 	if len(restored.CompleteDays) > 0 {
 		if !restored.StaticRoutingReady || len(restored.ReverseTransferOffsets) != len(restored.Stops)+1 || len(restored.ArrivalPatternOffsets) != len(restored.Stops)+1 || len(restored.JourneyPatterns) != len(restored.Journeys) || restored.PatternDepartureGroups == nil && len(restored.DepartureBuckets) > 0 {
 			restored.buildStaticRoutingIndexesLocked()
-		} else if !snapshot.DatedServiceClocks {
-			restored.fillPatternDepartureIndexesLocked(restored.PatternDepartureGroups, restored.PatternDepartureIndexes)
+		} else if snapshot.Version < 12 || !snapshot.DatedServiceClocks {
+			// Older snapshots used 32-bit positions for every bucket.
+			snapshot.PatternDepartureIndexes = nil
+			restored.PatternDepartureIndexes = nil
+			restored.fillPatternDepartureIndexesLocked(restored.PatternDepartureGroups)
 		}
 	}
 	if len(restored.ScanDays) > 0 || len(restored.CompleteDays) == 0 {

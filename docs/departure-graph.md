@@ -75,8 +75,11 @@ Append-only scans and fills continue during checkpoint I/O. Compaction and
 topology replacement wait on a separate maintenance barrier, without holding
 the graph lock while they wait.
 
-Versions 1–10 remain readable and are rewritten as v11 on the next checkpoint.
-Their first restore still uses the legacy whole-value decoder. Complete
+Versions 1–11 remain readable and are rewritten as v12 on the next checkpoint.
+Versions before v9 use the legacy whole-value decoder. On the first restore
+of a complete older snapshot, the graph rebuilds the planner departure
+positions from the saved timetable. Older binaries cannot read v12, so a
+rollback needs the previous snapshot or a rebuild. Complete
 snapshots no longer allocate construction-only string/journey lookup maps.
 An empty or structurally inconsistent restored topology is invalidated and
 reloaded from MongoDB, preserving the restored timetable. Empty stop scans
@@ -90,6 +93,13 @@ also repair older sparse journeys, and legacy snapshots repair and reindex
 their missing times during restore. An unrepairable legacy snapshot is rejected
 so the service can rebuild from MongoDB. Graph insertion rejects missing or
 out-of-range path times before retaining any part of a journey.
+
+Planner departure positions use one byte for stop/day buckets with up to 256
+departures, two bytes up to 65,536 and four bytes above that. Each position
+is relative to the entire bucket. During refresh, once readers and checkpoints
+are excluded, the graph releases the old routing indexes and reuses staged
+departure slices. Compaction counts surviving entries before allocating the
+replacement array to avoid reserving space for withdrawn journeys.
 
 Journey paths are stored once even when a journey operates on several days.
 Service-date membership and the departure index contain integer journey
@@ -161,6 +171,10 @@ internal. Other graph routes remain internal.
   and miss counts and hit rate plus lazy-fill counts, failures, in-flight fills
   and average/maximum fill time. `RejectedJourneyDays` counts attempted
   journey-day insertions rejected for invalid path times during this process.
+- `PatternIndexEntries` counts planner departure positions. `PatternIndexBytes`
+  reports their backing array capacities in bytes. Compare with four times the
+  entry count for the previous fixed-width layout. These figures exclude the
+  pattern groups and the underlying departure records.
 - `BackgroundBuild`: whether a scan is active, estimated and scanned
   journey counts, count restored from a resumable checkpoint, progress from `0`
   to `1`, scan rate, estimated time remaining, duration, active journey-day

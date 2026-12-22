@@ -884,13 +884,12 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 			departures := d.FlatDepartures[bucket.DepartureStart : bucket.DepartureStart+bucket.DepartureCount]
 			groups := d.PatternDepartureGroups[bucket.GroupStart : bucket.GroupStart+bucket.GroupCount]
 			for _, group := range groups {
-				indexes := d.PatternDepartureIndexes[group.IndexStart : group.IndexStart+group.IndexCount]
-				if len(indexes) == 0 {
+				if group.IndexCount == 0 {
 					continue
 				}
 				// Every trip in a partition has the same timezone and clock
 				// semantics, so the sorted index can keep its binary search.
-				clock := d.Journeys[departures[indexes[0]].journey()]
+				clock := d.Journeys[departures[d.patternPosition(bucket.DepartureCount, group.IndexStart)].journey()]
 				gtfsClock := clock.Flags&journeyUsesGTFSClock != 0
 				location := queue.clockLocation(clock.DepartureTimezone)
 				localArrival := currentArrival.In(location)
@@ -899,8 +898,8 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				}
 				serviceDate := dayKeyDate(day, location)
 				threshold, upper, transition := planClockBounds(day, serviceDate, localArrival, searchEnd, gtfsClock)
-				start := sort.Search(len(indexes), func(index int) bool {
-					return departures[indexes[index]].departureSeconds() >= threshold
+				start := sort.Search(int(group.IndexCount), func(index int) bool {
+					return departures[d.patternPosition(bucket.DepartureCount, group.IndexStart+uint32(index))].departureSeconds() >= threshold
 				})
 				retained := 0
 				retentionLimit := 1
@@ -912,7 +911,8 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				} else if queue.isDestinationPattern(group.Pattern) {
 					retentionLimit = max(1, config.count)
 				}
-				for _, departureIndex := range indexes[start:] {
+				for index := uint32(start); index < group.IndexCount; index++ {
+					departureIndex := d.patternPosition(bucket.DepartureCount, group.IndexStart+index)
 					entry := departures[departureIndex]
 					if entry.departureSeconds() > upper {
 						break

@@ -342,8 +342,8 @@ func TestGraphUsesPatternDepartureIndexAndHonoursExclusions(t *testing.T) {
 		t.Fatalf("departure pattern bucket = %#v, exists = %t, want one shared pattern", patternBucket, exists)
 	}
 	group := data.PatternDepartureGroups[patternBucket.GroupStart]
-	if group.IndexCount != 20 || len(data.PatternDepartureIndexes) != 20 {
-		t.Fatalf("pattern departure group = %#v, indexes = %d, want 20", group, len(data.PatternDepartureIndexes))
+	if group.IndexCount != 20 || len(data.PatternIndexes8) != 20 {
+		t.Fatalf("pattern departure group = %#v, indexes = %d, want 20", group, len(data.PatternIndexes8))
 	}
 
 	result, err := graph.Plan(context.Background(), PlanRequest{

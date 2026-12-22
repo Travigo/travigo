@@ -13,9 +13,9 @@ func (d *graphData) mergeStagedLocked(staged *graphData, oldCount int, discard m
 		return
 	}
 	d.ensureStringIndexLocked()
-	stringIDs := make(map[stringID]stringID)
+	stringIDs := make([]stringID, staged.stringCount())
 	remapString := func(id stringID) stringID {
-		if mapped, ok := stringIDs[id]; ok {
+		if mapped := stringIDs[id]; mapped != 0 || id == 0 {
 			return mapped
 		}
 		mapped := d.intern(staged.stringView(id))
@@ -49,6 +49,8 @@ func (d *graphData) mergeStagedLocked(staged *graphData, oldCount int, discard m
 			existing[id] = true
 		}
 	}
+	// The staging graph is private to this refresh and consumed here.
+	staged.StringIDs, staged.JourneyIDs, staged.TemplateHashes, staged.StopIDs = nil, nil, nil, nil
 	templates := make(map[uint64]uint32)
 	for i, source := range staged.Journeys {
 		if existing[i] {
@@ -85,6 +87,7 @@ func (d *graphData) mergeStagedLocked(staged *graphData, oldCount int, discard m
 		ids[i] = journeyID(len(d.Journeys))
 		d.Journeys = append(d.Journeys, record)
 	}
+	staged.Journeys, staged.PathTimes, staged.PathTemplates, staged.Replacements = nil, nil, nil, nil
 	if d.Departures == nil {
 		d.Departures = make(map[bucketKey][]departureEntry)
 	}
@@ -93,6 +96,8 @@ func (d *graphData) mergeStagedLocked(staged *graphData, oldCount int, discard m
 	}
 	for key, entries := range staged.Departures {
 		target := bucketKey{Day: key.Day, StopRef: remapStop(key.StopRef)}
+		// Filter and remap in place. Only overlapping lazy fills need appending.
+		mapped := entries[:0]
 		for _, entry := range entries {
 			sourceID := entry.journey()
 			id := ids[sourceID]
@@ -100,10 +105,17 @@ func (d *graphData) mergeStagedLocked(staged *graphData, oldCount int, discard m
 				continue
 			}
 			if packed, ok := packDepartureEntry(id, entry.pathIndex(), entry.departureSeconds()); ok {
-				d.Departures[target] = append(d.Departures[target], packed)
+				mapped = append(mapped, packed)
 			}
 		}
+		if len(mapped) > 0 {
+			if prior := d.Departures[target]; len(prior) > 0 {
+				mapped = append(mapped, prior...)
+			}
+			d.Departures[target] = mapped
+		}
 	}
+	staged.Departures = nil
 	for day, words := range staged.DayJourneyBits {
 		for index, word := range words {
 			for word != 0 {

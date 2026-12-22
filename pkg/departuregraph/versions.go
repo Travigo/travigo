@@ -300,13 +300,16 @@ func (d *graphData) replaceDatasets(staged, topology *graphData, changed []strin
 		d.VersionsReady = true
 		return
 	}
+	// Both readers and checkpoints are excluded. Release the old derived
+	// indexes before allocating the string lookup and merging the new data.
+	d.clearStaticRoutingIndexesLocked()
 	d.ensureStringIndexLocked()
 	if topology != nil {
 		d.installTopologyLocked(topology)
 	}
 	if !hasOld && len(staged.Journeys) == 0 && len(newDays) == 0 {
-		d.buildStaticRoutingIndexesLocked()
 		d.sealBuildIndexesLocked()
+		d.buildStaticRoutingIndexesLocked()
 		d.DatasetVersions = maps.Clone(versions.Datasets)
 		d.FullRevision = versions.FullRevision
 		d.TopologyVersion = versions.Topology
