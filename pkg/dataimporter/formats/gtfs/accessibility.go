@@ -147,22 +147,24 @@ func (g *Schedule) importAccessibilityPathways(dataset datasets.DataSet, stops m
 		stationIDs = append(stationIDs, stationID)
 	}
 	sort.Strings(stationIDs)
-	models := make([]mongo.WriteModel, 0, len(stationIDs))
+	if len(stationIDs) == 0 {
+		return nil
+	}
+	batch := database.NewCollectionBatch(context.Background(), database.GetCollection("stops_raw"), 1000, 8<<20)
 	for _, stationID := range stationIDs {
 		stationRef := fmt.Sprintf("%s-stop-%s", dataset.Identifier, stationID)
-		models = append(models, mongo.NewUpdateOneModel().
-			SetFilter(bson.M{"primaryidentifier": stationRef}).
-			SetUpdate(bson.M{"$set": bson.M{"accessibilitypathways": pathwaysByStation[stationID], "modificationdatetime": time.Now()}}))
-	}
-
-	for start := 0; start < len(models); start += 1000 {
-		end := start + 1000
-		if end > len(models) {
-			end = len(models)
+		payload, err := bson.Marshal(bson.M{"$set": bson.M{"accessibilitypathways": pathwaysByStation[stationID], "modificationdatetime": time.Now()}})
+		if err != nil {
+			return err
 		}
-		if _, err := database.GetCollection("stops_raw").BulkWrite(context.Background(), models[start:end]); err != nil {
+		delete(pathwaysByStation, stationID)
+		model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": stationRef}).SetUpdate(payload)
+		if err := batch.Add(model, len(payload)+len(stationRef)); err != nil {
 			return fmt.Errorf("store GTFS station pathways: %w", err)
 		}
+	}
+	if err := batch.Flush(); err != nil {
+		return fmt.Errorf("store GTFS station pathways: %w", err)
 	}
 	return nil
 }

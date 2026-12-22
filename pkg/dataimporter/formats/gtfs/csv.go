@@ -232,6 +232,8 @@ func readGTFSRowsSkippingMalformedPhysicalLines[T any](filePath, fileName string
 		return fmt.Errorf("read GTFS %s header: %w", fileName, err)
 	}
 
+	var input strings.Reader
+	buffered := bufio.NewReader(&input)
 	for scanner.Scan() {
 		lineNumber++
 		line := scanner.Text()
@@ -243,7 +245,9 @@ func readGTFSRowsSkippingMalformedPhysicalLines[T any](filePath, fileName string
 		// the CSV record, but encoding/csv rejects it after a closing quote.
 		line = trimmed
 
-		recordReader := stdcsv.NewReader(strings.NewReader(line))
+		input.Reset(line)
+		buffered.Reset(&input)
+		recordReader := stdcsv.NewReader(buffered)
 		recordReader.Comment = '#'
 		recordReader.TrimLeadingSpace = true
 		recordReader.FieldsPerRecord = -1

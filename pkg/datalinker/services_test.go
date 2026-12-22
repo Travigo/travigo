@@ -18,6 +18,7 @@ func TestEnrichStagedServicesWritesPassengerMetadataByDocumentID(t *testing.T) {
 				{Key: "_id", Value: id},
 				{Key: "primaryidentifier", Value: "existing-linked-id"},
 				{Key: "servicename", Value: "GRN"},
+				{Key: "website", Value: "https://fixture.example/green"},
 				{Key: "operatorref", Value: "gb-noc-NXMT"},
 				{Key: "transporttype", Value: "Metro"},
 				{Key: "datasource", Value: bson.M{"datasetid": "gb-dft-bods-gtfs-schedule-north-east"}},
@@ -42,7 +43,8 @@ func TestEnrichStagedServicesWritesPassengerMetadataByDocumentID(t *testing.T) {
 		fields := update.Lookup("u", "$set").Document()
 		if fields.Lookup("servicename").StringValue() != "Green Line" ||
 			fields.Lookup("publisherservicename").StringValue() != "GRN" ||
-			fields.Lookup("website").StringValue() == "" || fields.Lookup("primaryidentifier").Type != 0 {
+			fields.Lookup("brandcolour").StringValue() != "#3FBA5A" ||
+			fields.Lookup("website").StringValue() != "https://fixture.example/green" || fields.Lookup("primaryidentifier").Type != 0 {
 			mt.Fatalf("wrong staged fields: %v", fields)
 		}
 	})

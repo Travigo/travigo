@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -13,10 +14,8 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator/source/cachedresults"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/datasetversion"
-	"github.com/travigo/travigo/pkg/util"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 type OldLinker interface {
@@ -91,23 +90,55 @@ func (l Linker[T]) RunWithForce(force bool) error {
 		}
 	}
 
+	if err := l.mergeStaged(ctx, rawCollection, stagingCollection); err != nil {
+		return err
+	}
+	// Delete any remaining manual merge entries from staging
+	if _, err := stagingCollection.DeleteMany(ctx, bson.M{"primaryidentifier": bson.M{"$regex": "^travigo-internalmerge-"}}); err != nil {
+		return fmt.Errorf("remove staged merge markers: %w", err)
+	}
+
+	if l.objectName == "service" {
+		if err := enrichStagedServices(context.Background(), stagingCollection); err != nil {
+			return err
+		}
+	}
+	if l.objectName == "stop" {
+		if err := publishLinkedStops(ctx, stagingCollection, database.GetCollection(liveCollectionName), stopChangeToken); err != nil {
+			return err
+		}
+		stopPublicationFinished = true
+	} else if err := copyCollection(stagingCollectionName, liveCollectionName); err != nil {
+		return err
+	}
+
+	if l.objectName == "service" {
+		cachedresults.DeletePrefix(cachedresults.ServicesByStopPrefix + "*")
+	}
+
+	compactLinkedCollections(context.Background(), rawCollectionName, liveCollectionName)
+
+	return datasetversion.Upsert(context.Background(), ctdf.DatasetVersion{
+		Dataset:      datasetversion.LinkerDataset(l.objectName),
+		LastModified: time.Now(),
+	})
+}
+
+func (l Linker[T]) mergeStaged(ctx context.Context, rawCollection, stagingCollection *mongo.Collection) error {
 	log.Info().Msg("Fetching aggregate records started")
 
 	// Get matching records
-	cursor, err := rawCollection.Aggregate(context.Background(), l.aggregation)
+	cursor, err := rawCollection.Aggregate(ctx, l.aggregation)
 	if err != nil {
-		return fmt.Errorf("aggregate %s for linking: %w", rawCollectionName, err)
+		return fmt.Errorf("aggregate %s for linking: %w", rawCollection.Name(), err)
 	}
 
 	defer cursor.Close(ctx)
 
-	var operations []mongo.WriteModel
-	var mergeGroups [][]string
+	groups := newIdentifierGroups()
 
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var aggregatedRecords struct {
-			ID      string `bson:"_id"`
-			Count   int
 			Records []ctdf.BaseRecord
 		}
 		err := cursor.Decode(&aggregatedRecords)
@@ -122,9 +153,7 @@ func (l Linker[T]) RunWithForce(force bool) error {
 			identifiers = append(identifiers, record.OtherIdentifiers...)
 		}
 
-		identifiers = util.RemoveDuplicateStrings(identifiers, []string{})
-
-		mergeGroups = append(mergeGroups, identifiers)
+		groups.add(identifiers)
 	}
 
 	if err := cursor.Err(); err != nil {
@@ -133,12 +162,49 @@ func (l Linker[T]) RunWithForce(force bool) error {
 	log.Info().Msg("Fetching aggregate records finished")
 
 	log.Info().Msg("Data linking started")
-	mergeGroups = mergeOverlappingIdentifierGroups(mergeGroups)
-	primaryRecordsByIdentifier, err := loadLinkerPrimaryRecords[T](context.Background(), rawCollection, mergeGroups)
+	mergeGroups := groups.finish()
+	started := time.Now()
+	written := 0
+	writes := database.NewWriteBatch(1000, 8<<20, func(models []mongo.WriteModel) error {
+		if _, err := stagingCollection.BulkWrite(ctx, models); err != nil {
+			return fmt.Errorf("write staged %s records: %w", l.objectName, err)
+		}
+		written += len(models)
+		return nil
+	})
+	for len(mergeGroups) > 0 {
+		n := linkerBatchLength(mergeGroups, 1000)
+		if err := l.mergeBatch(ctx, rawCollection, mergeGroups[:n], writes); err != nil {
+			return err
+		}
+		clear(mergeGroups[:n])
+		mergeGroups = mergeGroups[n:]
+	}
+	if err := writes.Flush(); err != nil {
+		return err
+	}
+	log.Info().Int("operations", written).Dur("duration", time.Since(started)).Msg("Wrote linked records")
+	return nil
+}
+
+// Connected components are indivisible. Only a single oversized component
+// can exceed the read budget, and its MongoDB queries are still paged.
+func linkerBatchLength(groups [][]string, limit int) int {
+	count := 0
+	for i, group := range groups {
+		if i > 0 && count+len(group) > limit {
+			return i
+		}
+		count += len(group)
+	}
+	return len(groups)
+}
+
+func (l Linker[T]) mergeBatch(ctx context.Context, rawCollection *mongo.Collection, mergeGroups [][]string, writes *database.WriteBatch) error {
+	primaryRecordsByIdentifier, err := loadLinkerPrimaryRecords[T](ctx, rawCollection, mergeGroups)
 	if err != nil {
 		return fmt.Errorf("batch load %s linker records: %w", l.objectName, err)
 	}
-
 	for _, mergeGroup := range mergeGroups {
 		if len(mergeGroup) == 0 {
 			continue
@@ -153,7 +219,7 @@ func (l Linker[T]) RunWithForce(force bool) error {
 		}
 
 		// Get the primary records so we can do the actual merging with them.
-		// They were loaded in batches before this loop to avoid one MongoDB read per ID.
+		// The batch lookup avoids a MongoDB read per identifier.
 		var primaryRecords []T
 		for _, id := range mergeGroupFiltered {
 			if record, ok := primaryRecordsByIdentifier[id]; ok {
@@ -169,7 +235,9 @@ func (l Linker[T]) RunWithForce(force bool) error {
 		for _, id := range mergeGroup {
 			deleteModel := mongo.NewDeleteOneModel()
 			deleteModel.SetFilter(bson.M{"primaryidentifier": id})
-			operations = append(operations, deleteModel)
+			if err := writes.Add(deleteModel, len(id)); err != nil {
+				return err
+			}
 		}
 
 		// Sort them by creation date and for now we'll just base it on the oldest record
@@ -203,53 +271,16 @@ func (l Linker[T]) RunWithForce(force bool) error {
 
 		// insert new
 		insertModel := mongo.NewInsertOneModel()
-		bsonRep, _ := bson.Marshal(newRecord)
-		insertModel.SetDocument(bsonRep)
-		operations = append(operations, insertModel)
-
-	}
-
-	log.Info().Msg("Data linking finished")
-
-	started := time.Now()
-
-	if len(operations) > 0 {
-		_, err := stagingCollection.BulkWrite(context.Background(), operations, &options.BulkWriteOptions{})
+		bsonRep, err := bson.Marshal(newRecord)
 		if err != nil {
-			return fmt.Errorf("write staged %s records: %w", l.objectName, err)
+			return fmt.Errorf("encode linked %s: %w", l.objectName, err)
 		}
-	}
-
-	log.Info().Int("operations", len(operations)).Dur("duration", time.Since(started)).Msg("Wrote linked records")
-	// Delete any remaining manual merge entries from staging
-	if _, err := stagingCollection.DeleteMany(ctx, bson.M{"primaryidentifier": bson.M{"$regex": "^travigo-internalmerge-"}}); err != nil {
-		return fmt.Errorf("remove staged merge markers: %w", err)
-	}
-
-	if l.objectName == "service" {
-		if err := enrichStagedServices(context.Background(), stagingCollection); err != nil {
+		insertModel.SetDocument(bsonRep)
+		if err := writes.Add(insertModel, len(bsonRep)); err != nil {
 			return err
 		}
 	}
-	if l.objectName == "stop" {
-		if err := publishLinkedStops(ctx, stagingCollection, database.GetCollection(liveCollectionName), stopChangeToken); err != nil {
-			return err
-		}
-		stopPublicationFinished = true
-	} else if err := copyCollection(stagingCollectionName, liveCollectionName); err != nil {
-		return err
-	}
-
-	if l.objectName == "service" {
-		cachedresults.DeletePrefix(cachedresults.ServicesByStopPrefix + "*")
-	}
-
-	compactLinkedCollections(context.Background(), rawCollectionName, liveCollectionName)
-
-	return datasetversion.Upsert(context.Background(), ctdf.DatasetVersion{
-		Dataset:      datasetversion.LinkerDataset(l.objectName),
-		LastModified: time.Now(),
-	})
+	return nil
 }
 
 func mergeLinkedStopAccessibility(target, source *ctdf.Stop) {
@@ -398,78 +429,57 @@ func copyLinkedStopsWithPublicationToken(ctx context.Context, staging *mongo.Col
 	return cursor.Err()
 }
 
-type identifierMergeGroup struct {
-	identifiers []string
-	seen        map[string]struct{}
+// Resolve overlaps as the aggregation cursor advances. Each identifier
+// belongs to exactly one group, even when a later row bridges several groups.
+type identifierGroups struct {
+	groups [][]string
+	owner  map[string]int
 }
 
-func mergeOverlappingIdentifierGroups(groups [][]string) [][]string {
-	mergedGroups := make([]identifierMergeGroup, 0, len(groups))
-	groupByIdentifier := map[string]int{}
+func newIdentifierGroups() *identifierGroups {
+	return &identifierGroups{owner: make(map[string]int)}
+}
 
-	for _, group := range groups {
-		matchingGroups := map[int]struct{}{}
-		for _, identifier := range group {
-			if groupIndex, ok := groupByIdentifier[identifier]; ok {
-				matchingGroups[groupIndex] = struct{}{}
-			}
-		}
-
-		baseIndex := -1
-		for groupIndex := range matchingGroups {
-			if baseIndex == -1 || groupIndex < baseIndex {
-				baseIndex = groupIndex
-			}
-		}
-		if baseIndex == -1 {
-			baseIndex = len(mergedGroups)
-			mergedGroups = append(mergedGroups, identifierMergeGroup{seen: map[string]struct{}{}})
-		}
-
-		for groupIndex := range matchingGroups {
-			if groupIndex == baseIndex || len(mergedGroups[groupIndex].identifiers) == 0 {
-				continue
-			}
-			for _, identifier := range mergedGroups[groupIndex].identifiers {
-				if _, exists := mergedGroups[baseIndex].seen[identifier]; !exists {
-					mergedGroups[baseIndex].seen[identifier] = struct{}{}
-					mergedGroups[baseIndex].identifiers = append(mergedGroups[baseIndex].identifiers, identifier)
-				}
-				groupByIdentifier[identifier] = baseIndex
-			}
-			mergedGroups[groupIndex].identifiers = nil
-		}
-
-		for _, identifier := range group {
-			if _, exists := mergedGroups[baseIndex].seen[identifier]; !exists {
-				mergedGroups[baseIndex].seen[identifier] = struct{}{}
-				mergedGroups[baseIndex].identifiers = append(mergedGroups[baseIndex].identifiers, identifier)
-			}
-			groupByIdentifier[identifier] = baseIndex
+func (g *identifierGroups) add(ids []string) {
+	base := len(g.groups)
+	for _, id := range ids {
+		if i, ok := g.owner[id]; ok && i < base {
+			base = i
 		}
 	}
-
-	result := make([][]string, 0, len(mergedGroups))
-	for _, group := range mergedGroups {
-		if len(group.identifiers) > 0 {
-			result = append(result, group.identifiers)
+	if base == len(g.groups) {
+		g.groups = append(g.groups, nil)
+	}
+	// Keep existing component members before new identifiers for stable tie breaking.
+	for _, id := range ids {
+		if i, ok := g.owner[id]; ok && i != base {
+			for _, member := range g.groups[i] {
+				g.owner[member] = base
+			}
+			g.groups[base] = append(g.groups[base], g.groups[i]...)
+			g.groups[i] = nil
 		}
 	}
-	return result
+	for _, id := range ids {
+		if _, known := g.owner[id]; id != "" && !known {
+			g.groups[base] = append(g.groups[base], id)
+			g.owner[id] = base
+		}
+	}
+}
+
+func (g *identifierGroups) finish() [][]string {
+	g.owner = nil
+	return slices.DeleteFunc(g.groups, func(group []string) bool { return len(group) == 0 })
 }
 
 func loadLinkerPrimaryRecords[T ctdf.LinkableRecord](ctx context.Context, collection *mongo.Collection, groups [][]string) (map[string]T, error) {
 	identifiers := []string{}
-	seenIdentifiers := map[string]struct{}{}
 	for _, group := range groups {
 		for _, identifier := range group {
 			if strings.Contains(identifier, "travigo-internalmerge-") {
 				continue
 			}
-			if _, seen := seenIdentifiers[identifier]; seen {
-				continue
-			}
-			seenIdentifiers[identifier] = struct{}{}
 			identifiers = append(identifiers, identifier)
 		}
 	}

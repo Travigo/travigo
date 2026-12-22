@@ -126,3 +126,16 @@ func TestAssignJourneyCallTracksAddsLeewayEitherSideOfCut(t *testing.T) {
 		t.Fatalf("second leg did not begin before the middle stop: %#v", calls[1].Outgoing.Track)
 	}
 }
+
+func TestShapeReaderRecoversAfterMalformedQuotedRow(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "shapes.txt")
+	input := "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n\"a,b\",52,0,1\n\"unfinished,52,0,2\n\"a,b\",53,0,3\n"
+	if err := os.WriteFile(file, []byte(input), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var rows []Shape
+	err := readGTFSRowsSkippingMalformedPhysicalLines[Shape](file, "shapes.txt", func(row Shape) error { rows = append(rows, row); return nil })
+	if err != nil || len(rows) != 2 || rows[0].ID != "a,b" || rows[1].ID != "a,b" || rows[1].PointSequence != 3 {
+		t.Fatalf("rows=%v err=%v", rows, err)
+	}
+}

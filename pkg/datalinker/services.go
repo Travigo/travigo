@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -20,18 +21,7 @@ func enrichStagedServices(ctx context.Context, collection *mongo.Collection) err
 	}
 	defer cursor.Close(ctx)
 
-	const batchSize = 500
-	updates := make([]mongo.WriteModel, 0, batchSize)
-	flush := func() error {
-		if len(updates) == 0 {
-			return nil
-		}
-		if _, err := collection.BulkWrite(ctx, updates); err != nil {
-			return fmt.Errorf("write enriched services: %w", err)
-		}
-		updates = updates[:0]
-		return nil
-	}
+	updates := database.NewCollectionBatch(ctx, collection, 500, 8<<20)
 	for cursor.Next(ctx) {
 		var staged struct {
 			ID           any `bson:"_id"`
@@ -57,17 +47,20 @@ func enrichStagedServices(ctx context.Context, collection *mongo.Collection) err
 		if service.PublisherServiceName != nil {
 			fields["publisherservicename"] = *service.PublisherServiceName
 		}
-		updates = append(updates, mongo.NewUpdateOneModel().
-			SetFilter(bson.D{{Key: "_id", Value: staged.ID}}).
-			SetUpdate(bson.M{"$set": fields}))
-		if len(updates) == batchSize {
-			if err := flush(); err != nil {
-				return err
-			}
+		payload, err := bson.Marshal(bson.M{"$set": fields})
+		if err != nil {
+			return fmt.Errorf("encode enriched service: %w", err)
+		}
+		model := mongo.NewUpdateOneModel().SetFilter(bson.D{{Key: "_id", Value: staged.ID}}).SetUpdate(payload)
+		if err := updates.Add(model, len(payload)); err != nil {
+			return fmt.Errorf("write enriched services: %w", err)
 		}
 	}
 	if err := cursor.Err(); err != nil {
 		return fmt.Errorf("scan services for enrichment: %w", err)
 	}
-	return flush()
+	if err := updates.Flush(); err != nil {
+		return fmt.Errorf("write enriched services: %w", err)
+	}
+	return nil
 }

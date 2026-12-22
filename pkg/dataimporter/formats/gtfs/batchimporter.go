@@ -12,10 +12,16 @@ import (
 
 const defaultBatchItems = 5000
 
-func (b *DatabaseBatchProcessingQueue) flush(collection *mongo.Collection, batch []mongo.WriteModel) {
+type queuedWrite struct {
+	model mongo.WriteModel
+	size  int
+}
+
+func (b *DatabaseBatchProcessingQueue) flush(collection *mongo.Collection, batch []mongo.WriteModel) error {
 	started := time.Now()
-	_, b.err = collection.BulkWrite(context.Background(), batch)
-	log.Info().Str("collection", b.Collection).Int("operations", len(batch)).Dur("duration", time.Since(started)).Err(b.err).Msg("GTFS bulk write")
+	_, err := collection.BulkWrite(context.Background(), batch)
+	log.Info().Str("collection", b.Collection).Int("operations", len(batch)).Dur("duration", time.Since(started)).Err(err).Msg("GTFS bulk write")
+	return err
 }
 
 func NewDatabaseBatchProcessingQueue(collection string, batchSize int) DatabaseBatchProcessingQueue {
@@ -25,7 +31,7 @@ func NewDatabaseBatchProcessingQueue(collection string, batchSize int) DatabaseB
 	return DatabaseBatchProcessingQueue{
 		Collection: collection,
 		BatchSize:  batchSize,
-		items:      make(chan mongo.WriteModel, batchSize),
+		items:      make(chan queuedWrite),
 		done:       make(chan struct{}),
 	}
 }
@@ -34,33 +40,30 @@ type DatabaseBatchProcessingQueue struct {
 	Collection string
 	BatchSize  int
 
-	items chan mongo.WriteModel
+	items chan queuedWrite
 	done  chan struct{}
 	err   error
 }
 
-func (b *DatabaseBatchProcessingQueue) Add(item mongo.WriteModel) {
-	b.items <- item
+func (b *DatabaseBatchProcessingQueue) Add(item mongo.WriteModel, size int) {
+	b.items <- queuedWrite{item, size}
 }
 
 func (b *DatabaseBatchProcessingQueue) Process() {
 	go func(b *DatabaseBatchProcessingQueue) {
 		defer close(b.done)
 		collection := database.GetCollection(b.Collection)
-		batchItems := make([]mongo.WriteModel, 0, b.BatchSize)
+		// Backpressure on the unbuffered channel prevents a second queue
+		// of arbitrary-sized documents accumulating during a write.
+		batch := database.NewWriteBatch(b.BatchSize, 8<<20, func(models []mongo.WriteModel) error { return b.flush(collection, models) })
 		for item := range b.items {
-			// Drain the producer before reporting the first failure.
-			if b.err != nil {
-				continue
-			}
-			batchItems = append(batchItems, item)
-			if len(batchItems) >= b.BatchSize {
-				b.flush(collection, batchItems)
-				batchItems = make([]mongo.WriteModel, 0, b.BatchSize)
+			// Drain the producer after a failure so Wait always completes.
+			if b.err == nil {
+				b.err = batch.Add(item.model, item.size)
 			}
 		}
-		if len(batchItems) > 0 {
-			b.flush(collection, batchItems)
+		if b.err == nil {
+			b.err = batch.Flush()
 		}
 	}(b)
 }

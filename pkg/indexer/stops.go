@@ -456,6 +456,9 @@ func rebuildStopIndex(ctx context.Context, indexName, datasetID string) error {
 	}
 
 	bulk, err := esutil.NewBulkIndexer(esutil.BulkIndexerConfig{
+		// Keep bulk buffers within 8 MiB even on high-core batch nodes.
+		NumWorkers:    4,
+		FlushBytes:    2 << 20,
 		Client:        elastic_client.Client,
 		Index:         indexName,
 		FlushInterval: 15 * time.Second,

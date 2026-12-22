@@ -42,11 +42,7 @@ func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
 	})
 
 	datasource := &ctdf.DataSourceReference{OriginalFormat: "gtfs", DatasetID: "gtfs-fixture", Timestamp: "fixture-v1"}
-	trackStore := &journeyTrackStore{
-		dataset:    datasets.DataSet{Identifier: "gtfs-fixture"},
-		datasource: datasource,
-		pending:    make([]mongo.WriteModel, 0, journeyTrackBatchSize),
-	}
+	trackStore := newJourneyTrackStore(datasets.DataSet{Identifier: "gtfs-fixture"}, datasource)
 	geometry := []ctdf.Location{
 		{Type: "Point", Coordinates: []float64{-0.1, 51.5}},
 		{Type: "Point", Coordinates: []float64{-0.09, 51.51}},
@@ -141,11 +137,7 @@ func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
 	if err := db.CreateCollection(ctx, "journey_tracks", options.CreateCollection().SetValidator(validator)); err != nil {
 		t.Fatal(err)
 	}
-	failingStore := &journeyTrackStore{
-		dataset:    datasets.DataSet{Identifier: "gtfs-fixture"},
-		datasource: datasource,
-		pending:    make([]mongo.WriteModel, 0, journeyTrackBatchSize),
-	}
+	failingStore := newJourneyTrackStore(datasets.DataSet{Identifier: "gtfs-fixture"}, datasource)
 	failingRef, err := failingStore.Reference("rejected-track", geometry)
 	if err != nil {
 		t.Fatal(err)

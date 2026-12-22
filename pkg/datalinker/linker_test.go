@@ -31,3 +31,25 @@ func TestMergeOverlappingIdentifierGroupsRemovesDuplicates(t *testing.T) {
 		t.Fatalf("expected %v, got %v", expected, merged)
 	}
 }
+
+func TestLinkerBatchPreservesConnectedGroups(t *testing.T) {
+	groups := mergeOverlappingIdentifierGroups([][]string{{"a", "b"}, {"c", "d"}, {"e", "f"}, {"d", "g", "h"}, {"i"}})
+	for _, want := range []int{1, 1, 2} {
+		n := linkerBatchLength(groups, 3)
+		if n != want {
+			t.Fatalf("batch of %v has %d groups, want %d", groups, n, want)
+		}
+		groups = groups[n:]
+	}
+	if len(groups) != 0 {
+		t.Fatal(groups)
+	}
+}
+
+func mergeOverlappingIdentifierGroups(groups [][]string) [][]string {
+	index := newIdentifierGroups()
+	for _, group := range groups {
+		index.add(group)
+	}
+	return index.finish()
+}

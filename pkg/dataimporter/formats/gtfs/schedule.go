@@ -107,7 +107,7 @@ type frequencyWindow struct {
 type journeyTrackStore struct {
 	dataset    datasets.DataSet
 	datasource *ctdf.DataSourceReference
-	pending    []mongo.WriteModel
+	pending    *database.WriteBatch
 	unique     int
 	reused     int
 }
@@ -172,7 +172,13 @@ func journeyPathPatternHash(shapeID string, stopTimes []StopTime) [sha256.Size]b
 }
 
 func newJourneyTrackStore(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) *journeyTrackStore {
-	return &journeyTrackStore{dataset: dataset, datasource: datasource, pending: make([]mongo.WriteModel, 0, journeyTrackBatchSize)}
+	pending := database.NewWriteBatch(journeyTrackBatchSize, 8<<20, func(models []mongo.WriteModel) error {
+		if _, err := database.GetCollection("journey_tracks").BulkWrite(context.Background(), models); err != nil {
+			return fmt.Errorf("store GTFS journey tracks: %w", err)
+		}
+		return nil
+	})
+	return &journeyTrackStore{dataset: dataset, datasource: datasource, pending: pending}
 }
 
 func (store *journeyTrackStore) Identifier(key string) string {
@@ -188,27 +194,18 @@ func (store *journeyTrackStore) Reference(key string, track []ctdf.Location) (st
 	ref := fmt.Sprintf("%s-journey-track-%x", store.dataset.Identifier, hash)
 	store.unique++
 	object := &ctdf.JourneyTrack{PrimaryIdentifier: ref, Track: track, DataSource: store.datasource, CreationDateTime: time.Now(), ModificationDateTime: time.Now()}
-	update := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": ref}).SetUpdate(bson.M{"$set": object}).SetUpsert(true)
-	store.pending = append(store.pending, update)
-	if len(store.pending) >= journeyTrackBatchSize {
-		if err := store.Flush(); err != nil {
-			return "", err
-		}
+	payload, err := bson.Marshal(bson.M{"$set": object})
+	if err != nil {
+		return "", fmt.Errorf("encode GTFS track %s: %w", ref, err)
+	}
+	update := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": ref}).SetUpdate(payload).SetUpsert(true)
+	if err := store.pending.Add(update, len(payload)+len(ref)); err != nil {
+		return "", err
 	}
 	return ref, nil
 }
 
-func (store *journeyTrackStore) Flush() error {
-	if len(store.pending) == 0 {
-		return nil
-	}
-	models := store.pending
-	store.pending = make([]mongo.WriteModel, 0, journeyTrackBatchSize)
-	if _, err := database.GetCollection("journey_tracks").BulkWrite(context.Background(), models); err != nil {
-		return fmt.Errorf("store GTFS journey tracks: %w", err)
-	}
-	return nil
-}
+func (store *journeyTrackStore) Flush() error { return store.pending.Flush() }
 
 func flushGTFSJourneyBatch(trackStore *journeyTrackStore, journeyModels []mongo.WriteModel) error {
 	if len(journeyModels) == 0 {
@@ -333,7 +330,7 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 			updateModel.SetFilter(filter)
 			updateModel.SetUpdate(bsonRep)
 			updateModel.SetUpsert(true)
-			processingQueue.Add(updateModel)
+			processingQueue.Add(updateModel, len(bsonRep)+len(parsedObjectIdentifier))
 		}
 		return nil
 	})
@@ -956,16 +953,10 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	defer stopTimeGroups.Close()
 
 	journeyStarted := time.Now()
-	journeyModels := make([]mongo.WriteModel, 0, journeyBatchSize)
-	flushJourneys := func() error {
-		if len(journeyModels) == 0 {
-			return nil
-		}
-		models := journeyModels
-		journeyModels = make([]mongo.WriteModel, 0, journeyBatchSize)
+	journeys := database.NewWriteBatch(journeyBatchSize, 16<<20, func(models []mongo.WriteModel) error {
 		// Track geometry must be durable before a journey batch can publish its refs.
 		return flushGTFSJourneyBatch(trackStore, models)
-	}
+	})
 	importedJourneys := 0
 	rejectedJourneys := 0
 	rejectJourney := func(tripID string, err error) error {
@@ -1117,13 +1108,10 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				replacementModel.SetReplacement(bsonRep)
 				replacementModel.SetUpsert(true)
 
-				journeyModels = append(journeyModels, replacementModel)
-				importedJourneys++
-				if len(journeyModels) >= journeyBatchSize {
-					if err := flushJourneys(); err != nil {
-						return fmt.Errorf("flush GTFS journey batch: %w", err)
-					}
+				if err := journeys.Add(replacementModel, len(bsonRep)+len(expandedJourney.PrimaryIdentifier)); err != nil {
+					return fmt.Errorf("flush GTFS journey batch: %w", err)
 				}
+				importedJourneys++
 			}
 		}
 
@@ -1144,7 +1132,7 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		return datasets.DataImportReport{}, err
 	}
 	if dataset.SupportedObjects.Journeys {
-		if err := flushJourneys(); err != nil {
+		if err := journeys.Flush(); err != nil {
 			return datasets.DataImportReport{}, err
 		}
 		// Trips left in the map were missing stop times or failed interpolation.
@@ -1169,8 +1157,12 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 				}
 				return service.Routes[i].Destination < service.Routes[j].Destination
 			})
-			model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": service.PrimaryIdentifier}).SetUpdate(bson.M{"$set": service}).SetUpsert(true)
-			serviceRoutesQueue.Add(model)
+			payload, err := bson.Marshal(bson.M{"$set": service})
+			if err != nil {
+				return datasets.DataImportReport{}, errors.Join(err, serviceRoutesQueue.Wait())
+			}
+			model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": service.PrimaryIdentifier}).SetUpdate(payload).SetUpsert(true)
+			serviceRoutesQueue.Add(model, len(payload)+len(service.PrimaryIdentifier))
 		}
 		if err := serviceRoutesQueue.Wait(); err != nil {
 			return datasets.DataImportReport{}, err
@@ -1193,6 +1185,12 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	}
 	log.Info().Msg("Finished Journeys")
 
+	// Fares still need route, stop hierarchy, agency and calendar lookups.
+	importedStops, importedServices := len(g.stopLocations), len(g.ctdfServices)
+	g.stopLocations = nil
+	g.ctdfServices = nil
+	g.translationIndex = nil
+	g.frequencies = nil
 	fareReport := fareImportSummary{}
 	if dataset.SupportedObjects.Fares {
 		started := time.Now()
@@ -1202,8 +1200,8 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 	return datasets.DataImportReport{
 		ImportedOperators:           len(g.Agencies),
-		ImportedStops:               len(g.stopLocations),
-		ImportedServices:            len(g.ctdfServices),
+		ImportedStops:               importedStops,
+		ImportedServices:            importedServices,
 		ImportedJourneys:            importedJourneys,
 		FareDataPresent:             fareReport.Present,
 		FareDataImportFailed:        fareReport.ImportFailed,

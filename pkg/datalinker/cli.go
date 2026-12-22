@@ -174,36 +174,7 @@ func RegisterCLI() *cli.Command {
 
 					switch dataType {
 					case "stops":
-						linker := NewLinker[*ctdf.Stop]("stop", mongo.Pipeline{
-							bson.D{{Key: "$addFields", Value: bson.D{{Key: "otheridentifier", Value: "$otheridentifiers"}}}},
-							bson.D{{Key: "$unwind", Value: bson.D{{Key: "path", Value: "$otheridentifier"}}}},
-							bson.D{
-								{
-									Key: "$match",
-									Value: bson.M{
-										"$or": bson.A{
-											// Identical values of these we will be merging by
-											bson.M{"otheridentifier": bson.M{"$regex": "^gb-crs-"}},
-											bson.M{"otheridentifier": bson.M{"$regex": "^gb-tiploc-"}},
-											bson.M{"otheridentifier": bson.M{"$regex": "^gb-stanox-"}},
-											bson.M{"otheridentifier": bson.M{"$regex": "^gb-atco-"}},
-											bson.M{"otheridentifier": bson.M{"$regex": "^travigo-internalmerge-"}},
-										},
-									},
-								},
-							},
-							bson.D{
-								{Key: "$group",
-									Value: bson.D{
-										{Key: "_id", Value: "$otheridentifier"},
-										{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
-										{Key: "records", Value: bson.D{{Key: "$push", Value: "$$ROOT"}}},
-									},
-								},
-							},
-							bson.D{{Key: "$sort", Value: bson.D{{Key: "count", Value: -1}}}},
-							bson.D{{Key: "$match", Value: bson.D{{Key: "count", Value: bson.D{{Key: "$gt", Value: 1}}}}}},
-						})
+						linker := NewLinker[*ctdf.Stop]("stop", stopLinkPipeline())
 						if err := linker.RunWithForce(c.Bool("force")); err != nil {
 							return err
 						}
@@ -222,37 +193,7 @@ func RegisterCLI() *cli.Command {
 							WorkerCount:               c.Int("stop-transfer-workers"),
 						})
 					case "services":
-						linker := NewLinker[*ctdf.Service]("service", mongo.Pipeline{
-							bson.D{
-								{Key: "$addFields",
-									Value: bson.D{
-										{Key: "servicenameoperatorconcat",
-											Value: bson.D{
-												{Key: "$concat",
-													Value: bson.A{
-														"$servicename",
-														"$operatorref",
-														"$transporttype",
-														"$brandcolour",
-													},
-												},
-											},
-										},
-									},
-								},
-							},
-							bson.D{
-								{Key: "$group",
-									Value: bson.D{
-										{Key: "_id", Value: "$servicenameoperatorconcat"},
-										{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
-										{Key: "records", Value: bson.D{{Key: "$push", Value: "$$ROOT"}}},
-									},
-								},
-							},
-							bson.D{{Key: "$sort", Value: bson.D{{Key: "count", Value: -1}}}},
-							bson.D{{Key: "$match", Value: bson.D{{Key: "count", Value: bson.D{{Key: "$gt", Value: 1}}}}}},
-						})
+						linker := NewLinker[*ctdf.Service]("service", serviceLinkPipeline())
 						if err := linker.Run(); err != nil {
 							return err
 						}
@@ -292,4 +233,64 @@ func runStopServicesCommand(c *cli.Context, run func(context.Context, *mongo.Dat
 		return fmt.Errorf("ensure stop-services schema: %w", err)
 	}
 	return run(ctx, database.Instance.Database)
+}
+
+func stopLinkPipeline() mongo.Pipeline {
+	return append(mongo.Pipeline{
+		bson.D{{Key: "$addFields", Value: bson.D{{Key: "otheridentifier", Value: "$otheridentifiers"}}}},
+		bson.D{{Key: "$unwind", Value: bson.D{{Key: "path", Value: "$otheridentifier"}}}},
+		bson.D{
+			{
+				Key: "$match",
+				Value: bson.M{
+					"$or": bson.A{
+						// Identical values of these we will be merging by
+						bson.M{"otheridentifier": bson.M{"$regex": "^gb-crs-"}},
+						bson.M{"otheridentifier": bson.M{"$regex": "^gb-tiploc-"}},
+						bson.M{"otheridentifier": bson.M{"$regex": "^gb-stanox-"}},
+						bson.M{"otheridentifier": bson.M{"$regex": "^gb-atco-"}},
+						bson.M{"otheridentifier": bson.M{"$regex": "^travigo-internalmerge-"}},
+					},
+				},
+			},
+		},
+	}, identifierGroupStages("$otheridentifier")...)
+}
+
+func serviceLinkPipeline() mongo.Pipeline {
+	return append(mongo.Pipeline{
+		bson.D{
+			{Key: "$addFields",
+				Value: bson.D{
+					{Key: "servicenameoperatorconcat",
+						Value: bson.D{
+							{Key: "$concat",
+								Value: bson.A{
+									"$servicename",
+									"$operatorref",
+									"$transporttype",
+									"$brandcolour",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}, identifierGroupStages("$servicenameoperatorconcat")...)
+}
+
+// The grouping stage needs only identifiers. Full documents are read for
+// one batch of connected groups at a time after the aggregation completes.
+func identifierGroupStages(key string) mongo.Pipeline {
+	fields := bson.D{{Key: "primaryidentifier", Value: "$primaryidentifier"}, {Key: "otheridentifiers", Value: "$otheridentifiers"}}
+	return mongo.Pipeline{
+		bson.D{{Key: "$group", Value: bson.D{
+			{Key: "_id", Value: key},
+			{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
+			{Key: "records", Value: bson.D{{Key: "$push", Value: fields}}},
+		}}},
+		bson.D{{Key: "$match", Value: bson.D{{Key: "count", Value: bson.D{{Key: "$gt", Value: 1}}}}}},
+		bson.D{{Key: "$sort", Value: bson.D{{Key: "count", Value: -1}}}},
+	}
 }

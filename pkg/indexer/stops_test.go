@@ -102,24 +102,20 @@ func TestStopDatasetIndexingResumesAfterBulkFailure(t *testing.T) {
 			status  int
 			body    string
 		}
-		build := func(dataset, bulkResponse string, refresh bool) []elasticResponse {
-			index := "/" + stopDatasetIndexName(dataset)
-			responses := []elasticResponse{
-				{"DELETE " + index, 404, "{}"},
-				{"PUT " + index, 200, `{"acknowledged":true}`},
-				{"POST " + index + "/_bulk", 200, bulkResponse},
-			}
-			if refresh {
-				responses = append(responses, elasticResponse{"POST " + index + "/_refresh", 200, `{"_shards":{"successful":1,"failed":0}}`})
-			}
-			return responses
+		// A missing shared index forces b to clear its checkpoint. On retry
+		// the index exists, so only b's partial documents should be deleted.
+		head := elasticResponse{"HEAD /travigo-stops", 200, ""}
+		missing := elasticResponse{"HEAD /travigo-stops", 404, ""}
+		create := elasticResponse{"PUT /travigo-stops", 200, `{"acknowledged":true}`}
+		bulk := elasticResponse{"POST /travigo-stops/_bulk", 200, `{"items":[{"index":{"status":201}}]}`}
+		rejected := elasticResponse{"POST /travigo-stops/_bulk", 200, `{"errors":true,"items":[{"index":{"status":400,"error":{"type":"mapper_parsing_exception","reason":"bad stop"}}}]}`}
+		refresh := elasticResponse{"POST /travigo-stops/_refresh", 200, `{"_shards":{"successful":1,"failed":0}}`}
+		responses := []elasticResponse{
+			missing, missing, create, bulk, refresh,
+			missing, missing, missing, create, rejected,
+			head,
+			head, {"POST /travigo-stops/_delete_by_query", 200, "{}"}, head, bulk, refresh,
 		}
-		ok := `{"items":[{"index":{"status":201}}]}`
-		rejected := `{"errors":true,"items":[{"index":{"status":400,"error":{"type":"mapper_parsing_exception","reason":"bad stop"}}}]}`
-		responses := append(build("a", ok, true), elasticResponse{"HEAD /travigo-stops-b", 404, ""})
-		responses = append(responses, build("b", rejected, false)...)
-		responses = append(responses, elasticResponse{"HEAD /travigo-stops-a", 200, ""})
-		responses = append(responses, build("b", ok, true)...)
 		elastic, err := elasticsearch.NewClient(elasticsearch.Config{
 			Addresses:    []string{"http://elasticsearch.test"},
 			DisableRetry: true,
@@ -128,6 +124,12 @@ func TestStopDatasetIndexingResumesAfterBulkFailure(t *testing.T) {
 				if len(responses) == 0 || request != responses[0].request {
 					mt.Errorf("unexpected Elasticsearch request %s, remaining responses %v", request, responses)
 					return nil, fmt.Errorf("unexpected Elasticsearch request %s", request)
+				}
+				if strings.HasSuffix(request, "/_delete_by_query") {
+					body, err := io.ReadAll(r.Body)
+					if err != nil || !strings.Contains(string(body), `"DatasetID":"b"`) {
+						mt.Errorf("unexpected dataset deletion %s: %v", body, err)
+					}
 				}
 				reply := responses[0]
 				responses = responses[1:]

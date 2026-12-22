@@ -150,24 +150,19 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	// TransXChange route links are shared by many journeys. Store their geometry
 	// once and let journey path items reference it, matching the GTFS track model.
 	journeyTrackRefs := map[string]string{}
-	journeyTrackModels := []mongo.WriteModel{}
+	trackBatch := database.NewCollectionBatch(context.Background(), database.GetCollection("journey_tracks"), 500, 8<<20)
 	journeyTrackSeen := map[string]bool{}
-	flushJourneyTracks := func() error {
-		if len(journeyTrackModels) == 0 {
-			return nil
-		}
-		_, err := database.GetCollection("journey_tracks").BulkWrite(context.Background(), journeyTrackModels)
-		journeyTrackModels = journeyTrackModels[:0]
-		return err
-	}
 	for _, routeSection := range doc.RouteSections {
 		for index := range routeSection.RouteLinks {
 			routeLink := &routeSection.RouteLinks[index]
 			if journeyTrackSeen[routeLink.ID] {
+				routeLink.Track = nil
 				continue
 			}
 			journeyTrackSeen[routeLink.ID] = true
 			track := transXChangeRouteLinkTrack(routeLink)
+			// Later journey conversion only uses the link ID and distance.
+			routeLink.Track = nil
 			if len(track) < 2 {
 				continue
 			}
@@ -181,24 +176,23 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				CreationDateTime:     now,
 				ModificationDateTime: now,
 			}
-			journeyTrackModels = append(journeyTrackModels, mongo.NewUpdateOneModel().
-				SetFilter(bson.M{"primaryidentifier": trackRef}).
-				SetUpdate(bson.M{"$set": journeyTrack}).
-				SetUpsert(true))
-			if len(journeyTrackModels) == 500 {
-				if err := flushJourneyTracks(); err != nil {
-					return datasets.DataImportReport{}, fmt.Errorf("store TransXChange journey tracks: %w", err)
-				}
+			payload, err := bson.Marshal(bson.M{"$set": journeyTrack})
+			if err != nil {
+				return datasets.DataImportReport{}, fmt.Errorf("encode TransXChange track %s: %w", trackRef, err)
+			}
+			model := mongo.NewUpdateOneModel().SetFilter(bson.M{"primaryidentifier": trackRef}).SetUpdate(payload).SetUpsert(true)
+			if err := trackBatch.Add(model, len(payload)+len(trackRef)); err != nil {
+				return datasets.DataImportReport{}, fmt.Errorf("store TransXChange journey tracks: %w", err)
 			}
 		}
 	}
-	if err := flushJourneyTracks(); err != nil {
+	if err := trackBatch.Flush(); err != nil {
 		return datasets.DataImportReport{}, fmt.Errorf("store TransXChange journey tracks: %w", err)
 	}
 
 	// Get CTDF services from TransXChange Services & Lines
 	log.Info().Msg("Converting & Importing CTDF Services into Mongo")
-	var serviceOperations []mongo.WriteModel
+	serviceBatch := database.NewCollectionBatch(context.Background(), servicesCollection, 1000, 8<<20)
 	var serviceOperationInsert uint64
 	var serviceOperationUpdate uint64
 
@@ -219,7 +213,6 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 		return datasets.DataImportReport{}, err
 	}
 
-	// There should be so few services (probably just 1) services defined per document that there is no point of batch processing them
 	for _, txcService := range doc.Services {
 		for _, txcLine := range txcService.Lines {
 			// Generate the CTDF Service Record
@@ -330,30 +323,26 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 				return datasets.DataImportReport{}, err
 			}
 
-			existingCtdfService := existingServicesByID[ctdfService.PrimaryIdentifier]
-
-			if existingCtdfService == nil {
-				insertModel := mongo.NewInsertOneModel()
-				insertModel.SetDocument(bsonRep)
-
-				serviceOperations = append(serviceOperations, insertModel)
-				serviceOperationInsert += 1
-			} else if existingCtdfService.ModificationDateTime.Before(ctdfService.ModificationDateTime) || existingCtdfService.ModificationDateTime.Year() == 0 || existingCtdfService.DataSource == nil || existingCtdfService.DataSource.Timestamp != ctdfService.DataSource.Timestamp {
-				updateModel := mongo.NewReplaceOneModel()
-				updateModel.SetFilter(bson.M{"primaryidentifier": ctdfService.PrimaryIdentifier})
-				updateModel.SetReplacement(bsonRep)
-
-				serviceOperations = append(serviceOperations, updateModel)
-				serviceOperationUpdate += 1
+			id := ctdfService.PrimaryIdentifier
+			existing, found := existingServicesByID[id]
+			var model mongo.WriteModel
+			if !found {
+				model = mongo.NewInsertOneModel().SetDocument(bsonRep)
+				serviceOperationInsert++
+			} else if existing.needsUpdate(ctdfService.ModificationDateTime, ctdfService.DataSource.Timestamp) {
+				model = mongo.NewReplaceOneModel().SetFilter(bson.M{"primaryidentifier": id}).SetReplacement(bsonRep)
+				serviceOperationUpdate++
+			} else {
+				continue
+			}
+			if err := serviceBatch.Add(model, len(bsonRep)+len(id)); err != nil {
+				return datasets.DataImportReport{}, fmt.Errorf("write TransXChange services: %w", err)
 			}
 		}
 	}
 
-	if len(serviceOperations) > 0 {
-		_, err := servicesCollection.BulkWrite(context.Background(), serviceOperations, &options.BulkWriteOptions{})
-		if err != nil {
-			return datasets.DataImportReport{}, fmt.Errorf("write TransXChange services: %w", err)
-		}
+	if err := serviceBatch.Flush(); err != nil {
+		return datasets.DataImportReport{}, fmt.Errorf("write TransXChange services: %w", err)
 	}
 
 	log.Info().Msg(" - Written to MongoDB")
@@ -414,7 +403,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 			break
 		}
 		workers.Go(func() error {
-			var stopOperations []mongo.WriteModel
+			journeyBatch := database.NewCollectionBatch(ctx, journeysCollection, 200, 16<<20)
 			var localOperationInsert uint64
 			var localOperationUpdate uint64
 
@@ -742,38 +731,30 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					return fmt.Errorf("encode TransXChange journey %s: %w", ctdfJourney.PrimaryIdentifier, err)
 				}
 
-				existingCtdfJourney := existingJourneysByID[ctdfJourney.PrimaryIdentifier]
-
-				if existingCtdfJourney == nil {
-					insertModel := mongo.NewInsertOneModel()
-					insertModel.SetDocument(bsonRep)
-
-					stopOperations = append(stopOperations, insertModel)
-					localOperationInsert += 1
-				} else if existingCtdfJourney.ModificationDateTime.Before(ctdfJourney.ModificationDateTime) || existingCtdfJourney.ModificationDateTime.Year() == 0 || existingCtdfJourney.DataSource == nil || existingCtdfJourney.DataSource.Timestamp != ctdfJourney.DataSource.Timestamp {
-					// Performance Review [Set O] [PR058] [P2] (batch): A new run timestamp forces full BSON
-					// replacement for reimported journeys with an older generation even when their
-					// source content is unchanged; services use the same condition. A changed bundle
-					// therefore rewrites unchanged members too. Track content/version separately from
-					// last-seen generation, updating only the marker for unchanged records; preserve
-					// cleanup membership and deterministic handling of duplicate files.
-					updateModel := mongo.NewReplaceOneModel()
-					updateModel.SetFilter(bson.M{"primaryidentifier": ctdfJourney.PrimaryIdentifier})
-					updateModel.SetReplacement(bsonRep)
-
-					stopOperations = append(stopOperations, updateModel)
-					localOperationUpdate += 1
+				id := ctdfJourney.PrimaryIdentifier
+				existing, found := existingJourneysByID[id]
+				var model mongo.WriteModel
+				if !found {
+					model = mongo.NewInsertOneModel().SetDocument(bsonRep)
+					localOperationInsert++
+				} else if existing.needsUpdate(ctdfJourney.ModificationDateTime, ctdfJourney.DataSource.Timestamp) {
+					model = mongo.NewReplaceOneModel().SetFilter(bson.M{"primaryidentifier": id}).SetReplacement(bsonRep)
+					localOperationUpdate++
+				} else {
+					continue
+				}
+				if err := journeyBatch.Add(model, len(bsonRep)+len(id)); err != nil {
+					return fmt.Errorf("write TransXChange journeys: %w", err)
 				}
 			}
 
 			atomic.AddUint64(&journeyOperationInsert, localOperationInsert)
 			atomic.AddUint64(&journeyOperationUpdate, localOperationUpdate)
 
-			if len(stopOperations) > 0 {
-				if _, err := journeysCollection.BulkWrite(ctx, stopOperations); err != nil {
-					return fmt.Errorf("write TransXChange journeys: %w", err)
-				}
+			if err := journeyBatch.Flush(); err != nil {
+				return fmt.Errorf("write TransXChange journeys: %w", err)
 			}
+
 			return nil
 		})
 	}
@@ -836,7 +817,7 @@ func transXChangeRouteLinkTrack(routeLink *RouteLink) []ctdf.Location {
 	return track
 }
 
-func preloadTransXChangeServices(ctx context.Context, collection *mongo.Collection, doc *TransXChange, operatorLocalMapping map[string]string) (map[string]*ctdf.Service, error) {
+func preloadTransXChangeServices(ctx context.Context, collection *mongo.Collection, doc *TransXChange, operatorLocalMapping map[string]string) (map[string]recordVersion, error) {
 	identifiers := []string{}
 	for _, service := range doc.Services {
 		operatorRef := transXChangeOperatorRef(operatorLocalMapping, service.RegisteredOperatorRef)
@@ -845,10 +826,10 @@ func preloadTransXChangeServices(ctx context.Context, collection *mongo.Collecti
 		}
 	}
 
-	return loadExistingTransXChangeRecords[ctdf.Service](ctx, collection, identifiers)
+	return loadExistingTransXChangeRecords(ctx, collection, identifiers)
 }
 
-func preloadTransXChangeJourneys(ctx context.Context, collection *mongo.Collection, vehicleJourneys []*VehicleJourney, services map[string]*Service, operatorLocalMapping map[string]string) (map[string]*ctdf.Journey, error) {
+func preloadTransXChangeJourneys(ctx context.Context, collection *mongo.Collection, vehicleJourneys []*VehicleJourney, services map[string]*Service, operatorLocalMapping map[string]string) (map[string]recordVersion, error) {
 	identifiers := []string{}
 	for _, vehicleJourney := range vehicleJourneys {
 		serviceRef := fmt.Sprintf("%s:%s", vehicleJourney.ServiceRef, vehicleJourney.LineRef)
@@ -865,7 +846,7 @@ func preloadTransXChangeJourneys(ctx context.Context, collection *mongo.Collecti
 		identifiers = append(identifiers, fmt.Sprintf("%s:%s:%s:%s:%s", operatorRef, serviceRef, vehicleJourney.VehicleJourneyCode, vehicleJourney.JourneyPatternRef, vehicleJourney.Operational.TicketMachine.JourneyCode))
 	}
 
-	return loadExistingTransXChangeRecords[ctdf.Journey](ctx, collection, identifiers)
+	return loadExistingTransXChangeRecords(ctx, collection, identifiers)
 }
 
 func transXChangeOperatorRef(operatorLocalMapping map[string]string, operatorReference string) string {
@@ -881,26 +862,35 @@ func transXChangeOperatorRef(operatorLocalMapping map[string]string, operatorRef
 	return "TRAVIGO:INTERNAL:NOREF"
 }
 
-func loadExistingTransXChangeRecords[T ctdf.Service | ctdf.Journey](ctx context.Context, collection *mongo.Collection, identifiers []string) (map[string]*T, error) {
-	uniqueIdentifiers := map[string]struct{}{}
-	for _, identifier := range identifiers {
-		if identifier != "" {
-			uniqueIdentifiers[identifier] = struct{}{}
-		}
-	}
-	if len(uniqueIdentifiers) == 0 {
-		return map[string]*T{}, nil
-	}
+// Preserve the distinction between a missing datasource and an empty timestamp.
+type recordVersion struct {
+	ModificationDateTime time.Time
+	DataSource           *struct{ Timestamp string }
+}
 
-	queryIdentifiers := make([]string, 0, len(uniqueIdentifiers))
-	for identifier := range uniqueIdentifiers {
-		queryIdentifiers = append(queryIdentifiers, identifier)
+// Performance Review [Set O] [PR058] [P2] (batch): A new run timestamp forces full BSON
+// replacement for reimported journeys with an older generation even when their
+// source content is unchanged; services use the same condition. A changed bundle
+// therefore rewrites unchanged members too. Track content/version separately from
+// last-seen generation, updating only the marker for unchanged records; preserve
+// cleanup membership and deterministic handling of duplicate files.
+func (v recordVersion) needsUpdate(modified time.Time, timestamp string) bool {
+	return v.ModificationDateTime.Before(modified) || v.ModificationDateTime.Year() == 0 || v.DataSource == nil || v.DataSource.Timestamp != timestamp
+}
+
+func loadExistingTransXChangeRecords(ctx context.Context, collection *mongo.Collection, identifiers []string) (map[string]recordVersion, error) {
+	// Callers build this scratch slice solely for the lookup.
+	slices.Sort(identifiers)
+	identifiers = slices.Compact(identifiers)
+	if len(identifiers) > 0 && identifiers[0] == "" {
+		identifiers = identifiers[1:]
 	}
-	recordsByID := make(map[string]*T, len(queryIdentifiers))
-	for batch := range slices.Chunk(queryIdentifiers, 1000) {
+	recordsByID := make(map[string]recordVersion, len(identifiers))
+	for batch := range slices.Chunk(identifiers, 1000) {
 		cursor, err := collection.Find(ctx,
 			bson.M{"primaryidentifier": bson.M{"$in": batch}},
 			options.Find().SetProjection(bson.M{
+				"_id":                  0,
 				"primaryidentifier":    1,
 				"modificationdatetime": 1,
 				"datasource.timestamp": 1,
@@ -911,20 +901,15 @@ func loadExistingTransXChangeRecords[T ctdf.Service | ctdf.Journey](ctx context.
 		}
 
 		for cursor.Next(ctx) {
-			record := new(T)
-			if err := cursor.Decode(record); err != nil {
+			var record struct {
+				PrimaryIdentifier string
+				Version           recordVersion `bson:",inline"`
+			}
+			if err := cursor.Decode(&record); err != nil {
 				cursor.Close(ctx)
 				return nil, err
 			}
-
-			var identifier string
-			switch value := any(record).(type) {
-			case *ctdf.Service:
-				identifier = value.PrimaryIdentifier
-			case *ctdf.Journey:
-				identifier = value.PrimaryIdentifier
-			}
-			recordsByID[identifier] = record
+			recordsByID[record.PrimaryIdentifier] = record.Version
 		}
 		if err := errors.Join(cursor.Err(), cursor.Close(ctx)); err != nil {
 			return nil, err
