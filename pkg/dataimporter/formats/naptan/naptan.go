@@ -4,32 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
-
-	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
-	DateTimeFormat            string = "2006-01-02T15:04:05"
-	defaultBulkWriteOrdered          = false
-	defaultStopGroupBatchSize        = 5000
-	defaultStopBatchSize             = 5000
+	DateTimeFormat              string = "2006-01-02T15:04:05"
+	defaultStopGroupBatchSize          = 5000
+	defaultStopBatchSize               = 5000
+	defaultStationStopBatchSize        = 500
+	defaultImportWorkers               = 2
 )
 
 var (
-	// stationStopTypes: stops of these types are deferred to the station-stop generation pass.
-	stationStopTypes = map[string]bool{"MET": true, "RLY": true, "FER": true}
-	// skipStopTypes: stops of these types are skipped entirely during the main import loop.
-	skipStopTypes = map[string]bool{"PLT": true, "RPL": true, "FBT": true, "TMU": true, "RSE": true, "FTD": true}
-	// platformStopTypes: stop types treated as platforms during station/platform assembly.
+	stationStopTypes  = map[string]bool{"MET": true, "RLY": true, "FER": true}
+	skipStopTypes     = map[string]bool{"PLT": true, "RPL": true, "FBT": true, "TMU": true, "RSE": true, "FTD": true}
 	platformStopTypes = map[string]bool{"PLT": true, "RPL": true, "FBT": true}
 )
 
@@ -66,227 +65,172 @@ func (naptanDoc *NaPTAN) Validate() error {
 		return errors.New("ModificationDateTime must be set")
 	}
 	if naptanDoc.SchemaVersion != "2.4" && naptanDoc.SchemaVersion != "2.5" {
-		return errors.New(fmt.Sprintf("SchemaVersion must be 2.4 or 2.5 but is %s", naptanDoc.SchemaVersion))
+		return fmt.Errorf("SchemaVersion must be 2.4 or 2.5 but is %s", naptanDoc.SchemaVersion)
 	}
 
 	return nil
 }
 
+type bulkWriter interface {
+	BulkWrite(context.Context, []mongo.WriteModel, ...*options.BulkWriteOptions) (*mongo.BulkWriteResult, error)
+}
+
+// A failed or unacknowledged batch must abort the import rather than allowing
+// the manager to delete untouched records from the previous snapshot.
+func writeBatches[T any](ctx context.Context, writer bulkWriter, phase string, source []T, batchSize int, build func([]T) []mongo.WriteModel) (int, error) {
+	group, batchCtx := errgroup.WithContext(ctx)
+	group.SetLimit(defaultImportWorkers)
+	var acknowledged atomic.Int64
+	batchNumber := 0
+	for batch := range slices.Chunk(source, batchSize) {
+		if batchCtx.Err() != nil {
+			break
+		}
+		offset := batchNumber
+		batchNumber++
+		group.Go(func() error {
+			if err := batchCtx.Err(); err != nil {
+				return err
+			}
+			operations := build(batch)
+			if len(operations) == 0 {
+				return nil
+			}
+			result, err := writer.BulkWrite(batchCtx, operations, options.BulkWrite().SetOrdered(false))
+			if err != nil {
+				return fmt.Errorf("write NaPTAN %s batch %d: %w", phase, offset, err)
+			}
+			if result == nil || result.MatchedCount+result.UpsertedCount != int64(len(operations)) {
+				return fmt.Errorf("write NaPTAN %s batch %d: incomplete acknowledgement for %d operations", phase, offset, len(operations))
+			}
+			acknowledged.Add(result.MatchedCount + result.UpsertedCount)
+			return nil
+		})
+	}
+	err := group.Wait()
+	if err != nil {
+		return int(acknowledged.Load()), err
+	}
+	return int(acknowledged.Load()), ctx.Err()
+}
+
 func (naptanDoc *NaPTAN) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	if !dataset.SupportedObjects.Stops || !dataset.SupportedObjects.StopGroups {
-		return datasets.DataImportReport{}, errors.New("This format requires stops & stopgroups to be enabled")
+		return datasets.DataImportReport{}, errors.New("this format requires stops & stopgroups to be enabled")
+	}
+	return naptanDoc.importWithWriters(context.Background(), dataset, datasource, database.GetCollection("stops_raw"), database.GetCollection("stop_groups"))
+}
+
+func (naptanDoc *NaPTAN) importWithWriters(ctx context.Context, dataset datasets.DataSet, datasource *ctdf.DataSourceReference, stopsCollection, stopGroupsCollection bulkWriter) (datasets.DataImportReport, error) {
+	// This is the full national snapshot, not a regional subset. Never
+	// replace it with an empty inventory or a source missing a station class.
+	if len(naptanDoc.StopPoints) == 0 {
+		return datasets.DataImportReport{}, errors.New("empty NaPTAN stop inventory")
+	}
+	if dataset.Identifier == "gb-dft-naptan" {
+		types := make(map[string]bool, len(stationStopTypes))
+		for _, stop := range naptanDoc.StopPoints {
+			types[stop.StopClassification.StopType] = true
+		}
+		for stopType := range stationStopTypes {
+			if !types[stopType] {
+				return datasets.DataImportReport{}, fmt.Errorf("national NaPTAN snapshot missing station type %s", stopType)
+			}
+		}
+		if len(naptanDoc.StopAreas) == 0 {
+			return datasets.DataImportReport{}, errors.New("national NaPTAN snapshot missing stop areas")
+		}
 	}
 
-	stopsCollection := database.GetCollection("stops_raw")
-	stopGroupsCollection := database.GetCollection("stop_groups")
-
-	// StopAreas
 	log.Info().Msg("Converting & Importing CTDF StopGroups into Mongo")
-	var stopGroupsOperationInsert uint64
-
 	stationStopGroups := map[string]bool{}
-	stationStopGroupsMutex := sync.Mutex{}
-
-	if len(naptanDoc.StopAreas) > 0 {
-		// Performance Review [Set O] [PR044] [P2] (batch): Both area and stop loops launch a worker
-		// for every 5,000-record batch at once. As the feed grows, all converted
-		// models can remain resident beside parsed XML and compete for MongoDB
-		// connections. Use a fixed worker pool with a byte/count-bounded writer,
-		// apply backpressure to conversion, and budget station assembly separately.
-		batchSize := defaultStopGroupBatchSize
-		numBatches := (len(naptanDoc.StopAreas) + batchSize - 1) / batchSize
-		processingGroup := sync.WaitGroup{}
-		processingGroup.Add(numBatches)
-
-		ordered := defaultBulkWriteOrdered
-		bulkOpts := &options.BulkWriteOptions{Ordered: &ordered}
-
-		for i := 0; i < numBatches; i++ {
-			lower := batchSize * i
-			upper := batchSize * (i + 1)
-			if upper > len(naptanDoc.StopAreas) {
-				upper = len(naptanDoc.StopAreas)
+	var mutex sync.Mutex
+	stopGroupCount, err := writeBatches(ctx, stopGroupsCollection, "stop groups", naptanDoc.StopAreas, defaultStopGroupBatchSize, func(batch []*StopArea) []mongo.WriteModel {
+		operations := make([]mongo.WriteModel, 0, len(batch))
+		for _, area := range batch {
+			group := area.ToCTDF()
+			group.DataSource = datasource
+			if group.Type == "station" || group.Type == "port" {
+				mutex.Lock()
+				stationStopGroups[group.PrimaryIdentifier] = true
+				mutex.Unlock()
 			}
-			batch := naptanDoc.StopAreas[lower:upper]
-
-			go func(stopAreas []*StopArea) {
-				defer processingGroup.Done()
-				stopGroupOperations := make([]mongo.WriteModel, 0, len(stopAreas))
-				var localOperationInsert uint64
-
-				for _, naptanStopArea := range stopAreas {
-					ctdfStopGroup := naptanStopArea.ToCTDF()
-					ctdfStopGroup.DataSource = datasource
-
-					if ctdfStopGroup.Type == "station" || ctdfStopGroup.Type == "port" {
-						stationStopGroupsMutex.Lock()
-						stationStopGroups[ctdfStopGroup.PrimaryIdentifier] = true
-						stationStopGroupsMutex.Unlock()
-					}
-
-					updateModel := mongo.NewUpdateOneModel().
-						SetFilter(bson.M{"primaryidentifier": ctdfStopGroup.PrimaryIdentifier}).
-						SetUpdate(bson.M{"$set": ctdfStopGroup}).
-						SetUpsert(true)
-
-					stopGroupOperations = append(stopGroupOperations, updateModel)
-					localOperationInsert++
-				}
-
-				atomic.AddUint64(&stopGroupsOperationInsert, localOperationInsert)
-				if len(stopGroupOperations) > 0 {
-					// Performance Review [Set H] [PR045] [P1] (batch): All three bulk-write phases log
-					// failures and still report success, with counts incremented before
-					// acknowledgement. The manager can then delete unchanged old rows
-					// for failed batches and record the new hash. Collect worker errors,
-					// cancel/drain safely, and gate cleanup/publication on confirmed writes;
-					// handle partial unordered-batch success without duplicating retries.
-					if _, err := stopGroupsCollection.BulkWrite(context.Background(), stopGroupOperations, bulkOpts); err != nil {
-						log.Error().Err(err).Msg("Failed to bulk write StopGroups")
-					}
-				}
-			}(batch)
+			operations = append(operations, mongo.NewUpdateOneModel().
+				SetFilter(bson.M{"primaryidentifier": group.PrimaryIdentifier}).
+				SetUpdate(bson.M{"$set": group}).SetUpsert(true))
 		}
-
-		processingGroup.Wait()
+		return operations
+	})
+	if err != nil {
+		return datasets.DataImportReport{}, err
 	}
+	log.Info().Int("count", stopGroupCount).Msg("Acknowledged NaPTAN stop group writes")
 
-	log.Info().Msg(" - Written to MongoDB")
-	log.Info().Msgf(" - %d inserts", stopGroupsOperationInsert)
-
-	// StopPoints
 	log.Info().Msg("Converting & Importing CTDF Stops into Mongo")
-	var stopOperationInsert uint64
-
-	// TODO(high-risk): stationStopGroupContents and stationStops are appended to
-	// under a mutex from multiple batch goroutines. Local per-goroutine aggregation followed by a
-	// single merge would reduce lock contention, but the final contents of stationStopGroupContents
-	// (slices keyed by association) and stationStops are order-sensitive in the downstream station
-	// assembly pass. A naive merge could reorder elements within a key's slice (changing platform/
-	// OtherIdentifiers ordering on generated station stops). Not confident the merged ordering would
-	// be byte-for-byte identical, so left as-is to preserve output ordering.
 	stationStopGroupContents := map[string][]*StopPoint{}
-	stationStopGroupContentsMutex := sync.RWMutex{}
 	var stationStops []*StopPoint
-	stationStopsMutex := sync.Mutex{}
-
-	if len(naptanDoc.StopPoints) > 0 {
-		batchSize := defaultStopBatchSize
-		numBatches := (len(naptanDoc.StopPoints) + batchSize - 1) / batchSize
-		processingGroup := sync.WaitGroup{}
-		processingGroup.Add(numBatches)
-
-		ordered := defaultBulkWriteOrdered
-		bulkOpts := &options.BulkWriteOptions{Ordered: &ordered}
-
-		for i := 0; i < numBatches; i++ {
-			lower := batchSize * i
-			upper := batchSize * (i + 1)
-			if upper > len(naptanDoc.StopPoints) {
-				upper = len(naptanDoc.StopPoints)
+	stopCount, err := writeBatches(ctx, stopsCollection, "ordinary stops", naptanDoc.StopPoints, defaultStopBatchSize, func(batch []*StopPoint) []mongo.WriteModel {
+		operations := make([]mongo.WriteModel, 0, len(batch))
+		for _, point := range batch {
+			stop := point.ToCTDF()
+			stop.DataSource = datasource
+			for _, association := range stop.Associations {
+				if stationStopGroups[association.AssociatedIdentifier] {
+					mutex.Lock()
+					stationStopGroupContents[association.AssociatedIdentifier] = append(stationStopGroupContents[association.AssociatedIdentifier], point)
+					mutex.Unlock()
+				}
 			}
-			batch := naptanDoc.StopPoints[lower:upper]
-
-			go func(stopPoints []*StopPoint) {
-				defer processingGroup.Done()
-				stopOperations := make([]mongo.WriteModel, 0, len(stopPoints))
-				var localOperationInsert uint64
-
-				for _, naptanStopPoint := range stopPoints {
-					ctdfStop := naptanStopPoint.ToCTDF()
-					ctdfStop.DataSource = datasource
-
-					for _, association := range ctdfStop.Associations {
-						if stationStopGroups[association.AssociatedIdentifier] {
-							stationStopGroupContentsMutex.Lock()
-							stationStopGroupContents[association.AssociatedIdentifier] = append(stationStopGroupContents[association.AssociatedIdentifier], naptanStopPoint)
-							stationStopGroupContentsMutex.Unlock()
-						}
-					}
-
-					if stationStopTypes[naptanStopPoint.StopClassification.StopType] {
-						stationStopsMutex.Lock()
-						stationStops = append(stationStops, naptanStopPoint)
-						stationStopsMutex.Unlock()
-						continue
-					}
-
-					if skipStopTypes[naptanStopPoint.StopClassification.StopType] {
-						continue
-					}
-
-					updateModel := mongo.NewUpdateOneModel().
-						SetFilter(bson.M{"primaryidentifier": ctdfStop.PrimaryIdentifier}).
-						SetUpdate(naptanStopUpdate(ctdfStop, false)).
-						SetUpsert(true)
-
-					stopOperations = append(stopOperations, updateModel)
-					localOperationInsert++
-				}
-
-				atomic.AddUint64(&stopOperationInsert, localOperationInsert)
-				if len(stopOperations) > 0 {
-					if _, err := stopsCollection.BulkWrite(context.Background(), stopOperations, bulkOpts); err != nil {
-						log.Error().Err(err).Msg("Failed to bulk write Stops")
-					}
-				}
-			}(batch)
+			if stationStopTypes[point.StopClassification.StopType] {
+				mutex.Lock()
+				stationStops = append(stationStops, point)
+				mutex.Unlock()
+				continue
+			}
+			if skipStopTypes[point.StopClassification.StopType] {
+				continue
+			}
+			operations = append(operations, mongo.NewUpdateOneModel().
+				SetFilter(bson.M{"primaryidentifier": stop.PrimaryIdentifier}).
+				SetUpdate(naptanStopUpdate(stop, false)).SetUpsert(true))
 		}
-
-		processingGroup.Wait()
+		return operations
+	})
+	if err != nil {
+		return datasets.DataImportReport{}, err
 	}
+	log.Info().Int("count", stopCount).Msg("Acknowledged NaPTAN ordinary stop writes")
 
-	log.Info().Msg(" - Written to MongoDB")
-	log.Info().Msgf(" - %d inserts", stopOperationInsert)
-
-	// Specially handle generating new station stops
 	log.Info().Msg("Converting & Importing CTDF station Stops into Mongo")
-	stationStopOperations := make([]mongo.WriteModel, 0, len(stationStops))
-	stationStopOperationInsert := 0
-
-	for _, stationNaptanStop := range stationStops {
-		stationStop := stationNaptanStop.ToCTDF()
-		stationStop.DataSource = datasource
-
-		var stopGroupStops []*StopPoint
-		for _, area := range stationNaptanStop.StopAreas {
-			key := fmt.Sprintf("gb-stopgroup-%s", area.StopAreaCode)
-			stationStopGroupContentsMutex.RLock()
-			stopGroupStops = append(stopGroupStops, stationStopGroupContents[key]...)
-			stationStopGroupContentsMutex.RUnlock()
-		}
-
-		for _, stopPoint := range stopGroupStops {
-			if platformStopTypes[stopPoint.StopClassification.StopType] {
-				stop := stopPoint.ToCTDF()
-				stationStop.Platforms = append(stationStop.Platforms, &ctdf.StopPlatform{PrimaryIdentifier: stop.PrimaryIdentifier, PrimaryName: stop.PrimaryName, Location: stop.Location, Accessibility: stop.Accessibility})
-				stationStop.OtherIdentifiers = append(stationStop.OtherIdentifiers, stop.PrimaryIdentifier)
+	stationCount, err := writeBatches(ctx, stopsCollection, "station stops", stationStops, defaultStationStopBatchSize, func(batch []*StopPoint) []mongo.WriteModel {
+		operations := make([]mongo.WriteModel, 0, len(batch))
+		for _, stationPoint := range batch {
+			station := stationPoint.ToCTDF()
+			station.DataSource = datasource
+			for _, area := range stationPoint.StopAreas {
+				key := fmt.Sprintf("gb-stopgroup-%s", area.StopAreaCode)
+				for _, point := range stationStopGroupContents[key] {
+					if platformStopTypes[point.StopClassification.StopType] {
+						stop := point.ToCTDF()
+						station.Platforms = append(station.Platforms, &ctdf.StopPlatform{PrimaryIdentifier: stop.PrimaryIdentifier, PrimaryName: stop.PrimaryName, Location: stop.Location, Accessibility: stop.Accessibility})
+						station.OtherIdentifiers = append(station.OtherIdentifiers, stop.PrimaryIdentifier)
+					}
+				}
 			}
+			operations = append(operations, mongo.NewUpdateOneModel().
+				SetFilter(bson.M{"primaryidentifier": station.PrimaryIdentifier}).
+				SetUpdate(naptanStopUpdate(station, true)).SetUpsert(true))
 		}
-
-		updateModel := mongo.NewUpdateOneModel().
-			SetFilter(bson.M{"primaryidentifier": stationStop.PrimaryIdentifier}).
-			SetUpdate(naptanStopUpdate(stationStop, true)).
-			SetUpsert(true)
-
-		stationStopOperations = append(stationStopOperations, updateModel)
-		stationStopOperationInsert++
+		return operations
+	})
+	if err != nil {
+		return datasets.DataImportReport{}, err
 	}
-
-	if len(stationStopOperations) > 0 {
-		ordered2 := defaultBulkWriteOrdered
-		bulkOpts2 := &options.BulkWriteOptions{Ordered: &ordered2}
-		if _, err := stopsCollection.BulkWrite(context.Background(), stationStopOperations, bulkOpts2); err != nil {
-			log.Error().Err(err).Msg("Failed to bulk write station Stops")
-		}
-	}
-
-	log.Info().Msg(" - Written to MongoDB")
-	log.Info().Msgf(" - %d inserts", stationStopOperationInsert)
-	log.Info().Msgf("Successfully imported into MongoDB")
+	log.Info().Int("count", stationCount).Msg("Acknowledged NaPTAN station stop writes")
+	log.Info().Msg("Successfully imported into MongoDB")
 
 	return datasets.DataImportReport{
-		ImportedStops:      int(stopOperationInsert),
-		ImportedStopGroups: int(stopGroupsOperationInsert) + stationStopOperationInsert,
+		ImportedStops:      stopCount + stationCount,
+		ImportedStopGroups: stopGroupCount,
 	}, nil
 }
