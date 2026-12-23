@@ -157,7 +157,8 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 			Timestamp: timestamp,
 			Body:      *current,
 		})
-	} else if current.Cancelled && !previous.Cancelled {
+	}
+	if current.Cancelled && (previous == nil || !previous.Cancelled) {
 		log.Info().Str("id", current.PrimaryIdentifier).Msg("RealtimeJourney has been cancelled")
 		events = append(events, ctdf.Event{
 			Type:      ctdf.EventTypeRealtimeJourneyCancelled,
@@ -174,6 +175,21 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 			Type:      ctdf.EventTypeRealtimeJourneyOverlayCreated,
 			Timestamp: timestamp,
 			Body:      *current,
+		})
+	}
+
+	previousDelay, _ := realtimeJourneyDelay(previous)
+	currentDelay, delayedStop := realtimeJourneyDelay(current)
+	if (previous != nil || !current.Cancelled) && currentDelay > 0 && currentDelay > previousDelay {
+		log.Info().Str("id", current.PrimaryIdentifier).Dur("delay", currentDelay).Msg("RealtimeJourney delay increased")
+		events = append(events, ctdf.Event{
+			Type:      ctdf.EventTypeRealtimeJourneyDelayed,
+			Timestamp: timestamp,
+			Body: map[string]interface{}{
+				"RealtimeJourney": *current,
+				"DelaySeconds":    int(currentDelay / time.Second),
+				"Stop":            delayedStop,
+			},
 		})
 	}
 
@@ -210,21 +226,6 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 			Type:      ctdf.EventTypeRealtimeJourneyNextStopChanged,
 			Timestamp: timestamp,
 			Body:      *current,
-		})
-	}
-
-	previousDelay, _ := realtimeJourneyDelay(previous)
-	currentDelay, delayedStop := realtimeJourneyDelay(current)
-	if currentDelay > 0 && currentDelay > previousDelay {
-		log.Info().Str("id", current.PrimaryIdentifier).Dur("delay", currentDelay).Msg("RealtimeJourney delay increased")
-		events = append(events, ctdf.Event{
-			Type:      ctdf.EventTypeRealtimeJourneyDelayed,
-			Timestamp: timestamp,
-			Body: map[string]interface{}{
-				"RealtimeJourney": *current,
-				"DelaySeconds":    int(currentDelay / time.Second),
-				"Stop":            delayedStop,
-			},
 		})
 	}
 

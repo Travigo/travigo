@@ -30,7 +30,8 @@ type UserNotificationSubscription struct {
 	Subject       interface{} `bson:"-" json:"subject,omitempty" groups:"web-notification-subscription"`
 	PlatformStops []*Stop     `bson:"-" json:"platformStops,omitempty" groups:"web-notification-subscription"`
 
-	Program *vm.Program `bson:"-" json:"-"`
+	MonitorArrival time.Time   `bson:"-" json:"-"`
+	Program        *vm.Program `bson:"-" json:"-"`
 }
 
 type UserNotificationSubscriptionValues struct {

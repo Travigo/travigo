@@ -15,15 +15,24 @@ type StopsStats struct {
 	Countries map[string]int
 }
 
-func GetStops() StopsStats {
+func GetStops() (StopsStats, error) {
 	stats := StopsStats{}
 	stopsCollection := database.GetCollection("stops")
-	numberStops, _ := stopsCollection.CountDocuments(context.Background(), bson.D{})
+	numberStops, err := stopsCollection.CountDocuments(context.Background(), bson.D{})
+	if err != nil {
+		return stats, err
+	}
 	stats.Total = int(numberStops)
 
-	stats.Datasets = CountAggregate(stopsCollection, "$datasource.datasetid")
-	stats.Providers = CountAggregate(stopsCollection, "$datasource.providerid")
+	stats.Datasets, err = CountAggregate(stopsCollection, "$datasource.datasetid")
+	if err != nil {
+		return stats, err
+	}
+	stats.Providers, err = CountAggregate(stopsCollection, "$datasource.providerid")
+	if err != nil {
+		return stats, err
+	}
 	stats.Countries = CountCountries(stats.Datasets)
 
-	return stats
+	return stats, nil
 }

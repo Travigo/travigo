@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/travigo/travigo/pkg/database"
@@ -25,22 +24,17 @@ type OperatorGroup struct {
 	ModificationDateTime time.Time `groups:"detailed"`
 }
 
-func (group *OperatorGroup) GetReferences() {
-	group.GetOperators()
+func (group *OperatorGroup) GetReferences() error {
+	return group.GetOperators()
 }
-func (group *OperatorGroup) GetOperators() {
+func (group *OperatorGroup) GetOperators() error {
 	operatorsCollection := database.GetCollection("operators")
-	cursor, _ := operatorsCollection.Find(context.Background(), bson.M{"operatorgroupref": group.Identifier})
+	cursor, err := operatorsCollection.Find(context.Background(), bson.M{"operatorgroupref": group.Identifier})
 
-	for cursor.Next(context.Background()) {
-		var operator *Operator
-		err := cursor.Decode(&operator)
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		group.Operators = append(group.Operators, operator)
+	if err != nil {
+		return err
 	}
+	return cursor.All(context.Background(), &group.Operators)
 }
 
 func (group *OperatorGroup) UniqueHash() string {

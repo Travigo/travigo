@@ -254,6 +254,29 @@ func findCurrentForJourneyIDs(ctx context.Context, journeyIDs []string, includeV
 		}
 	}
 	decodeDuration := time.Since(decodeStart)
+	// Location fixes are stored separately. Fetch timestamps only for GPS
+	// estimates and never substitute the age of the entire record.
+	var gps []*ctdf.RealtimeJourney
+	var keys []string
+	for _, run := range realtimeJourneysByJourneyID {
+		if run.Reliability == ctdf.RealtimeJourneyReliabilityLocationWithTrack || run.Reliability == ctdf.RealtimeJourneyReliabilityLocationWithoutTrack {
+			gps = append(gps, run)
+			keys = append(keys, realtimeJourneyLocationKey(run.PrimaryIdentifier))
+		}
+	}
+	if len(keys) > 0 {
+		values, err := redis_client.Client.MGet(ctx, keys...).Result()
+		if err == nil {
+			for i, value := range values {
+				var loc storedVehicleLocation
+				if raw, ok := redisString(value); ok && unmarshalCacheLocation([]byte(raw), &loc) == nil {
+					var overlay ctdf.RealtimeJourney
+					applyStoredLocation(&overlay, loc)
+					gps[i].VehicleLocationObservedAt = overlay.VehicleLocationObservedAt
+				}
+			}
+		}
+	}
 
 	log.Debug().
 		Int("journey_ids", len(journeyIDs)).

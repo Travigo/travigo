@@ -7,7 +7,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
@@ -46,7 +45,7 @@ func (operatingProfile *OperatingProfile) ToCTDF(servicedOrganisations []*Servic
 	d := xml.NewDecoder(strings.NewReader(operatingProfile.XMLValue))
 	for {
 		tok, err := d.Token()
-		if tok == nil || err == io.EOF {
+		if err == io.EOF {
 			// EOF means we're done.
 			break
 		} else if err != nil {
@@ -115,7 +114,7 @@ func (operatingProfile *OperatingProfile) ToCTDF(servicedOrganisations []*Servic
 							Date        string
 						}
 						if err = d.DecodeElement(&otherPublicHoliday, &ty); err != nil {
-							log.Fatal().Msgf("Error decoding item: %s", err)
+							return nil, err
 						}
 						record = ctdf.AvailabilityRule{
 							Type:        ctdf.AvailabilityDate,
@@ -155,7 +154,7 @@ func (operatingProfile *OperatingProfile) ToCTDF(servicedOrganisations []*Servic
 					var specialDaysOperation SpecialDaysOperation
 
 					if err = d.DecodeElement(&specialDaysOperation, &ty); err != nil {
-						log.Fatal().Msgf("Error decoding item: %s", err)
+						return nil, err
 					}
 
 					for _, dayOfOperation := range specialDaysOperation.DaysOfOperation {
@@ -192,7 +191,7 @@ func (operatingProfile *OperatingProfile) ToCTDF(servicedOrganisations []*Servic
 					var servicedOrganisationDayType ServicedOrganisationDayType
 
 					if err = d.DecodeElement(&servicedOrganisationDayType, &ty); err != nil {
-						log.Fatal().Msgf("Error decoding item: %s", err)
+						return nil, err
 					}
 
 					// O(1) map lookups (see servicedOrganisationLookup above)

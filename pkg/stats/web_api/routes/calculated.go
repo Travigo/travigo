@@ -1,8 +1,6 @@
 package routes
 
 import (
-	"context"
-
 	"github.com/gofiber/fiber/v2"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
@@ -15,12 +13,20 @@ func CalculatedRoute(c *fiber.Ctx) error {
 	collection := database.GetCollection("stats")
 
 	var statsRecords []bson.M
-	cursor, _ := collection.Find(context.Background(), bson.M{})
-	cursor.All(context.Background(), &statsRecords)
+	cursor, err := collection.Find(c.UserContext(), bson.M{})
+	if err != nil {
+		return fiber.ErrServiceUnavailable
+	}
+	if err := cursor.All(c.UserContext(), &statsRecords); err != nil {
+		return fiber.ErrServiceUnavailable
+	}
 
 	statsRecordsMap := map[string]bson.M{}
 	for _, statsRecord := range statsRecords {
-		statsType := statsRecord["type"].(string)
+		statsType, ok := statsRecord["type"].(string)
+		if !ok {
+			return fiber.ErrInternalServerError
+		}
 		if c.Query("view") == "web" {
 			delete(statsRecord, "_id")
 			delete(statsRecord, "type")

@@ -1,20 +1,20 @@
 package routes
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/liip/sheriff"
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/developerapi"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 type operatorRegions struct {
@@ -62,21 +62,24 @@ func listOperators(c *fiber.Ctx) error {
 	operatorsCollection := database.GetCollection("operators")
 	servicesCollection := database.GetCollection("services")
 
-	operatorNames, _ := servicesCollection.Distinct(context.Background(), "operatorref", bson.D{})
-	operatorNamesArray := bson.A{}
-	for _, name := range operatorNames {
-		operatorNamesArray = append(operatorNamesArray, name)
+	operatorNames, err := servicesCollection.Distinct(c.UserContext(), "operatorref", bson.D{})
+	if err != nil {
+		return fiber.ErrServiceUnavailable
 	}
-
-	operators, _ := operatorsCollection.Find(context.Background(), bson.M{"otheridentifiers": bson.M{"$in": operatorNamesArray}})
-
-	for operators.Next(context.Background()) {
+	operators, err := operatorsCollection.Find(c.UserContext(), bson.M{"otheridentifiers": bson.M{"$in": operatorNames}})
+	if err != nil {
+		return fiber.ErrServiceUnavailable
+	}
+	defer operators.Close(c.UserContext())
+	for operators.Next(c.UserContext()) {
 		var operator *ctdf.Operator
-		operators.Decode(&operator)
+		if err := operators.Decode(&operator); err != nil {
+			return fiber.ErrServiceUnavailable
+		}
 
 		for _, region := range operator.Regions {
 
-			if !operatorInRegionCheck[region][operator.PrimaryIdentifier] {
+			if regionOperators[region] != nil && !operatorInRegionCheck[region][operator.PrimaryIdentifier] {
 				reducedOperator, marshalErr := marshalWithSheriffView(c, operator, []string{"basic"}, sheriffViews{
 					"web": {"web-operator-list"},
 				})
@@ -90,6 +93,9 @@ func listOperators(c *fiber.Ctx) error {
 		}
 	}
 
+	if operators.Err() != nil {
+		return fiber.ErrServiceUnavailable
+	}
 	// Alphabetically sort operators by name
 	// Code is a bit vom
 	for _, operatorRegion := range regionOperators {
@@ -109,12 +115,11 @@ func getOperator(c *fiber.Ctx) error {
 	operator, err := getOperatorById(identifier)
 
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return referenceLookupError(c, err)
 	} else {
-		operator.GetReferences()
+		if err := operator.GetReferences(); err != nil {
+			return fiber.ErrServiceUnavailable
+		}
 
 		reducedOperator, marshalErr := marshalWithSheriffView(c, operator, []string{"basic", "detailed"}, sheriffViews{
 			"web": {"web-operator-detail"},
@@ -132,26 +137,19 @@ func getOperatorServices(c *fiber.Ctx) error {
 	operator, err := getOperatorById(identifier)
 
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return referenceLookupError(c, err)
 	} else {
 		var services []*ctdf.Service
 
 		servicesCollection := database.GetCollection("services")
-		cursor, _ := servicesCollection.Find(context.Background(), bson.M{"operatorref": bson.M{"$in": operator.OtherIdentifiers}})
+		cursor, err := servicesCollection.Find(c.UserContext(), bson.M{"operatorref": bson.M{"$in": operator.OtherIdentifiers}})
 
-		for cursor.Next(context.Background()) {
-			var service ctdf.Service
-			err := cursor.Decode(&service)
-			if err != nil {
-				log.Error().Err(err).Msg("Failed to decode Service")
-			}
-
-			services = append(services, &service)
+		if err != nil {
+			return fiber.ErrServiceUnavailable
 		}
-
+		if err := cursor.All(c.UserContext(), &services); err != nil {
+			return fiber.ErrServiceUnavailable
+		}
 		if c.Query("view") == "web" {
 			reducedServices, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-service-summary"}}, services)
 			if marshalErr != nil {
@@ -173,4 +171,11 @@ func getOperatorById(identifier string) (*ctdf.Operator, error) {
 	})
 
 	return operator, err
+}
+
+func referenceLookupError(c *fiber.Ctx, err error) error {
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Record not found"})
+	}
+	return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "Lookup unavailable"})
 }

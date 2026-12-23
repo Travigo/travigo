@@ -24,10 +24,6 @@ type TrainOperatingCompanyList struct {
 	Companies []TrainOperatingCompany `xml:"TrainOperatingCompany"`
 }
 
-func (t *TrainOperatingCompanyList) convertToCTDF() ([]*ctdf.Operator, []*ctdf.Service) {
-	return t.convertToCTDFWithStopNameOverrides(generateRailStopNameOverrides())
-}
-
 func (t *TrainOperatingCompanyList) convertToCTDFWithStopNameOverrides(stopNameOverrides map[string]string) ([]*ctdf.Operator, []*ctdf.Service) {
 	operators := make([]*ctdf.Operator, 0, len(t.Companies))
 	services := make([]*ctdf.Service, 0, len(t.Companies))
@@ -84,7 +80,11 @@ func (t *TrainOperatingCompanyList) Import(dataset datasets.DataSet, datasource 
 		return datasets.DataImportReport{}, errors.New("This format requires operators & services to be enabled")
 	}
 
-	operators, services := t.convertToCTDF()
+	overrides, err := generateRailStopNameOverrides()
+	if err != nil {
+		return datasets.DataImportReport{}, err
+	}
+	operators, services := t.convertToCTDFWithStopNameOverrides(overrides)
 
 	log.Info().Msg("Converting to CTDF")
 	log.Info().Msgf(" - %d Operators", len(operators))
@@ -215,17 +215,22 @@ func (t *TrainOperatingCompanyList) Import(dataset datasets.DataSet, datasource 
 	}, nil
 }
 
-func generateRailStopNameOverrides() map[string]string {
+func generateRailStopNameOverrides() (map[string]string, error) {
 	stopNameOverrides := map[string]string{}
 
 	stopsCollection := database.GetCollection("stops")
 	var stops []ctdf.Stop
-	cursor, _ := stopsCollection.Find(context.Background(), bson.M{"otheridentifiers": bson.M{"$regex": "^gb-tiploc-"}})
-	cursor.All(context.Background(), &stops)
+	cursor, err := stopsCollection.Find(context.Background(), bson.M{"otheridentifiers": bson.M{"$regex": "^gb-tiploc-"}})
+	if err != nil {
+		return nil, err
+	}
+	if err := cursor.All(context.Background(), &stops); err != nil {
+		return nil, err
+	}
 
 	for _, stop := range stops {
 		stopNameOverrides[stop.PrimaryIdentifier] = strings.Replace(stop.PrimaryName, " Rail Station", "", 1)
 	}
 
-	return stopNameOverrides
+	return stopNameOverrides, nil
 }

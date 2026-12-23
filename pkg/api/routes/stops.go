@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"sort"
 	"strconv"
 	"strings"
@@ -309,6 +308,7 @@ func getStopBoard(c *fiber.Ctx, boardType ctdf.BoardType) error {
 	departureLookupStart := time.Now()
 	var departureBoard []*ctdf.DepartureBoard
 	departureBoard, err = dataaggregator.Lookup[[]*ctdf.DepartureBoard](query.DepartureBoard{
+		Context:       c.UserContext(),
 		Stop:          stop,
 		Count:         count,
 		StartDateTime: startDateTime,
@@ -754,6 +754,7 @@ func attachSearchStopServices(ctx context.Context, searchHits []*ctdf.Stop) erro
 		{Key: "_id", Value: 0},
 		{Key: "primaryidentifier", Value: 1},
 		{Key: "otheridentifiers", Value: 1},
+		{Key: "timezone", Value: 1},
 		{Key: "platforms.primaryidentifier", Value: 1},
 	}
 	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{
@@ -815,6 +816,7 @@ func attachSearchStopServices(ctx context.Context, searchHits []*ctdf.Stop) erro
 		if services == nil {
 			services = []*ctdf.Service{}
 		}
+		hit.Timezone = currentStop.Timezone
 		hit.Services = services
 	}
 	return nil

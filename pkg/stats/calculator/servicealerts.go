@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
@@ -21,19 +20,23 @@ type ServiceAlertsStats struct {
 	AlertTypes map[string]int
 }
 
-func GetServiceAlerts() ServiceAlertsStats {
+func GetServiceAlerts() (ServiceAlertsStats, error) {
 	numberActiveAlerts := 0
 	numberInactiveAlerts := 0
 	collection := database.GetCollection("service_alerts")
 
 	now := time.Now()
 
-	cursor, _ := collection.Find(context.Background(), bson.M{})
+	cursor, err := collection.Find(context.Background(), bson.M{})
+	if err != nil {
+		return ServiceAlertsStats{}, err
+	}
+	defer cursor.Close(context.Background())
 	for cursor.Next(context.Background()) {
 		var serviceAlert ctdf.ServiceAlert
 		err := cursor.Decode(&serviceAlert)
 		if err != nil {
-			log.Error().Err(err).Msg("Failed to decode ServiceAlert")
+			return ServiceAlertsStats{}, err
 		}
 
 		if serviceAlert.IsValid(now) {
@@ -43,9 +46,21 @@ func GetServiceAlerts() ServiceAlertsStats {
 		}
 	}
 
-	datasources := CountAggregate(collection, "$datasource.datasetid")
-	providers := CountAggregate(collection, "$datasource.providerid")
-	alertTypes := CountAggregate(collection, "$alerttype")
+	if err := cursor.Err(); err != nil {
+		return ServiceAlertsStats{}, err
+	}
+	datasources, err := CountAggregate(collection, "$datasource.datasetid")
+	if err != nil {
+		return ServiceAlertsStats{}, err
+	}
+	providers, err := CountAggregate(collection, "$datasource.providerid")
+	if err != nil {
+		return ServiceAlertsStats{}, err
+	}
+	alertTypes, err := CountAggregate(collection, "$alerttype")
+	if err != nil {
+		return ServiceAlertsStats{}, err
+	}
 
 	return ServiceAlertsStats{
 		Total:    numberActiveAlerts + numberInactiveAlerts,
@@ -56,5 +71,5 @@ func GetServiceAlerts() ServiceAlertsStats {
 		Providers:  providers,
 		Countries:  CountCountries(datasources),
 		AlertTypes: alertTypes,
-	}
+	}, nil
 }

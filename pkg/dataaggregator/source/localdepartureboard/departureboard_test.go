@@ -77,7 +77,7 @@ func TestBoardPreservesUnexpiredOldVSTPCancellation(t *testing.T) {
 		if err := realtimestore.SaveRealtimeJourney(context.Background(), update); err != nil {
 			mt.Fatal(err)
 		}
-		lookup := (Source{}).realtimeLookup([]*ctdf.Journey{journey}, serviceDate, []string{"stop"})
+		lookup := (Source{}).realtimeLookup(context.Background(), []*ctdf.Journey{journey}, serviceDate, []string{"stop"})
 		entries := ctdf.GenerateBoardFromJourneysForServiceDate([]*ctdf.Journey{journey}, []string{"stop"}, serviceDate, serviceDate, false, lookup, ctdf.BoardTypeDeparture)
 		if len(entries) != 1 || entries[0].Type != ctdf.DepartureBoardRecordTypeCancelled {
 			mt.Fatalf("expected cancelled entry, got %#v", entries)
@@ -136,9 +136,9 @@ func TestBoardRejectsJourneysWithoutCalls(t *testing.T) {
 		badJourney := bson.D{{Key: "primaryidentifier", Value: "legacy-journey"}}
 		for _, load := range []func() ([]*ctdf.Journey, error){
 			func() ([]*ctdf.Journey, error) {
-				return (Source{CachedResults: cache}).getDateJourneys("test-board", bson.M{}, time.Now())
+				return (Source{CachedResults: cache}).getDateJourneys(context.Background(), "test-board", bson.M{}, time.Now())
 			},
-			func() ([]*ctdf.Journey, error) { return loadDynamicJourneys(bson.M{}) },
+			func() ([]*ctdf.Journey, error) { return loadDynamicJourneys(context.Background(), bson.M{}) },
 		} {
 			mt.AddMockResponses(mtest.CreateCursorResponse(0, collection, mtest.FirstBatch, badJourney))
 			got, err := load()
@@ -398,5 +398,14 @@ func TestBoardStopAliasFallbackIncludesAllBoardIdentifiers(t *testing.T) {
 	}
 	if len(requested) != 2 {
 		t.Fatalf("requested identifiers = %#v, want two unique identifiers", requested)
+	}
+}
+
+func TestCancelledBoardStopsBeforeLookup(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := (Source{}).BoardQuery(query.DepartureBoard{Context: ctx})
+	if err != context.Canceled {
+		t.Fatalf("got %v", err)
 	}
 }

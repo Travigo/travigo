@@ -114,6 +114,15 @@ func getJourney(c *fiber.Ctx) error {
 			if !realtimeOnly {
 				if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
 					fields["ServiceDate"] = date.Format(ctdf.YearMonthDayFormat)
+					if loc, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
+						day, _ := time.ParseInLocation(time.DateOnly, date.Format(time.DateOnly), loc)
+						departures := make([]time.Time, 0, len(journey.Calls))
+						for departure := range ctdf.ScheduledLegTimesOnServiceDate(journey, day) {
+							departures = append(departures, departure)
+						}
+						fields["ScheduledDepartures"] = departures
+					}
+					fields["AmendedPath"] = journey.ScheduleAmendmentRef != ""
 				}
 				if len(addedStops) > 0 {
 					fields["RealtimeAddedStopIndices"] = addedStops

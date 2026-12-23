@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/expr-lang/expr"
 )
@@ -275,5 +276,31 @@ func TestDatedNotificationMatchesOnlySelectedJourneyRun(t *testing.T) {
 		"DAYINSTANCEOF:20261220:rail:42": false, "DAYINSTANCEOF:20261219:other:rail:42": false, "rail:42": false,
 	} {
 		assertSubscriptionMatchesEvent(t, &sub, Event{Type: sub.EventType, Body: map[string]any{"AlertType": "SevereDelays", "MatchedIdentifiers": []string{id}}}, want)
+	}
+}
+
+func TestJourneyMonitorSubscriptions(t *testing.T) {
+	m := JourneyMonitor{ID: "monitor-test", UserID: "account", ExpiresAt: time.Now().Add(time.Hour), Legs: []MonitorLeg{
+		{JourneyRef: "first", ServiceDate: "2026-12-19", Origin: "a", Destination: "b"},
+		{JourneyRef: "second", ServiceDate: "2026-12-20", Origin: "b", Destination: "c"},
+	}}
+	var matched int
+	for _, sub := range m.Subscriptions() {
+		if sub.ExpiresAt == nil || !sub.ExpiresAt.Equal(m.ExpiresAt) || sub.UserID != m.UserID || sub.PrimaryIdentifier != m.ID {
+			t.Fatalf("incorrect monitor scope %+v", sub)
+		}
+		if err := sub.Compile(); err != nil {
+			t.Fatal(err)
+		}
+		if sub.EventType != EventTypeRealtimeJourneyDelayed {
+			continue
+		}
+		matched++
+		for _, date := range []string{"2026-12-19", "2026-12-20"} {
+			assertSubscriptionMatchesEvent(t, &sub, Event{Type: sub.EventType, Body: map[string]any{"JourneyRunDate": date + "T00:00:00Z", "Journey": map[string]any{"PrimaryIdentifier": "second"}}}, sub.Values.JourneyRef == "second" && date == "2026-12-20")
+		}
+	}
+	if matched != 2 {
+		t.Fatalf("delay rule count %d", matched)
 	}
 }

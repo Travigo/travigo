@@ -8,7 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 )
 
-func CountAggregate(collection *mongo.Collection, aggregateKey string) map[string]int {
+func CountAggregate(collection *mongo.Collection, aggregateKey string) (map[string]int, error) {
 	countMap := map[string]int{}
 
 	aggregation := mongo.Pipeline{
@@ -21,21 +21,26 @@ func CountAggregate(collection *mongo.Collection, aggregateKey string) map[strin
 			},
 		},
 	}
-	var result []bson.M
-	cursor, _ := collection.Aggregate(context.Background(), aggregation)
-	cursor.All(context.Background(), &result)
-
-	for _, record := range result {
-		var id string
-		if record["_id"] == nil {
-			id = "Unknown"
-		} else {
-			id = record["_id"].(string)
-		}
-		countMap[id] = int(record["count"].(int32))
+	var result []struct {
+		ID    *string `bson:"_id"`
+		Count int
+	}
+	cursor, err := collection.Aggregate(context.Background(), aggregation)
+	if err != nil {
+		return nil, err
+	}
+	if err := cursor.All(context.Background(), &result); err != nil {
+		return nil, err
 	}
 
-	return countMap
+	for _, record := range result {
+		id := "Unknown"
+		if record.ID != nil {
+			id = *record.ID
+		}
+		countMap[id] = record.Count
+	}
+	return countMap, nil
 }
 
 func CountCountries(datasources map[string]int) map[string]int {

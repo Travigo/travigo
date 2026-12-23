@@ -19,6 +19,7 @@ import (
 )
 
 type DepartureBoard struct {
+	JourneyStopIndex     int                      `groups:"web-board" bson:"-"`
 	OccurrenceIdentifier string                   `groups:"basic,web-board"`
 	ServiceDate          string                   `groups:"basic,web-board"`
 	DisplayReference     *BoardDisplayReference   `groups:"internal" json:"-" bson:"-"`
@@ -631,6 +632,7 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 						}
 
 						return &DepartureBoard{
+							JourneyStopIndex:     currentOccurrence + boardStopIndexOffset(boardType),
 							OccurrenceIdentifier: BoardOccurrenceIdentifier(journey.PrimaryIdentifier, dateTime.Format(YearMonthDayFormat), currentOccurrence+boardStopIndexOffset(boardType), boardType),
 							ServiceDate:          dateTime.Format(YearMonthDayFormat),
 							Journey:              journey,

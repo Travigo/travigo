@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
@@ -16,12 +15,16 @@ func (s Source) ServiceAlertsForMatchingIdentifiersQuery(q query.ServiceAlertsFo
 
 	now := time.Now()
 
-	cursor, _ := collection.Find(context.Background(), q.ToBson())
+	cursor, err := collection.Find(context.Background(), q.ToBson())
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(context.Background())
 	for cursor.Next(context.Background()) {
 		var serviceAlert ctdf.ServiceAlert
 		err := cursor.Decode(&serviceAlert)
 		if err != nil {
-			log.Error().Err(err).Msg("Failed to decode ServiceAlert")
+			return nil, err
 		}
 
 		if serviceAlert.IsValid(now) {
@@ -29,5 +32,8 @@ func (s Source) ServiceAlertsForMatchingIdentifiersQuery(q query.ServiceAlertsFo
 		}
 	}
 
+	if err := cursor.Err(); err != nil {
+		return nil, err
+	}
 	return serviceAlerts, nil
 }

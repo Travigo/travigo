@@ -1,6 +1,7 @@
 package ctdf
 
 type Notification struct {
+	EventID    string `json:"eventId,omitempty"`
 	TargetUser string
 	Type       NotificationType
 

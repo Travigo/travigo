@@ -74,8 +74,9 @@ func TestTrackerSnapshotCASRejectsStaleWriteAndCommitsLocation(t *testing.T) {
 	server := setupMemoryTestRedis(t)
 	ctx := context.Background()
 	identifier := "tracker-cas"
-	modified := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
+	modified := time.Now().UTC().Truncate(time.Second)
 	initial := &ctdf.RealtimeJourney{
+		Reliability:          ctdf.RealtimeJourneyReliabilityLocationWithTrack,
 		PrimaryIdentifier:    identifier,
 		Journey:              &ctdf.Journey{PrimaryIdentifier: "scheduled-journey"},
 		OtherIdentifiers:     map[string]string{"provider": "provider-id"},
@@ -125,6 +126,10 @@ func TestTrackerSnapshotCASRejectsStaleWriteAndCommitsLocation(t *testing.T) {
 	}
 	if latest.VehicleLocationObservedAt == nil || !latest.VehicleLocationObservedAt.Equal(observedAt) || len(latest.VehicleLocation.Coordinates) < 2 || latest.VehicleLocation.Coordinates[0] != -0.1 {
 		t.Fatalf("tracker location overlay was not committed with journey: %#v", latest)
+	}
+	runs, err := FindCurrentForJourneyIDs(ctx, []string{"scheduled-journey"})
+	if err != nil || runs["scheduled-journey"] == nil || runs["scheduled-journey"].VehicleLocationObservedAt == nil || !runs["scheduled-journey"].VehicleLocationObservedAt.Equal(observedAt) {
+		t.Fatalf("batch GPS observation %v %v", runs, err)
 	}
 	if ttl := server.TTL(realtimeJourneyDetailsKey(identifier)); ttl != defaultRealtimeJourneyTTL {
 		t.Fatalf("details TTL = %s, want %s", ttl, defaultRealtimeJourneyTTL)

@@ -19,6 +19,8 @@ import (
 
 func newServer(login, portal fiber.Handler) *fiber.App {
 	webApp := fiber.New()
+	// The listener starts only after all startup dependencies are initialised.
+	webApp.Get("/health", func(c *fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
 	origins := allowedWebOrigins()
 	webApp.Use(origins.coreCORS())
 	webApp.Use(http_server.NewLogger())
@@ -51,6 +53,7 @@ func newServer(login, portal fiber.Handler) *fiber.App {
 	routes.AccountRouter(group.Group("/account", login))
 
 	routes.NotificationSubscriptionsRouter(group.Group("/notification_subscriptions", login))
+	routes.JourneyMonitorRouter(group.Group("/journey_monitor", login))
 	routes.CommutesRouter(group.Group("/commutes", login))
 
 	routes.SavedRouter(group.Group("/saved", login))

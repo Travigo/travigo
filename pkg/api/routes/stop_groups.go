@@ -21,12 +21,11 @@ func getStopGroup(c *fiber.Ctx) error {
 	})
 
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return referenceLookupError(c, err)
 	} else {
-		stopGroup.GetStops()
+		if err := stopGroup.GetStops(); err != nil {
+			return fiber.ErrServiceUnavailable
+		}
 		return c.JSON(stopGroup)
 	}
 }

@@ -168,3 +168,11 @@ func TestPortalPreservesExistingAccountAcrossAuth0Domains(t *testing.T) {
 		require.Equal(t, canonical+"auth0|rider", string(got))
 	}
 }
+
+func TestHealthBypassesAuthentication(t *testing.T) {
+	deny := func(c *fiber.Ctx) error { return c.SendStatus(401) }
+	res, err := newServer(deny, deny).Test(httptest.NewRequest("GET", "/health", nil))
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, 200, res.StatusCode)
+}

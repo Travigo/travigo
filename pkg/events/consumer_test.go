@@ -12,8 +12,11 @@ import (
 	"github.com/expr-lang/expr"
 	"github.com/redis/go-redis/v9"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/redis_client"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
 
 func TestPublishedJourneySnapshotsPreserveNotifications(t *testing.T) {
@@ -137,4 +140,35 @@ func TestPublishedJourneySnapshotsPreserveNotifications(t *testing.T) {
 	if unsubscribed.State != rmq.Acked || len(notifications.LastDeliveries) != 18 {
 		t.Fatal("unsubscribed event was not discarded and acknowledged")
 	}
+}
+
+func TestBackgroundDelayExtendsMonitorFromScheduledEnd(t *testing.T) {
+	mock := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mock.Run("final leg", func(mt *mtest.T) {
+		old := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		defer func() { database.Instance = old }()
+		day := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+		trip := ctdf.JourneyMonitor{ID: "monitor-id", ScheduledEnd: day, ExpiresAt: day.Add(time.Hour), Legs: []ctdf.MonitorLeg{{JourneyRef: "first"}, {JourneyRef: "last", ServiceDate: "2026-12-23"}}}
+		mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 0}))
+		for _, rule := range trip.Subscriptions() {
+			if rule.MonitorArrival.IsZero() {
+				continue
+			}
+			if rule.EventType != ctdf.EventTypeRealtimeJourneyDelayed || rule.Values.JourneyRef != "last" {
+				mt.Fatal("wrong delay rule")
+			}
+			if err := extendDelayedMonitor(rule, ctdf.Event{Body: map[string]any{"DelaySeconds": float64(5400)}}); err != nil {
+				mt.Fatal(err)
+			}
+		}
+		event := mt.GetStartedEvent()
+		if event == nil {
+			mt.Fatal("no extension")
+		}
+		update := event.Command.Lookup("updates", "0", "u", "$max", "expiresat")
+		if update.DateTime() != day.Add(150*time.Minute).UnixMilli() {
+			mt.Fatalf("expiry %v", update)
+		}
+	})
 }

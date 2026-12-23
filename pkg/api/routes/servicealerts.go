@@ -1,9 +1,10 @@
 package routes
 
 import (
-	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -25,13 +26,10 @@ func filterIdenticalServiceAlerts(serviceAlerts []*ctdf.ServiceAlert) []*ctdf.Se
 
 	for _, serviceAlert := range serviceAlerts {
 		serviceAlert.StripHTML()
-		hash := sha256.New()
-
-		hash.Write([]byte(serviceAlert.AlertType))
-		hash.Write([]byte(serviceAlert.Title))
-		hash.Write([]byte(serviceAlert.Text))
-
-		key := fmt.Sprintf("%x", hash.Sum(nil))
+		targets := slices.Clone(serviceAlert.MatchedIdentifiers)
+		slices.Sort(targets)
+		encoded, _ := json.Marshal([]any{serviceAlert.AlertType, serviceAlert.Title, serviceAlert.Text, serviceAlert.ValidFrom.UnixMilli(), serviceAlert.ValidUntil.UnixMilli(), slices.Compact(targets)})
+		key := string(encoded)
 
 		if !uniqueMap[key] {
 			uniqueMap[key] = true
@@ -53,14 +51,10 @@ func getMatchingIdentifierServiceAlerts(c *fiber.Ctx) error {
 		MatchingIdentifiers: strings.Split(identifier, ","),
 	})
 
-	serviceAlertsFiltered := filterIdenticalServiceAlerts(serviceAlerts)
-
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return fiber.ErrServiceUnavailable
 	} else {
+		serviceAlertsFiltered := filterIdenticalServiceAlerts(serviceAlerts)
 		if c.Query("view") == "web" {
 			reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-alert-matching"}}, serviceAlertsFiltered)
 			if marshalErr != nil {
@@ -85,10 +79,7 @@ func getStopServiceAlerts(c *fiber.Ctx) error {
 	})
 
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return referenceLookupError(c, err)
 	}
 
 	// Get the services for that stop
@@ -114,14 +105,10 @@ func getStopServiceAlerts(c *fiber.Ctx) error {
 		MatchingIdentifiers: matchingIdentifiers,
 	})
 
-	serviceAlertsFiltered := filterIdenticalServiceAlerts(serviceAlerts)
-
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return fiber.ErrServiceUnavailable
 	} else {
+		serviceAlertsFiltered := filterIdenticalServiceAlerts(serviceAlerts)
 		if c.Query("view") == "web" {
 			reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-alert"}}, serviceAlertsFiltered)
 			if marshalErr != nil {

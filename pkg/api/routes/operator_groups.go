@@ -24,12 +24,11 @@ func getOperatorGroup(c *fiber.Ctx) error {
 	})
 
 	if err != nil {
-		c.SendStatus(404)
-		return c.JSON(fiber.Map{
-			"error": err.Error(),
-		})
+		return referenceLookupError(c, err)
 	} else {
-		operatorGroup.GetReferences()
+		if err := operatorGroup.GetReferences(); err != nil {
+			return fiber.ErrServiceUnavailable
+		}
 		if c.Query("view") == "web" {
 			reduced, marshalErr := sheriff.Marshal(&sheriff.Options{Groups: []string{"web-operator-group"}}, operatorGroup)
 			if marshalErr != nil {

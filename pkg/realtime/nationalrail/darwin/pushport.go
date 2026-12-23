@@ -278,7 +278,7 @@ func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSource
 
 	if cancelCount > 0 && cancelCount == len(calls) {
 		railutils.CreateServiceAlert(ctdf.ServiceAlert{
-			PrimaryIdentifier:    fmt.Sprintf("gb-railcancel-%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier),
+			PrimaryIdentifier:    railutils.CancellationAlertID(schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier),
 			CreationDateTime:     now,
 			ModificationDateTime: now,
 
@@ -319,13 +319,13 @@ func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSource
 			ValidUntil: realtimeJourney.JourneyRunDate.Add(48 * time.Hour),
 		})
 
-		railutils.DeleteServiceAlert(fmt.Sprintf("gb-railcancel-%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
+		railutils.DeleteServiceAlert(railutils.CancellationAlertID(schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
 
 		realtimeJourney.Cancelled = false
 	} else {
 		realtimeJourney.Cancelled = false
 
-		railutils.DeleteServiceAlert(fmt.Sprintf("gb-railcancel-%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
+		railutils.DeleteServiceAlert(railutils.CancellationAlertID(schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
 		railutils.DeleteServiceAlert(fmt.Sprintf("gb-railpartialcancel-%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
 	}
 
@@ -443,7 +443,7 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 		if location.Arrival != nil {
 			arrivalTime, err := location.Arrival.GetTiming()
 
-			if err == nil {
+			if err == nil || location.Arrival.ATRemoved {
 				journeyStop.ArrivalTime = arrivalTime
 				journeyStopUpdated = true
 			}
@@ -452,7 +452,7 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 		if location.Departure != nil {
 			departureTime, err := location.Departure.GetTiming()
 
-			if err == nil {
+			if err == nil || location.Departure.ATRemoved {
 				journeyStop.DepartureTime = departureTime
 				journeyStopUpdated = true
 			}

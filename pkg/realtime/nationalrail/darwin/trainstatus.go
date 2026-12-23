@@ -30,9 +30,9 @@ type TrainStatusLocation struct {
 }
 
 type TrainStatusTiming struct {
-	AT    string `xml:"at,attr"`
-	ATMIN string `xml:"atmin,attr"`
-	// TODO: Handle Darwin atRemoved so erroneous actual times can clear previously stored values.
+	AT        string `xml:"at,attr"`
+	ATMIN     string `xml:"atmin,attr"`
+	ATRemoved bool   `xml:"atRemoved,attr"`
 
 	ET    string `xml:"et,attr"`
 	ETMIN string `xml:"etmin,attr"`
@@ -53,10 +53,10 @@ func (t *TrainStatusTiming) GetTiming() (time.Time, error) {
 		statusTimeString = t.ETMIN
 	}
 
-	if t.AT != "" {
+	if !t.ATRemoved && t.AT != "" {
 		statusTimeString = t.AT
 	}
-	if t.ATMIN != "" {
+	if !t.ATRemoved && t.ATMIN != "" {
 		statusTimeString = t.ATMIN
 	}
 
@@ -81,7 +81,7 @@ type TrainStatusPlatform struct {
 // Darwin supplies local clock readings. Resolve around the feed timestamp,
 // including arrivals after midnight on the previous service date.
 func darwinArrival(run *ctdf.RealtimeJourney, index int, timing *TrainStatusTiming, recorded time.Time, dataset string) (journeyperformance.Observation, bool) {
-	actual := timing.AT != ""
+	actual := !timing.ATRemoved && timing.AT != ""
 	if !actual && (timing.ET == "" || timing.ATMIN != "") {
 		return journeyperformance.Observation{}, false
 	}

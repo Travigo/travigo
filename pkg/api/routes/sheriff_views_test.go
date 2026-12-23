@@ -168,7 +168,7 @@ func TestWebBoardSheriffViewKeepsDisplayFieldsWithoutJourneyGraphs(t *testing.T)
 	requireKeys(t, service, "PrimaryIdentifier", "ServiceName", "TransportType")
 	forbidKeys(t, service, "Routes", "OtherIdentifiers", "DataSource")
 	realtime := journey["RealtimeJourney"].(map[string]interface{})
-	requireKeys(t, realtime, "Reliability")
+	requireKeys(t, realtime, "Reliability", "ModificationDateTime")
 	forbidKeys(t, realtime, "Stops", "Journey", "VehicleLocation", "Occupancy")
 }
 
@@ -192,7 +192,7 @@ func TestWebPlannerSheriffViewUsesSummaries(t *testing.T) {
 	result := marshalSheriffMap(t, []string{"web-planner"}, results)
 	plans := result["JourneyPlans"].([]interface{})
 	item := plans[0].(map[string]interface{})["RouteItems"].([]interface{})[0].(map[string]interface{})
-	requireKeys(t, item, "OriginStop", "Journey")
+	requireKeys(t, item, "OriginStop", "Journey", "JourneyOriginStopIndex", "JourneyDestinationStopIndex", "ChangeSeconds")
 	journey := item["Journey"].(map[string]interface{})
 	requireKeys(t, journey, "PrimaryIdentifier", "Service")
 	forbidKeys(t, journey, "Path", "Track", "DetailedRailInformation", "DataSource")
@@ -520,5 +520,12 @@ func TestFareResponseOmitsPartialTotalsAndRetainsEligibleLeg(t *testing.T) {
 		if decoded.Price != nil || len(decoded.Alternatives) > 0 || len(decoded.Components) != 2 || decoded.Components[0].Price == nil || decoded.Components[1].Price != nil || len(decoded.Components[1].Alternatives) > 0 || !strings.Contains(string(encoded), `"offer_ref":"offer"`) || !strings.Contains(string(encoded), `"eligibility":"eligible"`) {
 			t.Fatalf("%s: %s", view, encoded)
 		}
+	}
+}
+
+func TestStopSearchIncludesPlannerTimezone(t *testing.T) {
+	stop := &ctdf.Stop{PrimaryIdentifier: "PAR", Timezone: "Europe/Paris"}
+	if got := marshalSheriffMap(t, []string{"web-stop-search"}, stop)["Timezone"]; got != stop.Timezone {
+		t.Fatalf("timezone %v", got)
 	}
 }

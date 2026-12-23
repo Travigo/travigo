@@ -28,7 +28,7 @@ type Stop struct {
 	AccessibilityPathways []AccessibilityPathway `groups:"detailed,web-stop-detail" bson:"accessibilitypathways,omitempty"`
 	TransportTypes        []TransportType        `groups:"detailed,search,search-llm,stop-llm,web-stop-summary,web-stop-detail" bson:",omitempty"`
 
-	Timezone string `groups:"basic,web-stop-map,web-stop-summary,web-stop-detail,web-planner" bson:",omitempty"`
+	Timezone string `groups:"basic,web-stop-map,web-stop-search,web-stop-summary,web-stop-detail,web-planner" bson:",omitempty"`
 
 	Location *Location `groups:"basic,stop-llm,web-stop-map,web-stop-summary,web-stop-detail,web-journey" bson:",omitempty"`
 

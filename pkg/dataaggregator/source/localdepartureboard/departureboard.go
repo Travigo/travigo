@@ -17,7 +17,6 @@ import (
 	"github.com/travigo/travigo/pkg/departuregraph"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
-
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -41,6 +40,15 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 // whether enough calls are available to skip the following service date.
 func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctdf.DepartureBoard) bool) ([]*ctdf.DepartureBoard, error) {
 	queryStart := time.Now()
+	if q.Context == nil {
+		q.Context = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(q.Context, 30*time.Second)
+	defer cancel()
+	q.Context = ctx
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var departureBoard []*ctdf.DepartureBoard
 
 	// Contains the stops primary id and all platforms primary ids
@@ -87,7 +95,7 @@ func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctd
 	if q.Filter != nil {
 		dynamicQuery["$and"] = bson.A{q.Filter}
 	}
-	dynamic, err := loadDynamicJourneys(dynamicQuery)
+	dynamic, err := loadDynamicJourneys(ctx, dynamicQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +123,10 @@ func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctd
 			return nil, err
 		}
 		journeys = mergeJourneyAmendments(journeys, dynamic, date)
-		lookup := s.realtimeLookup(journeys, date, allStopIDs)
+		lookup := s.realtimeLookup(ctx, journeys, date, allStopIDs)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		doEstimates := date.Format(ctdf.YearMonthDayFormat) == time.Now().In(date.Location()).Format(ctdf.YearMonthDayFormat)
 		entries := ctdf.GenerateBoardFromJourneysForServiceDate(journeys, allStopIDs, date, q.StartDateTime, doEstimates, lookup, boardType)
 		// A successful, unsaturated graph window is complete even when it has
@@ -135,6 +146,9 @@ func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctd
 		Dur("total_duration", time.Since(queryStart)).
 		Msg("Departure board source query complete")
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return departureBoard, nil
 }
 
@@ -144,13 +158,16 @@ func (s Source) getBoardJourneys(q query.DepartureBoard, baseCacheItemPath strin
 }
 
 func (s Source) getBoardJourneysWithSource(q query.DepartureBoard, baseCacheItemPath string, journeyQuery bson.M, serviceDate time.Time, boardType ctdf.BoardType) ([]*ctdf.Journey, bool, error) {
+	if q.Context == nil {
+		q.Context = context.Background()
+	}
 	if s.DepartureGraph != nil && q.Filter == nil && !boardType.IsArrival() {
-		// Performance Review [Set E] [PR020] [P2] (boards): This fresh Background context permits
-		// 30 seconds on the graph, followed by untimed Mongo/Redis fallback and
-		// enrichment after the caller has stopped waiting. Thread one request budget
-		// through the query and all stages, reserving time for fallback instead of
-		// granting each dependency an independent full timeout.
-		lookupContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		// Reserve part of the remaining board budget for the scheduled fallback.
+		budget := 30 * time.Second
+		if deadline, ok := q.Context.Deadline(); ok {
+			budget = time.Until(deadline) * 3 / 4
+		}
+		lookupContext, cancel := context.WithTimeout(q.Context, budget)
 		defer cancel()
 		// Board generation can retain calls scheduled up to four hours before
 		// the requested time when realtime has delayed them.
@@ -175,7 +192,10 @@ func (s Source) getBoardJourneysWithSource(q query.DepartureBoard, baseCacheItem
 			log.Debug().Str("stop", q.Stop.PrimaryIdentifier).Time("service_date", serviceDate).Int("candidates", len(journeys)).Msg("Departure graph candidate limit reached; falling back to scheduled journey cache")
 		}
 	}
-	journeys, err := s.getDateJourneys(baseCacheItemPath, journeyQuery, serviceDate)
+	if err := q.Context.Err(); err != nil {
+		return nil, false, err
+	}
+	journeys, err := s.getDateJourneys(q.Context, baseCacheItemPath, journeyQuery, serviceDate)
 	return journeys, false, err
 }
 
@@ -192,7 +212,7 @@ func departureGraphCandidateLimit(count int) int {
 	return limit
 }
 
-func (s Source) realtimeLookup(journeys []*ctdf.Journey, serviceDate time.Time, stopRefs []string) *ctdf.DepartureBoardRealtimeLookup {
+func (s Source) realtimeLookup(ctx context.Context, journeys []*ctdf.Journey, serviceDate time.Time, stopRefs []string) *ctdf.DepartureBoardRealtimeLookup {
 	lookupStart := time.Now()
 	journeyIDs := make([]string, 0, len(journeys))
 	for _, journey := range journeys {
@@ -202,18 +222,18 @@ func (s Source) realtimeLookup(journeys []*ctdf.Journey, serviceDate time.Time, 
 		journeyIDs = append(journeyIDs, journey.PrimaryIdentifier)
 	}
 
-	realtimeJourneysByJourneyID, err := realtimestore.FindBoardRealtimeForJourneyIDsOn(context.Background(), journeyIDs, serviceDate)
+	realtimeJourneysByJourneyID, err := realtimestore.FindBoardRealtimeForJourneyIDsOn(ctx, journeyIDs, serviceDate)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query realtime journeys")
 	}
-	cancelledJourneyIDs, err := ctdf.ActiveJourneyCancellationAlertIDs(context.Background(), journeyIDs, serviceDate, time.Now())
+	cancelledJourneyIDs, err := ctdf.ActiveJourneyCancellationAlertIDs(ctx, journeyIDs, serviceDate, time.Now())
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query journey cancellation service alerts")
 	}
 	if cancelledJourneyIDs == nil {
 		cancelledJourneyIDs = map[string]struct{}{}
 	}
-	if err := addLegacyVSTPCancellations(context.Background(), realtimeJourneysByJourneyID, serviceDate, cancelledJourneyIDs); err != nil {
+	if err := addLegacyVSTPCancellations(ctx, realtimeJourneysByJourneyID, serviceDate, cancelledJourneyIDs); err != nil {
 		log.Error().Err(err).Msg("Failed to check legacy VSTP cancellations")
 	}
 
@@ -226,7 +246,7 @@ func (s Source) realtimeLookup(journeys []*ctdf.Journey, serviceDate time.Time, 
 		Msg("Prefetched realtime journeys for departure board")
 	var stopAliases map[string][]string
 	if len(realtimeJourneysByJourneyID) > 0 {
-		stopAliases = findBoardStopAliases(stopRefs)
+		stopAliases = findBoardStopAliases(ctx, stopRefs)
 	}
 
 	return &ctdf.DepartureBoardRealtimeLookup{
@@ -234,7 +254,7 @@ func (s Source) realtimeLookup(journeys []*ctdf.Journey, serviceDate time.Time, 
 		CancelledJourneyIDs: cancelledJourneyIDs,
 		StopAliases:         stopAliases,
 		FindByJourneyIDs: func(journeyRefs []string) map[string]*ctdf.RealtimeJourney {
-			realtimeJourneys, err := realtimestore.FindCurrentForJourneyIDs(context.Background(), journeyRefs)
+			realtimeJourneys, err := realtimestore.FindCurrentForJourneyIDs(ctx, journeyRefs)
 			if err != nil {
 				log.Error().Err(err).Msg("Failed to batch query realtime journeys by journey refs")
 			}
@@ -306,7 +326,7 @@ func addLegacyVSTPCancellations(ctx context.Context, realtime map[string]*ctdf.R
 	return nil
 }
 
-func findBoardStopAliases(stopRefs []string) map[string][]string {
+func findBoardStopAliases(ctx context.Context, stopRefs []string) map[string][]string {
 	aliasesByRef, requestedRefs := boardStopAliasFallback(stopRefs)
 	if len(requestedRefs) == 0 {
 		return aliasesByRef
@@ -321,7 +341,7 @@ func findBoardStopAliases(stopRefs []string) map[string][]string {
 		{Key: "primaryidentifier", Value: 1},
 		{Key: "otheridentifiers", Value: 1},
 	})
-	cursor, err := database.GetCollection("stops").Find(context.Background(), bson.M{
+	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{
 		"$or": bson.A{
 			bson.M{"primaryidentifier": bson.M{"$in": identifiers}},
 			bson.M{"otheridentifiers": bson.M{"$in": identifiers}},
@@ -331,9 +351,9 @@ func findBoardStopAliases(stopRefs []string) map[string][]string {
 		log.Error().Err(err).Int("stop_refs", len(identifiers)).Msg("Failed to batch query departure board stop aliases")
 		return aliasesByRef
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var stop ctdf.Stop
 		if err := cursor.Decode(&stop); err != nil {
 			log.Error().Err(err).Msg("Failed to decode departure board stop aliases")
@@ -381,7 +401,7 @@ func boardStopAliasFallback(stopRefs []string) (map[string][]string, map[string]
 	return aliasesByRef, requestedRefs
 }
 
-func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, dateTime time.Time) ([]*ctdf.Journey, error) {
+func (s Source) getDateJourneys(ctx context.Context, baseCacheItemPath string, journeyQuery bson.M, dateTime time.Time) ([]*ctdf.Journey, error) {
 	loadStart := time.Now()
 	journeys := make([]*ctdf.Journey, 0, 50)
 
@@ -392,7 +412,7 @@ func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, d
 	// Coalesce loads by cache key; consider a short cross-instance lease if needed.
 	// Share only immutable timetable data, since board generation attaches realtime
 	// state per request, and invalidate/version entries when the timetable changes.
-	journeys, err := cachedresults.Get[[]*ctdf.Journey](s.CachedResults, cacheItemPath)
+	journeys, err := cachedresults.Get[[]*ctdf.Journey](ctx, s.CachedResults, cacheItemPath)
 
 	if err == nil {
 		log.Debug().
@@ -423,14 +443,14 @@ func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, d
 	})
 
 	dateFilter := departuregraph.ServiceDateMongoFilter([]time.Time{dateTime})
-	cursor, err := journeysCollection.Find(context.Background(), bson.M{
+	cursor, err := journeysCollection.Find(ctx, bson.M{
 		"$and": bson.A{journeyQuery, dateFilter},
 	}, opts)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query Journeys")
 		return nil, fmt.Errorf("query board journeys: %w", err)
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
 	log.Debug().
 		Str("cache_item", cacheItemPath).
@@ -441,7 +461,7 @@ func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, d
 
 	decodedJourneys := 0
 	dateMatchedJourneys := 0
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var journey ctdf.Journey
 		if err := cursor.Decode(&journey); err != nil {
 			return nil, fmt.Errorf("decode board journey: %w", err)
@@ -480,7 +500,7 @@ func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, d
 		return nil, fmt.Errorf("encode board journeys: %w", err)
 	}
 
-	cachedresults.Set(s.CachedResults, cacheItemPath, reducedJourneys, 18*time.Hour)
+	cachedresults.Set(ctx, s.CachedResults, cacheItemPath, reducedJourneys, 18*time.Hour)
 	log.Debug().
 		Str("cache_item", cacheItemPath).
 		Int("cached_journeys", len(journeys)).
@@ -491,8 +511,8 @@ func (s Source) getDateJourneys(baseCacheItemPath string, journeyQuery bson.M, d
 	return journeys, nil
 }
 
-func loadDynamicJourneys(filter bson.M) ([]*ctdf.Journey, error) {
-	ctx := context.Background()
+func loadDynamicJourneys(ctx context.Context, filter bson.M) ([]*ctdf.Journey, error) {
+
 	collection := database.GetCollection("journeys")
 	cursor, err := collection.Find(ctx, filter, options.Find().SetProjection(bson.M{
 		"track":                      0,

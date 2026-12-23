@@ -39,8 +39,9 @@ type JourneyPlanRouteItem struct {
 	ServiceDate                 string                   `groups:"basic,detailed,web-planner" json:",omitempty"`
 	JourneyType                 DepartureBoardRecordType `groups:"basic,detailed,web-planner" json:",omitempty"`
 	TransferType                StopTransferType         `groups:"basic,detailed,web-planner" json:",omitempty"`
-	JourneyOriginStopIndex      int                      `json:"-" bson:"-"`
-	JourneyDestinationStopIndex int                      `json:"-" bson:"-"`
+	JourneyOriginStopIndex      int                      `groups:"web-planner" bson:"-"`
+	JourneyDestinationStopIndex int                      `groups:"web-planner" bson:"-"`
+	ChangeSeconds               int                      `groups:"web-planner" bson:"-"`
 
 	OriginStopRef      string `groups:"basic,detailed,web-planner"`
 	DestinationStopRef string `groups:"basic,detailed,web-planner"`
@@ -49,7 +50,7 @@ type JourneyPlanRouteItem struct {
 
 	StartTime            time.Time `groups:"basic,detailed,web-planner"`
 	ArrivalTime          time.Time `groups:"basic,detailed,web-planner"`
-	ScheduledStartTime   time.Time `json:"-" bson:"-"`
+	ScheduledStartTime   time.Time `groups:"web-planner" bson:"-"`
 	ScheduledArrivalTime time.Time `json:"-" bson:"-"`
 
 	DistanceMetres           int `groups:"basic,detailed,web-planner" json:",omitempty"`

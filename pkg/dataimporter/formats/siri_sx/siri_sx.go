@@ -1,12 +1,14 @@
 package siri_sx
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
-	"strconv"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/adjust/rmq/v5"
@@ -39,36 +41,38 @@ func (s *SiriSX) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 
 	var retrievedRecords int64
 	var submittedRecords int64
+	var invalid error
+	var sawRoot bool
 
 	d := xml.NewDecoder(s.reader)
 	d.CharsetReader = charset.NewReaderLabel
 	for {
 		tok, err := d.Token()
-		// Performance Review [Set L] [PR049] [P1] (realtime): As in the other streaming XML feeds,
-		// nil tokens can accompany parse errors, so truncation is reported as a
-		// successful import. Return non-EOF/DecodeElement errors, retain the partial
-		// enqueue outcome, and use bounded idempotent retries instead of treating
-		// an interrupted snapshot as complete or restarting the whole process.
-		if tok == nil || err == io.EOF {
+		if err == io.EOF {
 			// EOF means we're done.
 			break
 		} else if err != nil {
-			log.Fatal().Msgf("Error decoding token: %s", err)
 			return datasets.DataImportReport{}, err
 		}
 
 		switch ty := tok.(type) {
 		case xml.StartElement:
+			sawRoot = true
 			if ty.Name.Local == "PtSituationElement" {
 				var situationElement SituationElement
 
 				if err = d.DecodeElement(&situationElement, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return datasets.DataImportReport{}, err
 				} else {
 					retrievedRecords += 1
 
 					successfullyPublished, err := SubmitToProcessQueue(s.queue, &situationElement, dataset, datasource)
 					if err != nil {
+						var parseErr *time.ParseError
+						if errors.As(err, &parseErr) {
+							invalid = err
+							continue
+						}
 						return datasets.DataImportReport{}, err
 					}
 
@@ -80,9 +84,12 @@ func (s *SiriSX) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceRef
 		}
 	}
 
+	if !sawRoot {
+		return datasets.DataImportReport{}, errors.New("empty SIRI-SX XML document")
+	}
 	log.Info().Int64("retrieved", retrievedRecords).Int64("submitted", submittedRecords).Msgf("Parsed latest Siri-SX response")
 
-	return datasets.DataImportReport{}, nil
+	return datasets.DataImportReport{}, invalid
 }
 
 func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (bool, error) {
@@ -90,23 +97,39 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 
 	currentTime := time.Now()
 
-	validityPeriodStart, _ := time.Parse(time.RFC3339, situationElement.ValidityPeriod.StartTime)
-	validityPeriodEnd, err := time.Parse(time.RFC3339, situationElement.ValidityPeriod.EndTime)
-	versionedAtTime, _ := time.Parse(time.RFC3339, situationElement.VersionedAtTime)
-
-	// TODO(needs-review): this expiry guard looks logically suspect. When time.Parse fails
-	// (err != nil), validityPeriodEnd is the zero time, so validityPeriodEnd.Before(currentTime)
-	// is always true and the record is dropped — meaning any element with an unparseable EndTime
-	// is silently discarded. Conversely, an element with a valid-but-past EndTime (err == nil)
-	// is NOT dropped because the err != nil arm short-circuits. The intent was likely
-	// "err == nil && validityPeriodEnd.Before(currentTime)" (drop genuinely expired alerts).
-	// Behaviour left unchanged pending user decision.
-	if err != nil && validityPeriodEnd.Before(currentTime) {
+	var validityPeriodStart time.Time
+	if start := situationElement.ValidityPeriod.StartTime; start != "" {
+		parsed, err := time.Parse(time.RFC3339, start)
+		if err != nil {
+			return false, fmt.Errorf("SIRI-SX start time: %w", err)
+		}
+		validityPeriodStart = parsed
+	}
+	// Open-ended situations are renewed by each snapshot. Bound their lifetime
+	// so a disappeared feed cannot leave a permanent disruption.
+	validityPeriodEnd := currentTime.Add(24 * time.Hour)
+	if end := situationElement.ValidityPeriod.EndTime; end != "" {
+		parsed, err := time.Parse(time.RFC3339, end)
+		if err != nil {
+			return false, fmt.Errorf("SIRI-SX end time: %w", err)
+		}
+		validityPeriodEnd = parsed
+	}
+	closed := strings.EqualFold(situationElement.Progress, "closed")
+	if closed {
+		validityPeriodEnd = currentTime
+	} else if !validityPeriodEnd.After(currentTime) {
 		return false, nil
 	}
-
-	var alertType ctdf.ServiceAlertType
-	alertType = ctdf.ServiceAlertTypeInformation // TODO debug
+	versionedAtTime := currentTime
+	if raw := situationElement.VersionedAtTime; raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return false, fmt.Errorf("SIRI-SX version time: %w", err)
+		}
+		versionedAtTime = parsed
+	}
+	alertType := ctdf.ServiceAlertTypeInformation
 	if len(situationElement.Consequence) > 0 && situationElement.Consequence[0].Severity == "severe" {
 		alertType = ctdf.ServiceAlertTypeWarning
 	}
@@ -124,10 +147,10 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 		for _, network := range consequence.AffectedNetworks {
 			for _, line := range network.AffectedLine {
 				identifyingInformation = append(identifyingInformation, map[string]string{
-					"LineRef":         line.LineRef,
-					"PubishedLineRef": line.PublishedLineRef,
-					"OperatorRef":     line.OperatorRef,
-					"LinkedDataset":   "gb-dft-bods-gtfs-schedule*", // not always going to be true in future
+					"LineRef":          line.LineRef,
+					"PublishedLineRef": line.PublishedLineRef,
+					"OperatorRef":      line.OperatorRef,
+					"LinkedDataset":    "gb-dft-bods-gtfs-schedule-*", // not always going to be true in future
 				})
 			}
 		}
@@ -143,18 +166,23 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 	title := situationElement.Summary
 	description := situationElement.Description
 
-	// Performance Review [Set L] [PR050] [P1] (batch): Batch snapshots can contain distinct
-	// situations with identical text/type/validity but different affected lines or
-	// stops. This content-derived ID ignores ParticipantRef/SituationNumber and
-	// targets, so downstream upserts overwrite one alert with another. Prefer stable
-	// provider situation identity and version for deduplication; use a canonical
-	// target-aware fallback only when absent, preserving updates/withdrawals rather
-	// than merging unrelated alerts merely to reduce queue/database work.
-	localIDhash := siriSXServiceAlertHash(alertType, title, description)
-
+	// A revision can change both the affected stops and the text.
+	identity := []string{situationElement.ParticipantRef, situationElement.SituationNumber}
+	if strings.TrimSpace(situationElement.SituationNumber) == "" {
+		targets := make([]string, 0, len(identifyingInformation))
+		for _, ref := range identifyingInformation {
+			encoded, _ := json.Marshal(ref)
+			targets = append(targets, string(encoded))
+		}
+		slices.Sort(targets)
+		identity = append(identity, string(alertType), title, description, situationElement.ValidityPeriod.StartTime, situationElement.ValidityPeriod.EndTime)
+		identity = append(identity, slices.Compact(targets)...)
+	}
+	encoded, _ := json.Marshal(identity)
+	localID := fmt.Sprintf("%s-servicealert-%x", dataset.Identifier, sha256.Sum256(encoded))
 	updateEvent := vehicletracker.VehicleUpdateEvent{
 		MessageType: vehicletracker.VehicleUpdateEventTypeServiceAlert,
-		LocalID:     fmt.Sprintf("%s-servicealert-%d-%d-%s", dataset.Identifier, validityPeriodStart.UnixMicro(), validityPeriodEnd.UnixMicro(), localIDhash),
+		LocalID:     localID,
 
 		ServiceAlertUpdate: &vehicletracker.ServiceAlertUpdate{
 			Type:        alertType,
@@ -180,13 +208,4 @@ func SubmitToProcessQueue(queue rmq.Queue, situationElement *SituationElement, d
 		return false, fmt.Errorf("publish SIRI-SX alert %s: %w", updateEvent.LocalID, err)
 	}
 	return true, nil
-}
-
-func siriSXServiceAlertHash(alertType ctdf.ServiceAlertType, title string, description string) string {
-	hash := fnv.New64a()
-	io.WriteString(hash, string(alertType))
-	io.WriteString(hash, title)
-	io.WriteString(hash, description)
-
-	return strconv.FormatUint(hash.Sum64(), 16)
 }

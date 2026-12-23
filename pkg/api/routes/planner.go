@@ -116,6 +116,20 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 	}
 
 	startDateTimeString := c.Query("datetime")
+	var arrivalBy time.Time
+	if raw := c.Query("arrive_by"); raw != "" {
+		arrivalBy, err = time.Parse(time.RFC3339, raw)
+		if err != nil || arrivalBy.IsZero() || startDateTimeString != "" || maxJourneyDurationMinutes < 1 || maxJourneyDurationMinutes > 1440 {
+			return c.Status(400).JSON(fiber.Map{"error": "Use arrive_by with an RFC3339 timestamp, no datetime and a duration of 1 to 1440 minutes"})
+		}
+	}
+	var excluded []string
+	if ref := strings.TrimSpace(c.Query("exclude_journey")); ref != "" {
+		if len(ref) > 512 {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid excluded journey"})
+		}
+		excluded = []string{ref}
+	}
 
 	// Get stops
 	var originStop *ctdf.Stop
@@ -196,6 +210,8 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		FareAge:                   fareAge,
 		FareCards:                 fareCards,
 		StartDateTime:             startDateTime,
+		ArrivalByDateTime:         arrivalBy,
+		ExcludedJourneyRefs:       excluded,
 		MaxChanges:                maxChanges,
 		MaxTransferDistanceMetres: maxTransferDistanceMetres,
 		MaxJourneyDuration:        time.Duration(maxJourneyDurationMinutes) * time.Minute,

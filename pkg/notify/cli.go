@@ -82,11 +82,12 @@ func RegisterCLI() *cli.Command {
 						Message:    "Northern Line has been suspended due to a fault on the line",
 					}
 
-					notificationBytes, _ := json.Marshal(notification)
+					notificationBytes, err := json.Marshal(notification)
+					if err != nil {
+						return err
+					}
 
-					notifyQueue.PublishBytes(notificationBytes)
-
-					return nil
+					return notifyQueue.PublishBytes(notificationBytes)
 				},
 			},
 		},

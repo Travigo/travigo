@@ -110,8 +110,8 @@ func TestRealtimeJourneyEventsDetectsCreatedJourney(t *testing.T) {
 	}
 
 	events := realtimeJourneyEvents(nil, current, true, now)
-	if len(events) != 1 {
-		t.Fatalf("expected 1 event, got %d", len(events))
+	if len(events) != 2 || events[1].Type != ctdf.EventTypeRealtimeJourneyCancelled {
+		t.Fatalf("missing initial cancellation: %v", events)
 	}
 
 	if events[0].Type != ctdf.EventTypeRealtimeJourneyCreated {
@@ -348,6 +348,10 @@ func TestRealtimeJourneyEventsDetectsIncreasingDelay(t *testing.T) {
 	current := &ctdf.RealtimeJourney{PrimaryIdentifier: "realtime-test", Journey: journey, JourneyRunDate: runDate}
 	current.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "origin", JourneyStopIndex: 0, DepartureTime: runDate.Add(10*time.Minute + 8*time.Hour), TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture})
 
+	first := realtimeJourneyEvents(nil, current, true, time.Now())
+	if len(first) != 2 || first[1].Type != ctdf.EventTypeRealtimeJourneyDelayed {
+		t.Fatalf("initial delay %v", first)
+	}
 	events := realtimeJourneyEvents(previous, current, true, time.Now())
 	if len(events) != 1 || events[0].Type != ctdf.EventTypeRealtimeJourneyDelayed {
 		t.Fatalf("delay events = %#v, want one delay event", events)

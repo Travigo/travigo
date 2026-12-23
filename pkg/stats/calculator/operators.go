@@ -15,15 +15,24 @@ type OperatorsStats struct {
 	Countries map[string]int
 }
 
-func GetOperators() OperatorsStats {
+func GetOperators() (OperatorsStats, error) {
 	stats := OperatorsStats{}
 	operatorsCollection := database.GetCollection("operators")
-	numberoperators, _ := operatorsCollection.CountDocuments(context.Background(), bson.D{})
+	numberoperators, err := operatorsCollection.CountDocuments(context.Background(), bson.D{})
+	if err != nil {
+		return stats, err
+	}
 	stats.Total = int(numberoperators)
 
-	stats.Datasets = CountAggregate(operatorsCollection, "$datasource.datasetid")
-	stats.Providers = CountAggregate(operatorsCollection, "$datasource.providerid")
+	stats.Datasets, err = CountAggregate(operatorsCollection, "$datasource.datasetid")
+	if err != nil {
+		return stats, err
+	}
+	stats.Providers, err = CountAggregate(operatorsCollection, "$datasource.providerid")
+	if err != nil {
+		return stats, err
+	}
 	stats.Countries = CountCountries(stats.Datasets)
 
-	return stats
+	return stats, nil
 }

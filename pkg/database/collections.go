@@ -68,6 +68,11 @@ func createIndexes() error {
 		return err
 	}
 	createSavedObjectsIndexes()
+	if _, err := GetCollection("user_journey_monitors").Indexes().CreateOne(context.Background(), mongo.IndexModel{
+		Keys: bson.D{{Key: "expiresat", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0),
+	}); err != nil {
+		log.Error().Err(err).Msg("Creating journey monitor expiry index")
+	}
 	createDatasetImportReportIndexes()
 	if err := createFareIndexes(); err != nil {
 		return err

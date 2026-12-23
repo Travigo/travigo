@@ -250,12 +250,16 @@ func TestSearchServiceHydrationResolvesRelinkedPrimaryAsAlias(t *testing.T) {
 
 		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".stops", mtest.FirstBatch, bson.D{
 			{Key: "primaryidentifier", Value: "current-stop"},
+			{Key: "timezone", Value: "Europe/Paris"},
 			{Key: "otheridentifiers", Value: bson.A{"old-stop"}},
 			{Key: "platforms", Value: bson.A{bson.D{{Key: "primaryidentifier", Value: "current-platform"}}}},
 		}))
 		hit := &ctdf.Stop{PrimaryIdentifier: "old-stop", PrimaryName: "Name from search index"}
 		if err := attachSearchStopServices(context.Background(), []*ctdf.Stop{hit}); err != nil {
 			mt.Fatal(err)
+		}
+		if hit.Timezone != "Europe/Paris" {
+			mt.Fatalf("search timezone %q", hit.Timezone)
 		}
 		if len(batchQuery.Stops) != 1 {
 			mt.Fatalf("hydrated stops = %#v, want one current stop", batchQuery.Stops)

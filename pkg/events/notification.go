@@ -348,9 +348,9 @@ func GetNotificationData(e *ctdf.Event, notificationMatcher ctdf.UserNotificatio
 		delaySeconds, _ := eventBody["DelaySeconds"].(float64)
 		delay := time.Duration(delaySeconds * float64(time.Second))
 		if delay < time.Minute {
-			eventNotificationData.Message = "A service in this commute is now running late."
+			eventNotificationData.Message = "A service you’re following is now running late."
 		} else if destination == "" {
-			eventNotificationData.Message = fmt.Sprintf("A service in this commute is now %d minutes late.", int(delay.Round(time.Minute)/time.Minute))
+			eventNotificationData.Message = fmt.Sprintf("A service you’re following is now %d minutes late.", int(delay.Round(time.Minute)/time.Minute))
 		} else {
 			eventNotificationData.Message = fmt.Sprintf("The service to %s is now %d minutes late.", destination, int(delay.Round(time.Minute)/time.Minute))
 		}

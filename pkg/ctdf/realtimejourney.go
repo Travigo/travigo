@@ -34,7 +34,7 @@ type RealtimeJourney struct {
 	RemovedWorkings           []RemovedJourneyWorking `groups:"basic,web-journey,web-journey-realtime" json:",omitempty" bson:"-"`
 
 	CreationDateTime     time.Time `groups:"detailed"`
-	ModificationDateTime time.Time `groups:"basic"`
+	ModificationDateTime time.Time `groups:"basic,web-board,web-planner,web-journey,web-journey-realtime"`
 
 	TimeoutDurationMinutes int `groups:"internal"`
 
@@ -42,7 +42,7 @@ type RealtimeJourney struct {
 
 	VehicleLocation            Location   `groups:"basic,web-journey,web-journey-realtime" bson:",omitempty"`
 	VehicleLocationDescription string     `groups:"basic,web-journey,web-journey-realtime"`
-	VehicleLocationObservedAt  *time.Time `json:",omitempty" groups:"basic,web-journey,web-journey-realtime" bson:"-"`
+	VehicleLocationObservedAt  *time.Time `json:",omitempty" groups:"basic,web-board,web-planner,web-journey,web-journey-realtime" bson:"-"`
 	VehicleLocationSource      string     `json:",omitempty" groups:"basic,web-journey,web-journey-realtime" bson:"-"`
 	VehicleLocationConfidence  string     `json:",omitempty" groups:"basic,web-journey,web-journey-realtime" bson:"-"`
 	VehicleBearing             float64    `groups:"basic,web-journey,web-journey-realtime"`
@@ -59,7 +59,7 @@ type RealtimeJourney struct {
 	Stops  map[string]*RealtimeJourneyStops `groups:"basic,web-journey,web-journey-realtime"` // Historic & future estimates
 	Offset time.Duration                    `groups:"internal"`
 
-	Reliability RealtimeJourneyReliabilityType `groups:"basic,web-board,web-journey,web-journey-realtime"`
+	Reliability RealtimeJourneyReliabilityType `groups:"basic,web-planner,web-board,web-journey,web-journey-realtime"`
 
 	VehicleRef           string               `groups:"internal,web-journey,web-journey-realtime"`
 	VehicleRefs          map[string]string    `json:"-" bson:"-"`                   // Most recent non-empty vehicle reference by dataset.

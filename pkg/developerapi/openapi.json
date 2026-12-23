@@ -1697,6 +1697,18 @@
             }
           },
           {
+            "name": "arrive_by",
+            "in": "query",
+            "description": "RFC3339 arrival deadline, mutually exclusive with datetime. Returns latest departures first after checking live times. The search looks back max_journey_duration_minutes (1 to 1440).",
+            "schema": { "type": "string", "format": "date-time" }
+          },
+          {
+            "name": "exclude_journey",
+            "in": "query",
+            "description": "Exclude this timetable journey identifier when finding alternative routes.",
+            "schema": { "type": "string", "maxLength": 512 }
+          },
+          {
             "name": "count",
             "in": "query",
             "description": "Number of plans requested. Defaults to 5.",

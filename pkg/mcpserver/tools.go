@@ -41,6 +41,8 @@ type toolInput struct {
 	View                      string   `json:"view,omitempty"`
 	Count                     *int     `json:"count,omitempty"`
 	Order                     string   `json:"order,omitempty"`
+	ArriveBy                  string   `json:"arrive_by,omitempty"`
+	ExcludeJourney            string   `json:"exclude_journey,omitempty"`
 	Datetime                  string   `json:"datetime,omitempty"`
 	PathFormat                string   `json:"path_format,omitempty"`
 	Date                      string   `json:"date,omitempty"`
@@ -81,7 +83,7 @@ func (in toolInput) values() (map[string]string, url.Values, error) {
 			query.Add("transport_type", mode)
 		}
 	}
-	for k, v := range map[string]string{"view": in.View, "datetime": in.Datetime, "path_format": in.PathFormat, "date": in.Date, "fare_cards": in.FareCards, "fare_rider": in.FareRider, "fare_media": in.FareMedia} {
+	for k, v := range map[string]string{"view": in.View, "datetime": in.Datetime, "arrive_by": in.ArriveBy, "exclude_journey": in.ExcludeJourney, "path_format": in.PathFormat, "date": in.Date, "fare_cards": in.FareCards, "fare_rider": in.FareRider, "fare_media": in.FareMedia} {
 		if v != "" {
 			query.Set(k, v)
 		}
@@ -153,7 +155,7 @@ func registerTools(server *mcp.Server, query queryFunc) {
 		{"realtime_journey_get", "realtime_journeys.get", "Get realtime journey details by identifier.", []string{"id", "path_format"}, []string{"id"}},
 		{"stop_service_alerts", "service_alerts.stop", "Get service alerts affecting a stop.", []string{"id", "view"}, []string{"id"}},
 		{"matching_service_alerts", "service_alerts.matching", "Get service alerts matching comma-separated transport identifiers.", []string{"identifiers", "view"}, []string{"identifiers"}},
-		{"journey_plan", "planner.plan", "Plan a public transport journey between stop identifiers or longitude,latitude pairs. Set order to earliest to prioritise earliest arrival, or include_fares for fare estimates.", []string{"origin", "destination", "datetime", "count", "order", "max_changes", "max_transfer_distance_metres", "max_journey_duration_minutes", "include_fares", "fare_age", "fare_cards", "fare_rider", "fare_media", "view"}, []string{"origin", "destination"}},
+		{"journey_plan", "planner.plan", "Plan a public transport journey between stop identifiers or longitude,latitude pairs. Use arrive_by instead of datetime for an arrival deadline, or exclude_journey for alternatives. Set order to earliest to prioritise earliest arrival, or include_fares for fare estimates.", []string{"origin", "destination", "datetime", "arrive_by", "exclude_journey", "count", "order", "max_changes", "max_transfer_distance_metres", "max_journey_duration_minutes", "include_fares", "fare_age", "fare_cards", "fare_rider", "fare_media", "view"}, []string{"origin", "destination"}},
 	}
 	for _, d := range definitions {
 		tool := &mcp.Tool{
@@ -192,7 +194,7 @@ func inputSchema(d toolDefinition) map[string]any {
 	props := map[string]any{}
 	for _, f := range d.fields {
 		switch f {
-		case "id", "identifiers", "origin", "destination":
+		case "id", "identifiers", "origin", "destination", "exclude_journey":
 			props[f] = map[string]any{"type": "string", "minLength": 1, "maxLength": 512}
 		case "fare_cards":
 			props[f] = map[string]any{"type": "string", "description": "JSON array of fare card selections", "maxLength": 4096}
@@ -233,7 +235,7 @@ func inputSchema(d toolDefinition) map[string]any {
 			props[f] = map[string]any{"type": "integer", "minimum": 1, "maximum": 1440}
 		case "include_fares", "realtime_only":
 			props[f] = map[string]any{"type": "boolean"}
-		case "datetime":
+		case "datetime", "arrive_by":
 			props[f] = map[string]any{"type": "string", "format": "date-time"}
 		case "date":
 			props[f] = map[string]any{"type": "string", "format": "date"}

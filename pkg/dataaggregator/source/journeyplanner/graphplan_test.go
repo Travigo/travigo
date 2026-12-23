@@ -228,3 +228,73 @@ func TestApplyRealtimeLegTimesDirectionalCancellationAllowsThroughRide(t *testin
 		}
 	}
 }
+
+func TestArrivalWindowAcrossMidnight(t *testing.T) {
+	deadline := time.Date(2026, 12, 23, 0, 17, 30, 0, time.UTC)
+	transport := recoveryPlanTransport(func(r *http.Request) (*http.Response, error) {
+		var request departuregraph.PlanRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			return nil, err
+		}
+		if !request.EarliestArrival || !reflect.DeepEqual(request.ExcludedJourneyRefs, []string{"cancelled"}) {
+			t.Fatalf("probe %#v", request)
+		}
+		var response departuregraph.PlanResponse
+		for _, minutes := range []int{90, 75, 60, 45, 30, 15} {
+			start := deadline.Add(-time.Duration(minutes) * time.Minute)
+			if !start.Before(request.StartDateTime) && len(response.Plans) < request.Count {
+				response.Plans = append(response.Plans, departuregraph.Plan{StartTime: start, ArrivalTime: start.Add(30 * time.Minute)})
+			}
+		}
+		b, _ := json.Marshal(response)
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(b)))}, nil
+	})
+	s := Source{JourneyGraph: departuregraph.NewClient("http://graph", &http.Client{Transport: transport})}
+	for _, count := range []int{3, 8} {
+		result, err := s.planArrivingBy(context.Background(), departuregraph.PlanRequest{Count: count, StartDateTime: deadline.Add(-90 * time.Minute), ExcludedJourneyRefs: []string{"cancelled"}}, deadline)
+		if err != nil || len(result.Response.Plans) != min(count, 5) {
+			t.Fatalf("count %d: %+v %v", count, result, err)
+		}
+		for i, p := range result.Response.Plans {
+			if !p.StartTime.Equal(deadline.Add(-time.Duration(30+i*15) * time.Minute)) {
+				t.Fatalf("departure %d: %v", i, p)
+			}
+		}
+	}
+}
+
+func TestArrivalWalkOnlyAndSharedLabelBudget(t *testing.T) {
+	deadline := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	calls := 0
+	transport := recoveryPlanTransport(func(r *http.Request) (*http.Response, error) {
+		var req departuregraph.PlanRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			return nil, err
+		}
+		if calls >= 3 || req.MaxExpandedLabels != 3-calls {
+			t.Fatalf("labels %d after %d probes", req.MaxExpandedLabels, calls)
+		}
+		calls++
+		arrival := req.StartDateTime.Add(10 * time.Minute)
+		leg := departuregraph.PlanLeg{StartTime: req.StartDateTime, ArrivalTime: arrival, TotalDurationSeconds: 600}
+		b, _ := json.Marshal(departuregraph.PlanResponse{ExpandedLabels: 1, Plans: []departuregraph.Plan{{StartTime: req.StartDateTime, ArrivalTime: arrival, Legs: []departuregraph.PlanLeg{leg}}}})
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(b)))}, nil
+	})
+	s := Source{JourneyGraph: departuregraph.NewClient("http://graph", &http.Client{Transport: transport})}
+	result, err := s.planArrivingBy(context.Background(), departuregraph.PlanRequest{Count: 3, StartDateTime: deadline.Add(-12 * time.Hour), MaxExpandedLabels: 3}, deadline)
+	plans := result.Response.Plans
+	if err != nil || calls != 3 || len(plans) != 1 || !plans[0].StartTime.Equal(deadline.Add(-10*time.Minute)) || !plans[0].Legs[0].ArrivalTime.Equal(deadline) || result.Response.SearchTruncatedReason != "expanded_label_budget" {
+		t.Fatalf("%+v %v", result, err)
+	}
+}
+
+func TestMonitorKeepsCancelledArrivalDespiteLateDeparture(t *testing.T) {
+	at := time.Date(1, 1, 1, 10, 0, 0, 0, time.UTC)
+	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: "a", DestinationStopRef: "b", OriginDepartureTime: at, DestinationArrivalTime: at.Add(time.Minute)}), RealtimeJourney: &ctdf.RealtimeJourney{Stops: map[string]*ctdf.RealtimeJourneyStops{}}}
+	j.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", DepartureTime: at.Add(time.Hour)})
+	j.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalCancelled: true})
+	status, err := monitorLeg(j, ctdf.MonitorLeg{Origin: "a", Destination: "b", Alight: 1, ServiceDate: "2026-12-23"}, false)
+	if err != nil || !status.Cancelled {
+		t.Fatalf("status %+v %v", status, err)
+	}
+}

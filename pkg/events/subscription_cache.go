@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,6 +76,15 @@ func (c *notificationSubscriptionCache) reloadSubscription(id string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if strings.HasPrefix(id, "monitor-") {
+		var trip ctdf.JourneyMonitor
+		err := database.GetCollection("user_journey_monitors").FindOne(ctx, bson.M{"_id": id, "expiresat": bson.M{"$gt": time.Now()}}).Decode(&trip)
+		if err != nil && err != mongo.ErrNoDocuments {
+			return err
+		}
+		c.replaceSubscription(id, compileEventSubscriptions(trip.Subscriptions()))
+		return nil
+	}
 	var sub ctdf.UserNotificationSubscription
 	err := database.GetCollection("user_notification_subscriptions").FindOne(ctx, bson.M{"primaryidentifier": id}).Decode(&sub)
 	if err != nil && err != mongo.ErrNoDocuments {
@@ -126,6 +136,21 @@ func (c *notificationSubscriptionCache) Reload(ctx context.Context) error {
 		return err
 	}
 
+	monitors, err := database.GetCollection("user_journey_monitors").Find(ctx, bson.M{"expiresat": bson.M{"$gt": time.Now()}})
+	if err != nil {
+		return err
+	}
+	defer monitors.Close(ctx)
+	for monitors.Next(ctx) {
+		var trip ctdf.JourneyMonitor
+		if err := monitors.Decode(&trip); err != nil {
+			return err
+		}
+		subscriptions = append(subscriptions, trip.Subscriptions()...)
+	}
+	if err := monitors.Err(); err != nil {
+		return err
+	}
 	compiledSubscriptions := compileEventSubscriptionsForDay(subscriptions, time.Now().Weekday())
 	commuteSubscriptions, err := compileCommuteSubscriptions(ctx, time.Now())
 	if err != nil {

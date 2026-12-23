@@ -61,3 +61,65 @@ func TestSIRISXPublishesBinaryAlertOrReturnsQueueError(t *testing.T) {
 		t.Fatalf("reported SIRI-SX publish failure as success: %v", err)
 	}
 }
+
+func TestRejectTruncatedFeed(t *testing.T) {
+	ds := datasets.DataSet{}
+	ds.SupportedObjects.ServiceAlerts = true
+	for _, doc := range []string{"<Siri><data>", "<Siri><PtSituationElement>"} {
+		importer := SiriSX{reader: strings.NewReader(doc)}
+		if _, err := importer.Import(ds, &ctdf.DataSourceReference{}); err == nil {
+			t.Fatal("accepted truncated XML")
+		}
+	}
+}
+
+func TestSituationIdentityAndValidity(t *testing.T) {
+	queue := rmq.NewTestQueue("alerts")
+	item := SituationElement{ParticipantRef: "agency", Summary: "Diversion", Consequence: []Consequence{{AffectedStopPoints: []AffectedStopPoint{{StopPointRef: "a"}, {StopPointRef: "b"}}}}}
+	submit := func() string {
+		ok, err := SubmitToProcessQueue(queue, &item, datasets.DataSet{Identifier: "feed"}, &ctdf.DataSourceReference{})
+		if err != nil || !ok {
+			t.Fatalf("submission: %v %v", ok, err)
+		}
+		event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(queue.LastDeliveries[len(queue.LastDeliveries)-1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if event.ServiceAlertUpdate.ValidUntil.After(time.Now()) == (item.Progress == "closed") {
+			t.Fatal("wrong validity")
+		}
+		return event.LocalID
+	}
+	id := submit()
+	stops := item.Consequence[0].AffectedStopPoints
+	stops[0], stops[1] = stops[1], stops[0]
+	if submit() != id {
+		t.Fatal("target order changed identity")
+	}
+	stops[0].StopPointRef = "c"
+	if submit() == id {
+		t.Fatal("different targets collided")
+	}
+	item.SituationNumber = "1"
+	id = submit()
+	item.Summary = "Revised"
+	if submit() != id {
+		t.Fatal("revision changed identity")
+	}
+	item.Progress = "closed"
+	if submit() != id {
+		t.Fatal("withdrawal changed identity")
+	}
+	item.Progress = ""
+	item.SituationNumber = "2"
+	if submit() == id {
+		t.Fatal("distinct provider IDs collided")
+	}
+	for _, end := range []string{"2020-01-01T00:00:00Z", "bad"} {
+		item.ValidityPeriod.EndTime = end
+		ok, err := SubmitToProcessQueue(queue, &item, datasets.DataSet{}, &ctdf.DataSourceReference{})
+		if ok || (err != nil) != (end == "bad") {
+			t.Fatalf("end=%s ok=%t err=%v", end, ok, err)
+		}
+	}
+}

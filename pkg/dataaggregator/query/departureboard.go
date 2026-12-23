@@ -1,6 +1,7 @@
 package query
 
 import (
+	"context"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -8,6 +9,7 @@ import (
 )
 
 type DepartureBoard struct {
+	Context         context.Context
 	Stop            *ctdf.Stop
 	DestinationStop *ctdf.Stop
 	Count           int

@@ -79,17 +79,18 @@ func RegisterCLI() *cli.Command {
 						log.Info().Str("type", objectName).Msg("Updating stats")
 
 						var statsData interface{}
+						var statsErr error
 						var elasticStatsData interface{}
 
 						switch objectName {
 						case "services":
-							statsData = calculator.GetServices()
+							statsData, statsErr = calculator.GetServices()
 						case "operators":
-							statsData = calculator.GetOperators()
+							statsData, statsErr = calculator.GetOperators()
 						case "stops":
-							statsData = calculator.GetStops()
+							statsData, statsErr = calculator.GetStops()
 						case "servicealerts":
-							statsData = calculator.GetServiceAlerts()
+							statsData, statsErr = calculator.GetServiceAlerts()
 						case "realtimejourneys":
 							dailyStatsErr = errors.Join(dailyStatsErr, stats.PublishRealtimeJourneyDailySnapshots(c.Context, time.Now()))
 							realtimeJourneyStats := calculator.GetRealtimeJourneys()
@@ -103,6 +104,9 @@ func RegisterCLI() *cli.Command {
 							continue
 						}
 
+						if statsErr != nil {
+							return statsErr
+						}
 						if elasticStatsData == nil {
 							elasticStatsData = statsData
 						}

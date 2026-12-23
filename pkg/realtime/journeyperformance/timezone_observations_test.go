@@ -136,3 +136,29 @@ func BenchmarkTimezoneObservation(b *testing.B) {
 		timezoneBenchmarkObservation = observation
 	}
 }
+
+func TestObservationAckRetainsServiceHistory(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	defer client.Close()
+	ctx := t.Context()
+	if err := client.XGroupCreateMkStream(ctx, ObservationStream, consumerGroup, "0").Err(); err != nil {
+		t.Fatal(err)
+	}
+	key := ObservedServicesKey("station")
+	for _, expiry := range []int64{500, 400} {
+		id, err := client.XAdd(ctx, &redis.XAddArgs{Stream: ObservationStream, Values: map[string]any{"example": "value"}}).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = client.XReadGroup(ctx, &redis.XReadGroupArgs{Group: consumerGroup, Consumer: "worker", Streams: []string{ObservationStream, ">"}}).Err(); err != nil {
+			t.Fatal(err)
+		}
+		if err = acknowledgeObservationScript.Run(ctx, client, []string{ObservationStream, key}, consumerGroup, id, "worker", "route", expiry, 100).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if score := client.ZScore(ctx, key, "route").Val(); score != 500 || server.TTL(key) <= 0 || client.XLen(ctx, ObservationStream).Val() != 0 {
+		t.Fatalf("history score %v", score)
+	}
+}

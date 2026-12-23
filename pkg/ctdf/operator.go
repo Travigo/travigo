@@ -8,6 +8,7 @@ import (
 
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 )
 
 const OperatorNOCFormat = "gb-noc-%s"
@@ -42,12 +43,19 @@ type Operator struct {
 	Regions []string `groups:"detailed" bson:",omitempty"`
 }
 
-func (operator *Operator) GetReferences() {
-	operator.GetOperatorGroup()
+func (operator *Operator) GetReferences() error {
+	return operator.GetOperatorGroup()
 }
-func (operator *Operator) GetOperatorGroup() {
+func (operator *Operator) GetOperatorGroup() error {
+	if operator.OperatorGroupRef == "" {
+		return nil
+	}
 	operatorGroupsCollection := database.GetCollection("operator_groups")
-	operatorGroupsCollection.FindOne(context.Background(), bson.M{"identifier": operator.OperatorGroupRef}).Decode(&operator.OperatorGroup)
+	err := operatorGroupsCollection.FindOne(context.Background(), bson.M{"identifier": operator.OperatorGroupRef}).Decode(&operator.OperatorGroup)
+	if err == mongo.ErrNoDocuments {
+		return nil
+	}
+	return err
 }
 
 func (operator *Operator) UniqueHash() string {

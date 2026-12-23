@@ -12,13 +12,13 @@ import (
 func (t *TravelineData) ParseFile(reader io.Reader) error {
 	d := xml.NewDecoder(util.NewValidUTF8Reader(reader))
 	d.CharsetReader = charset.NewReaderLabel
+	var sawRoot bool
 	for {
 		tok, err := d.Token()
-		if tok == nil || err == io.EOF {
+		if err == io.EOF {
 			// EOF means we're done.
 			break
 		} else if err != nil {
-			log.Fatal().Msgf("Error decoding token: %s", err)
 			return err
 		}
 
@@ -26,6 +26,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 		case xml.StartElement:
 			switch ty.Name.Local {
 			case "travelinedata":
+				sawRoot = true
 				for i := 0; i < len(ty.Attr); i++ {
 					attr := ty.Attr[i]
 
@@ -38,7 +39,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var NOCLinesRecord NOCLinesRecord
 
 				if err = d.DecodeElement(&NOCLinesRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.NOCLinesRecords = append(t.NOCLinesRecords, NOCLinesRecord)
 				}
@@ -46,7 +47,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var NOCTableRecord NOCTableRecord
 
 				if err = d.DecodeElement(&NOCTableRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.NOCTableRecords = append(t.NOCTableRecords, NOCTableRecord)
 				}
@@ -54,7 +55,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var operatorRecord OperatorsRecord
 
 				if err = d.DecodeElement(&operatorRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.OperatorsRecords = append(t.OperatorsRecords, operatorRecord)
 				}
@@ -62,7 +63,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var groupRecord GroupsRecord
 
 				if err = d.DecodeElement(&groupRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.GroupsRecords = append(t.GroupsRecords, groupRecord)
 				}
@@ -70,7 +71,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var managementRecord ManagementDivisionsRecord
 
 				if err = d.DecodeElement(&managementRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.ManagementDivisionsRecords = append(t.ManagementDivisionsRecords, managementRecord)
 				}
@@ -78,7 +79,7 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 				var publicNameRecord PublicNameRecord
 
 				if err = d.DecodeElement(&publicNameRecord, &ty); err != nil {
-					log.Fatal().Msgf("Error decoding item: %s", err)
+					return err
 				} else {
 					t.PublicNameRecords = append(t.PublicNameRecords, publicNameRecord)
 				}
@@ -87,6 +88,9 @@ func (t *TravelineData) ParseFile(reader io.Reader) error {
 		}
 	}
 
+	if !sawRoot {
+		return io.ErrUnexpectedEOF
+	}
 	log.Info().Msgf("Successfully parsed document")
 	log.Info().Msgf(" - Contains %d NOCLinesRecords", len(t.NOCLinesRecords))
 	log.Info().Msgf(" - Contains %d NOCTableRecords", len(t.NOCTableRecords))

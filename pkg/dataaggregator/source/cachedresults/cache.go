@@ -31,7 +31,7 @@ func (c *Cache) Setup() {
 	c.Cache = cache.New[string](redisStore)
 }
 
-func Set(c *Cache, key string, object any, expiration time.Duration) {
+func Set(ctx context.Context, c *Cache, key string, object any, expiration time.Duration) {
 	marshalledObject, err := json.Marshal(object)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to marshal cached result")
@@ -44,12 +44,12 @@ func Set(c *Cache, key string, object any, expiration time.Duration) {
 	// []byte would require changing the Cache struct's generic type and all call sites
 	// (a wider refactor), so the string(...) copy on Set and the []byte(...) copy on Get
 	// are left as-is.
-	c.Cache.Set(context.Background(), key, string(compressedObject), store.WithExpiration(expiration))
+	c.Cache.Set(ctx, key, string(compressedObject), store.WithExpiration(expiration))
 }
 
-func Get[T any](c *Cache, key string) (T, error) {
+func Get[T any](ctx context.Context, c *Cache, key string) (T, error) {
 	readStart := time.Now()
-	cachedObjecString, err := c.Cache.Get(context.Background(), key)
+	cachedObjecString, err := c.Cache.Get(ctx, key)
 	log.Debug().Dur("duration", time.Since(readStart)).Msg("Cache read")
 	var cachedObject T
 

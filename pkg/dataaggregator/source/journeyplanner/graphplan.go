@@ -72,7 +72,19 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	q.Context = ctx
-	result, err := s.planCandidates(q, requestedCount, requestedCount, 0, nil)
+	var graphDeadline time.Time
+	if !q.ArrivalByDateTime.IsZero() {
+		if q.MaxSearchDuration <= 0 {
+			q.MaxSearchDuration = 10 * time.Second
+		}
+		q.MaxSearchDuration = min(q.MaxSearchDuration, 30*time.Second)
+		q.MaxExpandedLabels = min(q.MaxExpandedLabels, 500000)
+		if q.MaxExpandedLabels <= 0 {
+			q.MaxExpandedLabels = 200000
+		}
+		graphDeadline = time.Now().Add(q.MaxSearchDuration)
+	}
+	result, err := s.planCandidates(q, requestedCount, requestedCount, 0, nil, graphDeadline)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +98,7 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 // validation removes candidates. Retain candidate identities across passes,
 // but revalidate all of them on each pass so an invalid live leg can't survive
 // just because it was valid during the previous pass.
-func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCount, attempt int, previous []departuregraph.Plan) (*ctdf.JourneyPlanResults, error) {
+func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCount, attempt int, previous []departuregraph.Plan, graphDeadline time.Time) (*ctdf.JourneyPlanResults, error) {
 	ctx := q.Context
 	request := departuregraph.PlanRequest{
 		StartDateTime:             q.StartDateTime,
@@ -123,7 +135,10 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		if q.MaxJourneyDuration <= 0 {
 			request.StartDateTime = q.ArrivalByDateTime.Add(-12 * time.Hour)
 		}
-		arrivalPlan, arrivalErr := s.planArrivingBy(ctx, request, q.ArrivalByDateTime)
+		request.MaxSearchDurationMillis = int(max(1, time.Until(graphDeadline).Milliseconds()))
+		graphCtx, stop := context.WithDeadline(ctx, graphDeadline)
+		arrivalPlan, arrivalErr := s.planArrivingBy(graphCtx, request, q.ArrivalByDateTime)
+		stop()
 		if arrivalErr != nil {
 			return nil, arrivalErr
 		}
@@ -222,6 +237,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 					if leg.SameStopChangeSeconds != nil {
 						minimum = *leg.SameStopChangeSeconds
 					}
+					item.ChangeSeconds = int(minimum)
 					readyAt = readyAt.Add(time.Duration(minimum) * time.Second)
 				}
 				if !readyAt.IsZero() && item.StartTime.Before(readyAt) {
@@ -252,6 +268,9 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		}
 	}
 	sort.Slice(result.JourneyPlans, func(i, j int) bool {
+		if !q.ArrivalByDateTime.IsZero() && !result.JourneyPlans[i].StartTime.Equal(result.JourneyPlans[j].StartTime) {
+			return result.JourneyPlans[i].StartTime.After(result.JourneyPlans[j].StartTime)
+		}
 		if result.JourneyPlans[i].ArrivalTime.Equal(result.JourneyPlans[j].ArrivalTime) {
 			return result.JourneyPlans[i].StartTime.Before(result.JourneyPlans[j].StartTime)
 		}
@@ -272,8 +291,16 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 	if invalidCandidates && nextCount > candidateCount && attempt < maximumRealtimePlanRecoveryAttempts && ctx.Err() == nil {
 		// A rejected itinerary does not prove that its journeys are unboardable.
 		// In particular, don't blacklist an onward train missed by one feeder.
-		recovered, recoveryErr := s.planCandidates(q, requestedCount, nextCount, attempt+1, graphResult.Plans)
+		if !graphDeadline.IsZero() {
+			q.MaxExpandedLabels -= graphResult.ExpandedLabels
+			if q.MaxExpandedLabels <= 0 || time.Until(graphDeadline) < time.Millisecond || graphResult.SearchTruncated {
+				return result, nil
+			}
+		}
+		recovered, recoveryErr := s.planCandidates(q, requestedCount, nextCount, attempt+1, graphResult.Plans, graphDeadline)
 		if recoveryErr == nil {
+			recovered.ExpandedLabels += result.ExpandedLabels
+			recovered.SearchDurationMillis += result.SearchDurationMillis
 			return recovered, nil
 		}
 		if len(result.JourneyPlans) == 0 && ctx.Err() == nil &&
@@ -323,49 +350,81 @@ func (s Source) planArrivingBy(ctx context.Context, request departuregraph.PlanR
 	if start.After(arrivalBy) {
 		return arrivalPlanResult{Request: request}, nil
 	}
-	latest := start.Add(-time.Minute)
-	low, high := start, arrivalBy
-	for low.Before(high) {
-		midpoint := low.Add(high.Sub(low) / 2).Truncate(time.Minute)
-		if midpoint.Before(low) {
-			midpoint = low
-		}
+	// Search for the latest window containing the requested number of
+	// viable departures. Keep successful probes so a sparse timetable or
+	// a later truncated search cannot erase an earlier match.
+	low, high := start.Truncate(time.Second), arrivalBy.Truncate(time.Second)
+	var result departuregraph.PlanResponse
+	want := max(1, request.Count)
+	// The graph budget belongs to the whole arrival search, not each probe.
+	deadline := time.Now().Add(time.Duration(request.MaxSearchDurationMillis) * time.Millisecond)
+	for !low.After(high) {
+		// Include the exact lower bound even for deadlines between minutes.
+		midpoint := low.Add(high.Sub(low) / time.Second / 2 * time.Second)
 		probe := request
 		probe.StartDateTime = midpoint
-		probe.Count = 1
+		if request.MaxExpandedLabels > 0 {
+			probe.MaxExpandedLabels -= result.ExpandedLabels
+			if probe.MaxExpandedLabels <= 0 {
+				result.SearchTruncated, result.SearchTruncatedReason = true, "expanded_label_budget"
+				break
+			}
+		}
+		if request.MaxSearchDurationMillis > 0 {
+			remaining := time.Until(deadline).Milliseconds()
+			if remaining <= 0 {
+				result.SearchTruncated, result.SearchTruncatedReason = true, "time_budget"
+				break
+			}
+			probe.MaxSearchDurationMillis = int(remaining)
+		}
+		// No useful path can extend beyond the arrival deadline.
+		probe.MaxJourneyDurationSeconds = max(1, int(arrivalBy.Sub(midpoint)/time.Second))
 		response, err := s.JourneyGraph.Plan(ctx, probe)
+		if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			result.SearchTruncated, result.SearchTruncatedReason = true, "time_budget"
+			break
+		}
 		if err != nil {
 			return arrivalPlanResult{}, err
 		}
-		if len(response.Plans) > 0 && !response.Plans[0].ArrivalTime.After(arrivalBy) {
-			latest = midpoint
-			low = midpoint.Add(time.Minute)
-			continue
+		result.ExpandedLabels += response.ExpandedLabels
+		result.SearchDurationMillis += response.SearchDurationMillis
+		if response.SearchTruncated {
+			result.SearchTruncated = true
+			result.SearchTruncatedReason = response.SearchTruncatedReason
 		}
-		high = midpoint.Add(-time.Minute)
-	}
-	if !low.After(arrivalBy) {
-		probe := request
-		probe.StartDateTime = low
-		probe.Count = 1
-		response, err := s.JourneyGraph.Plan(ctx, probe)
-		if err != nil {
-			return arrivalPlanResult{}, err
+		viable := filterPlansArrivingBy(response.Plans, arrivalBy)
+		if len(viable) > 0 && len(result.Plans) == 0 {
+			result.FirstPlanMillis = result.SearchDurationMillis - response.SearchDurationMillis + response.FirstPlanMillis
 		}
-		if len(response.Plans) > 0 && !response.Plans[0].ArrivalTime.After(arrivalBy) {
-			latest = low
+		result.Plans = mergePlanCandidates(result.Plans, viable)
+		if response.SearchTruncated {
+			break
+		}
+		if len(viable) >= want {
+			// The same candidates remain usable up to the earliest start.
+			earliest := viable[0].StartTime
+			for _, plan := range viable[1:] {
+				if plan.StartTime.Before(earliest) {
+					earliest = plan.StartTime
+				}
+			}
+			low = midpoint.Add(time.Second)
+			if !earliest.Before(low) {
+				low = earliest.Truncate(time.Second).Add(time.Second)
+			}
+		} else {
+			high = midpoint.Add(-time.Second)
 		}
 	}
-	if latest.Before(start) {
-		return arrivalPlanResult{Request: request}, nil
+	sort.SliceStable(result.Plans, func(i, j int) bool {
+		return result.Plans[i].StartTime.After(result.Plans[j].StartTime)
+	})
+	if len(result.Plans) > want {
+		result.Plans = result.Plans[:want]
 	}
-	request.StartDateTime = latest
-	response, err := s.JourneyGraph.Plan(ctx, request)
-	if err != nil {
-		return arrivalPlanResult{}, err
-	}
-	response.Plans = filterPlansArrivingBy(response.Plans, arrivalBy)
-	return arrivalPlanResult{Request: request, Response: response}, nil
+	return arrivalPlanResult{Request: request, Response: result}, nil
 }
 
 type arrivalPlanResult struct {
@@ -377,6 +436,27 @@ func filterPlansArrivingBy(plans []departuregraph.Plan, arrivalBy time.Time) []d
 	filtered := make([]departuregraph.Plan, 0, len(plans))
 	for _, plan := range plans {
 		if !plan.ArrivalTime.After(arrivalBy) {
+			// A walk-only itinerary has no departure to anchor it. End it
+			// at the deadline so each probe produces the same candidate.
+			first := 0
+			for first < len(plan.Legs) && plan.Legs[first].JourneyRef == "" {
+				first++
+			}
+			if first > 0 {
+				end := arrivalBy
+				if first == len(plan.Legs) {
+					plan.ArrivalTime = end
+				} else {
+					end = plan.Legs[first].StartTime
+				}
+				for j := first - 1; j >= 0; j-- {
+					walk := &plan.Legs[j]
+					walk.ArrivalTime = end
+					end = end.Add(-time.Duration(walk.TotalDurationSeconds) * time.Second)
+					walk.StartTime = end
+				}
+				plan.StartTime = end
+			}
 			filtered = append(filtered, plan)
 		}
 	}
@@ -397,8 +477,7 @@ func graphJourneyIdentifiers(result departuregraph.PlanResponse) []string {
 	return identifiers
 }
 
-func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanResponse) (map[string]*ctdf.Journey, error) {
-	identifiers := graphJourneyIdentifiers(result)
+func loadSchedules(ctx context.Context, identifiers []string) (map[string]*ctdf.Journey, error) {
 	journeys := make(map[string]*ctdf.Journey, len(identifiers))
 	if len(identifiers) == 0 {
 		return journeys, nil
@@ -424,6 +503,15 @@ func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanRespons
 		return nil, err
 	}
 	_ = cursor.Close(ctx)
+	return journeys, nil
+}
+
+func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanResponse) (map[string]*ctdf.Journey, error) {
+	identifiers := graphJourneyIdentifiers(result)
+	journeys, err := loadSchedules(ctx, identifiers)
+	if err != nil || len(identifiers) == 0 {
+		return journeys, err
+	}
 	currentIDs := make([]string, 0, len(identifiers))
 	for _, identifier := range identifiers {
 		if !realtimestore.UsesDatedSkyssRealtime(identifier) {
@@ -552,6 +640,11 @@ func graphJourneyOnServiceDate(journey *ctdf.Journey, serviceDate string) *ctdf.
 }
 
 func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, destinationIndex int) bool {
+	return updateRealtimeCalls(item, boardingIndex, destinationIndex) && (item == nil || !item.ArrivalTime.Before(item.StartTime))
+}
+
+// Keep withdrawn calls distinct from incomplete, inconsistent time updates.
+func updateRealtimeCalls(item *ctdf.JourneyPlanRouteItem, boardingIndex, destinationIndex int) bool {
 	if item == nil || item.Journey == nil || item.Journey.RealtimeJourney == nil {
 		return true
 	}
@@ -597,7 +690,7 @@ func applyRealtimeLegTimes(item *ctdf.JourneyPlanRouteItem, boardingIndex, desti
 			item.ArrivalTime = realtimeTimeOnOccurrence(item.ArrivalTime.In(location), stop.ArrivalTime, serviceDate)
 		}
 	}
-	return !item.ArrivalTime.Before(item.StartTime)
+	return true
 }
 
 // Match the same visit on both call sequences when a train calls at a station

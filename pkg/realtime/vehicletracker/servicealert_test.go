@@ -1,6 +1,8 @@
 package vehicletracker
 
 import (
+	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -10,7 +12,9 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 func TestServiceAlertsOnlyIdentifyJourneysForGTFSRefsWithTrips(t *testing.T) {
@@ -101,7 +105,13 @@ func TestServiceAlertsOnlyIdentifyJourneysForGTFSRefsWithTrips(t *testing.T) {
 			if len(events) != len(tc.collections)+1 || events[len(events)-1].CommandName != "update" {
 				mt.Fatalf("expected one query per applicable reference and one alert update, got %d commands", len(events))
 			}
-			fields := events[len(events)-1].Command.Lookup("updates", "0", "u", "$set", "matchedidentifiers").Array()
+			update := events[len(events)-1].Command.Lookup("updates", "0", "u")
+			var fields bson.Raw
+			if tc.source == "siri-sx" {
+				fields = update.Array().Index(0).Value().Document().Lookup("$replaceWith", "$cond", "2", "$mergeObjects", "1", "$literal", "matchedidentifiers").Array()
+			} else {
+				fields = update.Document().Lookup("$set", "matchedidentifiers").Array()
+			}
 			values, err := fields.Values()
 			if err != nil {
 				mt.Fatal(err)
@@ -114,5 +124,41 @@ func TestServiceAlertsOnlyIdentifyJourneysForGTFSRefsWithTrips(t *testing.T) {
 				mt.Errorf("matched identifiers = %v, want %v", matched, tc.identifiers)
 			}
 		})
+	}
+}
+
+func TestMongoSiriAlertRevisionOrder(t *testing.T) {
+	uri := os.Getenv("TRAVIGO_TEST_MONGODB_URI")
+	if uri == "" {
+		t.Skip("requires isolated MongoDB")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect(ctx)
+	db := client.Database(fmt.Sprintf("travigo_alert_fixture_%d", time.Now().UnixNano()))
+	defer db.Drop(ctx)
+	collection := db.Collection("service_alerts")
+	now := time.Now()
+	event := &VehicleUpdateEvent{LocalID: "alert", SourceType: "siri-sx", ServiceAlertUpdate: &ServiceAlertUpdate{ValidUntil: now.Add(time.Hour)}}
+	for _, minute := range []int{0, 2, 1} {
+		event.RecordedAt = now.Add(time.Duration(minute) * time.Minute)
+		event.ServiceAlertUpdate.Title = fmt.Sprintf("revision %d", minute)
+		model, err := (&BatchConsumer{}).updateServiceAlert([]string{"stop"}, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := collection.BulkWrite(ctx, []mongo.WriteModel{model}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var result ctdf.ServiceAlert
+	if err := collection.FindOne(ctx, bson.M{}).Decode(&result); err != nil || result.Title != "revision 2" {
+		t.Fatalf("got %s, %v", result.Title, err)
+	}
+	if count, err := collection.CountDocuments(ctx, bson.M{}); err != nil || count != 1 {
+		t.Fatalf("documents=%d err=%v", count, err)
 	}
 }

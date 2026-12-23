@@ -256,7 +256,15 @@ type TerminalArrivalSummary struct {
 var acknowledgeObservationScript = redis.NewScript(`
 local pending = redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[2], ARGV[2], 1)
 if #pending > 0 and pending[1][2] == ARGV[3] then
-	redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+	if KEYS[2] then
+        local previous = redis.call('ZSCORE', KEYS[2], ARGV[4])
+        if not previous or tonumber(previous) < tonumber(ARGV[5]) then
+            redis.call('ZADD', KEYS[2], ARGV[5], ARGV[4])
+            redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[6])
+            redis.call('EXPIRE', KEYS[2], 691200)
+        end
+    end
+    redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
 	return redis.call('XDEL', KEYS[1], ARGV[2])
 end
 return 0
@@ -432,8 +440,18 @@ func processMessage(ctx context.Context, consumer string, message redis.XMessage
 	if err := storeObservation(workCtx, observation); err != nil {
 		return fmt.Errorf("persist journey performance observation: %w", err)
 	}
+	// Retain one association per observed stop and service, even when the
+	// next timetable removes that service. Reuse the queue acknowledgement
+	// round trip and expire associations with their last performance record.
+	if observation.ServiceID != "" && observation.TerminalEligible {
+		return acknowledgeObservationScript.Run(ctx, redis_client.Client,
+			[]string{ObservationStream, ObservedServicesKey(observation.StopRef)}, consumerGroup, message.ID, consumer,
+			observation.ServiceID, observationExpiry(observation.ServiceDate, observation.DepartureTimezone).Unix(), time.Now().Unix()).Err()
+	}
 	return acknowledgeObservation(ctx, consumer, message.ID)
 }
+
+func ObservedServicesKey(stop string) string { return "journey-performance:services:" + stop }
 
 func acknowledgeObservation(ctx context.Context, consumer, messageID string) error {
 	return acknowledgeObservationScript.Run(ctx, redis_client.Client,

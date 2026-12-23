@@ -2,7 +2,6 @@ package ctdf
 
 import (
 	"context"
-	"log"
 	"time"
 
 	"github.com/travigo/travigo/pkg/database"
@@ -27,18 +26,12 @@ type StopGroup struct {
 	Stops []Stop `bson:"-" groups:"detailed"`
 }
 
-func (stopGroup *StopGroup) GetStops() {
+func (stopGroup *StopGroup) GetStops() error {
 	stopsCollection := database.GetCollection("stops")
-	cursor, _ := stopsCollection.Find(context.Background(), bson.M{"associations.associatedidentifier": stopGroup.PrimaryIdentifier})
+	cursor, err := stopsCollection.Find(context.Background(), bson.M{"associations.associatedidentifier": stopGroup.PrimaryIdentifier})
 
-	for cursor.Next(context.Background()) {
-		//Create a value into which the single document can be decoded
-		var stop *Stop
-		err := cursor.Decode(&stop)
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		stopGroup.Stops = append(stopGroup.Stops, *stop)
+	if err != nil {
+		return err
 	}
+	return cursor.All(context.Background(), &stopGroup.Stops)
 }
