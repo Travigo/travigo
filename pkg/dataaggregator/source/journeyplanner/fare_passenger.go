@@ -96,6 +96,9 @@ func fareRiderMatches(catalogue *fareCatalogue, ref string, selected map[string]
 		return true
 	}
 	category := catalogue.riders[ref]
+	if strings.EqualFold(category.UserType, "anyone") && category.MinimumAge == nil && category.MaximumAge == nil && !category.RequiresEligibilityProof() && !fareRiderIsDiscountCard(category) {
+		return true
+	}
 	if !fareRiderIsAdult(ref, catalogue) || category.RequiresEligibilityProof() {
 		return false
 	}

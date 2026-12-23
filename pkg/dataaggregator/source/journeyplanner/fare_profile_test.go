@@ -147,3 +147,18 @@ func TestCombineFareLegsPricesTransferForPassenger(t *testing.T) {
 		})
 	}
 }
+
+func TestAnyoneFareStillHonoursEligibility(t *testing.T) {
+	minimum := 16
+	catalogue := &fareCatalogue{riders: map[string]ctdf.FareRiderCategory{
+		"public":   {UserType: "anyone"},
+		"proof":    {UserType: "anyone", ProofRequired: "pass"},
+		"age":      {UserType: "anyone", MinimumAge: &minimum},
+		"nameOnly": {Name: "anyone"},
+	}}
+	for ref := range catalogue.riders {
+		if fareRiderMatches(catalogue, ref, nil, false, nil) != (ref == "public") {
+			t.Errorf("unexpected eligibility for %s", ref)
+		}
+	}
+}

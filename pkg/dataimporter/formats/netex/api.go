@@ -24,11 +24,13 @@ import (
 )
 
 const (
-	bodsFaresAPIHost     = "data.bus-data.dft.gov.uk"
-	maximumFaresPages    = 100
-	maximumFaresMetadata = 8 << 20
-	maximumFaresDownload = 128 << 20
-	maximumFaresXML      = 256 << 20
+	bodsFaresAPIHost        = "data.bus-data.dft.gov.uk"
+	maximumFaresPages       = 100
+	maximumFaresMetadata    = 8 << 20
+	maximumFaresDownload    = 256 << 20
+	maximumSharedArchiveXML = 1 << 30
+	maximumFaresXML         = 256 << 20
+	maximumFaresArchiveXML  = 4 << 30
 )
 
 type faresMetadataPage struct {
@@ -172,9 +174,13 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 			recordDatasetFailure(entryID, err)
 			continue
 		}
-		entryLog.Info().Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(parseStarted)).Msg("Parsed BODS fare dataset")
+		if len(feed.documents) > 0 {
+			entryLog.Info().Int("documents", len(feed.documents)).Msg("Indexed BODS fare archive for streaming")
+		} else {
+			entryLog.Info().Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(parseStarted)).Msg("Parsed BODS fare dataset")
+		}
 		feedImportStarted := time.Now()
-		entryLog.Info().Msg("Importing parsed BODS fare dataset")
+		entryLog.Info().Msg("Importing BODS fare dataset")
 		feedReport, err := feed.Import(dataset, &importDatasource)
 		if err != nil {
 			err = fmt.Errorf("import BODS fare dataset %s: %w", entryID, err)
@@ -195,20 +201,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 			Dur("stage_elapsed", time.Since(feedImportStarted)).
 			Msg("Imported BODS fare dataset")
 		report.FareFeedsSucceeded = append(report.FareFeedsSucceeded, entryID)
-		report.FareDataPresent = report.FareDataPresent || feedReport.FareDataPresent
-		report.ImportedFareLocations += feedReport.ImportedFareLocations
-		report.ImportedFareProducts += feedReport.ImportedFareProducts
-		report.ImportedFareOffers += feedReport.ImportedFareOffers
-		report.ImportedFareRules += feedReport.ImportedFareRules
-		report.ImportedFareMedia += feedReport.ImportedFareMedia
-		report.ImportedFareRiderCategories += feedReport.ImportedFareRiderCategories
-		report.ImportedFareTariffs += feedReport.ImportedFareTariffs
-		report.ImportedFareNetworks += feedReport.ImportedFareNetworks
-		report.ImportedFareRouteNetworks += feedReport.ImportedFareRouteNetworks
-		report.ImportedFareTimeframes += feedReport.ImportedFareTimeframes
-		report.ImportedFareLegJoins += feedReport.ImportedFareLegJoins
-		report.ImportedFareTransferRules += feedReport.ImportedFareTransferRules
-		report.MergeFareValidityGaps(feedReport)
+		mergeFareReport(&report, feedReport)
 	}
 	if err := ctx.Err(); err != nil {
 		return report, fmt.Errorf("BODS fare import cancelled: %w", err)
@@ -396,22 +389,56 @@ func fetchBODSFares(ctx context.Context, client *http.Client, source, apiKey str
 		return nil, err
 	}
 	request.Header.Set("User-Agent", "Travigo fare importer")
+	for attempt := 1; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		body, retry, err := readBODSResponse(client, request, maximumBytes)
+		if !retry || attempt == 3 {
+			return body, err
+		}
+		log.Warn().Err(err).Int("attempt", attempt).Msg("Retrying BODS fare request")
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(attempt) * time.Second):
+		}
+	}
+}
+
+func readBODSResponse(client *http.Client, request *http.Request, maximumBytes int64) ([]byte, bool, error) {
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("%s", safeBODSFaresRequestError(err))
+		var requestErr *url.Error
+		return nil, errors.As(err, &requestErr) && requestErr.Timeout(), errors.New(safeBODSFaresRequestError(err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected HTTP status %s", response.Status)
+		retry := response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500
+		return nil, retry, fmt.Errorf("unexpected HTTP status %d", response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maximumBytes+1))
+	if response.ContentLength > maximumBytes {
+		return nil, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
+	}
+	var body bytes.Buffer
+	if response.ContentLength > 0 {
+		body.Grow(int(response.ContentLength) + bytes.MinRead)
+	}
+	n, err := io.Copy(&body, io.LimitReader(response.Body, maximumBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, true, fmt.Errorf("read response: %w", err)
 	}
-	if int64(len(body)) > maximumBytes {
-		return nil, fmt.Errorf("response exceeded %d bytes", maximumBytes)
+	if n > maximumBytes {
+		return nil, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
 	}
-	return body, nil
+	if bytes.HasPrefix(body.Bytes(), []byte("PK\x05\x06")) {
+		return nil, true, errors.New("BODS returned an empty ZIP archive with no fare documents")
+	}
+	prefix := bytes.TrimSpace(bytes.TrimPrefix(body.Bytes(), []byte("\uFEFF")))
+	if strings.HasPrefix(http.DetectContentType(prefix), "text/html") {
+		return nil, true, fmt.Errorf("BODS returned an HTML page instead of fare data")
+	}
+	return body.Bytes(), false, nil
 }
 
 func safeBODSFaresRequestError(err error) string {
@@ -432,19 +459,31 @@ func safeBODSFaresRequestError(err error) string {
 	return "request failed: " + reason
 }
 
+func mergeFareReport(report *datasets.DataImportReport, feedReport datasets.DataImportReport) {
+	report.FareDataPresent = report.FareDataPresent || feedReport.FareDataPresent
+	report.ImportedFareLocations += feedReport.ImportedFareLocations
+	report.ImportedFareProducts += feedReport.ImportedFareProducts
+	report.ImportedFareOffers += feedReport.ImportedFareOffers
+	report.ImportedFareRules += feedReport.ImportedFareRules
+	report.ImportedFareMedia += feedReport.ImportedFareMedia
+	report.ImportedFareRiderCategories += feedReport.ImportedFareRiderCategories
+	report.ImportedFareTariffs += feedReport.ImportedFareTariffs
+	report.ImportedFareNetworks += feedReport.ImportedFareNetworks
+	report.ImportedFareRouteNetworks += feedReport.ImportedFareRouteNetworks
+	report.ImportedFareTimeframes += feedReport.ImportedFareTimeframes
+	report.ImportedFareLegJoins += feedReport.ImportedFareLegJoins
+	report.ImportedFareTransferRules += feedReport.ImportedFareTransferRules
+	report.MergeFareValidityGaps(feedReport)
+}
+
 func (format *Fares) parseNeTExPayload(body []byte) error {
-	if len(body) >= 4 && bytes.Equal(body[:4], []byte{'P', 'K', 3, 4}) {
+	if bytes.HasPrefix(body, []byte("PK\x03\x04")) || bytes.HasPrefix(body, []byte("PK\x05\x06")) {
 		archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
 		if err != nil {
 			return fmt.Errorf("open NeTEx archive: %w", err)
 		}
-		// Do not retain any member from an archive until every XML entry has
-		// passed parsing, size, and ZIP checksum validation.
-		parsedArchive := &Fares{
-			xmlNames:       cloneXMLNames(format.xmlNames),
-			fareFrameCount: format.fareFrameCount,
-		}
-		filesParsed := 0
+		var members []*zip.File
+		remaining := uint64(maximumFaresArchiveXML)
 		for _, entry := range archive.File {
 			if entry.FileInfo().IsDir() || !strings.EqualFold(filepath.Ext(entry.Name), ".xml") {
 				continue
@@ -452,31 +491,32 @@ func (format *Fares) parseNeTExPayload(body []byte) error {
 			if entry.UncompressedSize64 > maximumFaresXML {
 				return fmt.Errorf("archive member %q exceeded %d bytes", entry.Name, maximumFaresXML)
 			}
-			file, err := entry.Open()
-			if err != nil {
-				return fmt.Errorf("open archive member %q: %w", entry.Name, err)
+			if entry.UncompressedSize64 > remaining {
+				return fmt.Errorf("NeTEx archive XML exceeded %d bytes", maximumFaresArchiveXML)
 			}
-			limitedFile := &io.LimitedReader{R: file, N: maximumFaresXML + 1}
-			parseErr := parsedArchive.ParseFile(limitedFile)
-			_, readErr := io.Copy(io.Discard, limitedFile)
-			bytesRead := maximumFaresXML + 1 - limitedFile.N
-			closeErr := file.Close()
-			if readErr != nil {
-				return fmt.Errorf("read archive member %q: %w", entry.Name, readErr)
-			}
-			if closeErr != nil {
-				return fmt.Errorf("close archive member %q: %w", entry.Name, closeErr)
-			}
-			if bytesRead > maximumFaresXML {
-				return fmt.Errorf("archive member %q exceeded %d bytes", entry.Name, maximumFaresXML)
-			}
-			if parseErr != nil {
-				return fmt.Errorf("archive member %q: %w", entry.Name, parseErr)
-			}
-			filesParsed++
+			remaining -= entry.UncompressedSize64
+			members = append(members, entry)
 		}
-		if filesParsed == 0 {
+		if len(members) == 0 {
 			return fmt.Errorf("NeTEx archive contains no XML documents")
+		}
+		// Large bundles must contain standalone publications. Smaller modular
+		// feeds retain cross-file references. ImportAPI discards the entire
+		// staged feed if a later document fails parsing or import.
+		if maximumFaresArchiveXML-remaining > maximumSharedArchiveXML {
+			format.documents = members
+			return nil
+		}
+		// Do not retain any member from an archive until every XML entry has
+		// passed parsing, size, and ZIP checksum validation.
+		parsedArchive := &Fares{
+			xmlNames:       cloneXMLNames(format.xmlNames),
+			fareFrameCount: format.fareFrameCount,
+		}
+		for _, entry := range members {
+			if err := parsedArchive.parseMember(entry); err != nil {
+				return err
+			}
 		}
 		if parsedArchive.root != nil {
 			if format.root == nil {
@@ -536,4 +576,29 @@ func (entry faresMetadataEntry) operatorRefs() []string {
 	values = append(values, entry.OperatorNOC...)
 	values = append(values, entry.NationalOperator...)
 	return uniqueStrings(values)
+}
+
+func (format *Fares) parseMember(entry *zip.File) error {
+	file, err := entry.Open()
+	if err != nil {
+		return fmt.Errorf("open archive member %q: %w", entry.Name, err)
+	}
+	limitedFile := &io.LimitedReader{R: file, N: maximumFaresXML + 1}
+	parseErr := format.ParseFile(limitedFile)
+	_, readErr := io.Copy(io.Discard, limitedFile)
+	bytesRead := maximumFaresXML + 1 - limitedFile.N
+	closeErr := file.Close()
+	if readErr != nil {
+		return fmt.Errorf("read archive member %q: %w", entry.Name, readErr)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("close archive member %q: %w", entry.Name, closeErr)
+	}
+	if bytesRead > maximumFaresXML {
+		return fmt.Errorf("archive member %q exceeded %d bytes", entry.Name, maximumFaresXML)
+	}
+	if parseErr != nil {
+		return fmt.Errorf("archive member %q: %w", entry.Name, parseErr)
+	}
+	return nil
 }

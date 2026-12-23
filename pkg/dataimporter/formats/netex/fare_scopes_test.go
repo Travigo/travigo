@@ -2,6 +2,8 @@
 package netex
 
 import (
+	"archive/zip"
+	"bytes"
 	"strings"
 	"testing"
 
@@ -90,6 +92,39 @@ func TestNestedFareTablesKeepRidersSeparate(t *testing.T) {
 			if want == "" || len(names) != 1 || names[0] != want {
 				mt.Errorf("%dp applies to %v, want only %s", amount, names, want)
 			}
+		}
+	})
+}
+
+func TestBODSStandaloneDocuments(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("unnamed rider and prohibited journeys", func(mt *mtest.T) {
+		old := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = old })
+		for range 10 {
+			mt.AddMockResponses(mtest.CreateSuccessResponse())
+		}
+		feed := Fares{SourceNamespace: "bods-feed-7", SourceOperators: []string{"TEST"}}
+		for _, price := range []string{
+			`<DistanceMatrixElementPrice id="closed"><IsAllowed>false</IsAllowed><DistanceMatrixElementRef ref="closed"/></DistanceMatrixElementPrice>`,
+			`<FarePrice id="open"><Amount>2.000</Amount></FarePrice>`,
+		} {
+			xml := `<PublicationDelivery><FareFrame>
+				<UserProfile id="Pass:UserProfile:anyone"><Name/><UserType>anyone</UserType></UserProfile>
+				<PreassignedFareProduct id="single"><Name>Single</Name><ProductType>singleTrip</ProductType></PreassignedFareProduct>
+				<FareTable id="table"><pricesFor><PreassignedFareProductRef ref="single"/><UserProfileRef ref="Pass:UserProfile:anyone"/></pricesFor>
+				<cells><Cell>` + price + `</Cell></cells></FareTable></FareFrame></PublicationDelivery>`
+			body := zippedFareDocument(mt.T, "publication.xml", []byte(xml))
+			archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+			if err != nil {
+				mt.Fatal(err)
+			}
+			feed.documents = append(feed.documents, archive.File...)
+		}
+		report, err := feed.Import(datasets.DataSet{Identifier: "fares"}, &ctdf.DataSourceReference{DatasetID: "fares", FareVersionID: "v1"})
+		if err != nil || report.ImportedFareRules != 1 || report.ImportedFareOffers != 1 || feed.fareFrameCount != 2 {
+			mt.Fatalf("report=%+v err=%v", report, err)
 		}
 	})
 }

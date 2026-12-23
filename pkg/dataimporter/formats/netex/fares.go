@@ -1,6 +1,7 @@
 package netex
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 // It deliberately imports catalogue data only: ticket stock and availability
 // are not represented by a published NeTEx price.
 type Fares struct {
+	documents       []*zip.File
 	root            *xmlNode
 	xmlNames        map[string]string
 	fareFrameCount  int
@@ -187,11 +189,43 @@ func (format *Fares) decodeXMLRoot(decoder *xml.Decoder, root *xmlNode) error {
 }
 
 func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
-	if format.root == nil {
-		return datasets.DataImportReport{}, fmt.Errorf("NeTEx document has not been parsed")
-	}
 	if datasource == nil || datasource.FareVersionID == "" {
 		return datasets.DataImportReport{}, fmt.Errorf("NeTEx fare import requires a candidate fare version")
+	}
+	writers := fareversion.NewInsertWriter(datasource)
+	var report datasets.DataImportReport
+	if len(format.documents) == 0 {
+		var err error
+		report, err = format.importFrames(dataset, datasource, writers)
+		if err != nil {
+			return report, err
+		}
+	} else {
+		for _, entry := range format.documents {
+			if err := datasource.GetImportContext().Err(); err != nil {
+				return report, err
+			}
+			doc := Fares{SourceNamespace: format.SourceNamespace, SourceOperators: format.SourceOperators}
+			if err := doc.parseMember(entry); err != nil {
+				return report, err
+			}
+			if doc.root.Children[0].Name != "PublicationDelivery" {
+				return report, fmt.Errorf("archive member %q is not a standalone NeTEx publication", entry.Name)
+			}
+			format.fareFrameCount += doc.fareFrameCount
+			part, err := doc.importFrames(dataset, datasource, writers)
+			if err != nil {
+				return report, fmt.Errorf("archive member %q: %w", entry.Name, err)
+			}
+			mergeFareReport(&report, part)
+		}
+	}
+	return report, writers.Flush()
+}
+
+func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer) (datasets.DataImportReport, error) {
+	if format.root == nil {
+		return datasets.DataImportReport{}, fmt.Errorf("NeTEx document has not been parsed")
 	}
 	frames, serviceFrames, resourceFrames := findFareImportFrames(format.root)
 	if len(frames) == 0 {
@@ -231,7 +265,7 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 			}
 		}
 	}
-	writers := fareversion.NewInsertWriter(datasource)
+
 	operatorGroups := map[string][]string{}
 	for _, resourceFrame := range resourceFrames {
 		for _, group := range findNodes(resourceFrame, "GroupOfOperators") {
@@ -343,6 +377,9 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				continue
 			}
 			name := nodeText(profile, "Name")
+			if name == "" {
+				name = nodeText(profile, "UserType")
+			}
 			if sourceID == "" || name == "" {
 				continue
 			}
@@ -659,6 +696,11 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 				return report, err
 			}
 			if len(prices) == 0 {
+				// Some complete publications explicitly prohibit every OD pair.
+				if allMatrixPricesDenied(table) {
+					filteredTables++
+					continue
+				}
 				unpricedTableCount++
 			}
 			productScope, packageScope := productScopes[scopedProductID], packageScopes[scopedPackageID]
@@ -803,9 +845,6 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		}
 		return report, fmt.Errorf("NeTEx fare frames contain no supported priced fare rules (products=%d, tables=%d, tablesWithSupportedProducts=%d, tablesWithoutPrices=%d, unmatchedTableTargets=%v)", len(products), tableCount, matchedProductTableCount, unpricedTableCount, unmatchedProductTables)
 	}
-	if err := writers.Flush(); err != nil {
-		return report, err
-	}
 	return report, nil
 }
 
@@ -896,7 +935,11 @@ func readFareFrameAmounts(frame *xmlNode, scopeSourceID func(string) string, sco
 			}
 			amounts[scopeSourceID(id)] = money
 			if scopes != nil {
-				scope := farePriceScope{riders: nodeRefValues(price, "UserProfileRef"), excluded: policy.excludes(price), restricted: hasUnsupportedFareCondition(price)}
+				scope := farePriceScope{
+					riders:     nodeRefValues(price, "UserProfileRef"),
+					excluded:   policy.excludes(price) || (price.Name == "DistanceMatrixElementPrice" && matrixPriceDenied(price)),
+					restricted: hasUnsupportedFareCondition(price),
+				}
 				// Unresolved references on an individual price must never broaden
 				// to the whole table when the price is referenced elsewhere.
 				for _, kind := range []string{"LineRef", "GroupOfLinesRef", "OperatorRef", "GroupOfOperatorsRef"} {
@@ -998,6 +1041,21 @@ type netexFareTableCellData struct {
 	matrixPriceRefs map[string]string
 }
 
+func allMatrixPricesDenied(table *xmlNode) bool {
+	prices := findNodes(table, "DistanceMatrixElementPrice")
+	for _, price := range prices {
+		if !matrixPriceDenied(price) {
+			return false
+		}
+	}
+	return len(prices) > 0
+}
+
+func matrixPriceDenied(price *xmlNode) bool {
+	allowed := nodeText(price, "IsAllowed")
+	return allowed == "false" || allowed == "0"
+}
+
 func fareTableCellData(root *xmlNode) netexFareTableCellData {
 	var data netexFareTableCellData
 	var farePriceRefs, geographicalPriceRefs, matrixPriceRefIDs, timeIntervalPriceRefs []string
@@ -1009,6 +1067,9 @@ func fareTableCellData(root *xmlNode) netexFareTableCellData {
 	var visit func(*xmlNode, *matrixPriceContext)
 	visit = func(node *xmlNode, matrixContext *matrixPriceContext) {
 		if node.Name == "DistanceMatrixElementPrice" {
+			if matrixPriceDenied(node) {
+				return
+			}
 			context := &matrixPriceContext{}
 			if id := nodeAttr(node, "id"); id != "" {
 				context.priceIDs = append(context.priceIDs, id)
@@ -1270,12 +1331,15 @@ func moneyFromDecimal(value, currency string) (ctdf.FareMoney, error) {
 		return ctdf.FareMoney{}, fmt.Errorf("invalid decimal amount %q", value)
 	}
 	whole, err := strconv.ParseInt(parts[0], 10, 64)
-	if err != nil || whole < 0 {
+	if err != nil || whole < 0 || strings.HasPrefix(parts[0], "-") {
 		return ctdf.FareMoney{}, fmt.Errorf("invalid decimal amount %q", value)
 	}
 	fraction := ""
 	if len(parts) == 2 {
-		fraction = parts[1]
+		fraction = strings.TrimRight(parts[1], "0")
+	}
+	if strings.ContainsAny(fraction, "+-") {
+		return ctdf.FareMoney{}, fmt.Errorf("invalid decimal amount %q", value)
 	}
 	if len(fraction) > 2 {
 		return ctdf.FareMoney{}, fmt.Errorf("amount %q has more than two decimal places", value)

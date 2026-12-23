@@ -3,12 +3,14 @@ package netex
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"go.mongodb.org/mongo-driver/bson"
 )
@@ -204,5 +206,67 @@ func TestBODSFareManifestMustBeComplete(t *testing.T) {
 				t.Fatalf("entries %v, error %v", entries, err)
 			}
 		})
+	}
+}
+
+type fareRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f fareRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestBODSRequestRetries(t *testing.T) {
+	var empty bytes.Buffer
+	if err := zip.NewWriter(&empty).Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		status       int
+		body         string
+		wantAttempts int
+		wantError    string
+	}{
+		{"timeout", 0, "", 2, ""},
+		{"server error", 503, "", 2, ""},
+		{"HTML", 200, "<!DOCTYPE html><html>Unavailable</html>", 2, ""},
+		{"empty ZIP", 200, empty.String(), 3, "empty ZIP"},
+		{"forbidden", 403, "", 1, "403"},
+		{"oversized", 200, strings.Repeat("a", 65), 1, "exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				attempts := 0
+				client := &http.Client{Transport: fareRoundTrip(func(r *http.Request) (*http.Response, error) {
+					attempts++
+					if attempts > 1 && tc.wantError == "" {
+						return fareMetadataResponse("<FareFrame/>").RoundTrip(r)
+					}
+					if tc.status == 0 {
+						return nil, context.DeadlineExceeded
+					}
+					return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+				})}
+				body, err := fetchBODSFares(t.Context(), client, "https://"+bodsFaresAPIHost+"/test", "test", 64)
+				if attempts != tc.wantAttempts {
+					t.Fatalf("attempts=%d, err=%v", attempts, err)
+				}
+				if tc.wantError != "" {
+					if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+						t.Fatalf("got %v", err)
+					}
+				} else if err != nil || string(body) != "<FareFrame/>" {
+					t.Fatalf("body=%q err=%v", body, err)
+				}
+			})
+		})
+	}
+}
+
+func TestEmptyFareZIPIsNotXML(t *testing.T) {
+	var empty bytes.Buffer
+	if err := zip.NewWriter(&empty).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Fares{}).parseNeTExPayload(empty.Bytes()); err == nil || !strings.Contains(err.Error(), "no XML documents") {
+		t.Fatalf("unexpected error %v", err)
 	}
 }

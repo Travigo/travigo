@@ -18,6 +18,11 @@ func TestFareTablePricesBODSPointToPointTable(t *testing.T) {
 				<GeographicalIntervalPriceRef ref="adult-120"/>
 				<DistanceMatrixElementRef ref="from-to"/>
 			</DistanceMatrixElementPrice>
+		</Cell><Cell>
+			<DistanceMatrixElementPrice>
+				<IsAllowed>false</IsAllowed>
+				<DistanceMatrixElementRef ref="closed"/>
+			</DistanceMatrixElementPrice>
 		</Cell></cells></FareTable></includes></FareTable></fareTables>
 	</FareFrame></frames></CompositeFrame></PublicationDelivery>`
 	if err := format.ParseFile(strings.NewReader(input)); err != nil {
@@ -34,8 +39,11 @@ func TestFareTablePricesBODSPointToPointTable(t *testing.T) {
 	scope := func(id string) string { return "feed:" + id }
 	prices, err := fareTablePrices(
 		table,
-		map[string]netexDistanceMatrixElement{"feed:from-to": {from: "from", to: "to"}},
-		map[string][]string{},
+		map[string]netexDistanceMatrixElement{
+			"feed:from-to": {from: "from", to: "to"},
+			"feed:closed":  {from: "to", to: "from", priceGroupIDs: []string{"adult-prices"}},
+		},
+		map[string][]string{"feed:adult-prices": {"adult-120"}},
 		map[string]string{"feed:from": "origin", "feed:to": "destination"},
 		scope,
 	)
@@ -424,5 +432,19 @@ func TestFareTableTargetRefsReportsCappedDiscountRight(t *testing.T) {
 	got := fareTableTargetRefs(table)
 	if len(got) != len(want) || got[0] != want[0] {
 		t.Errorf("fareTableTargetRefs() = %v, want %v", got, want)
+	}
+}
+
+func TestMoneyFromDecimalExactPence(t *testing.T) {
+	for input, want := range map[string]int64{"2.000": 200, "27.000": 2700, "0.0100": 1, "2.500": 250} {
+		got, err := moneyFromDecimal(input, "GBP")
+		if err != nil || got.AmountMinor != want {
+			t.Errorf("%s: got %v, %v", input, got, err)
+		}
+	}
+	for _, input := range []string{"2.001", "0.00010", "0.-1", "-0.010", "2.5x0"} {
+		if _, err := moneyFromDecimal(input, "GBP"); err == nil {
+			t.Errorf("accepted %q", input)
+		}
 	}
 }
