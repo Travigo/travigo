@@ -64,13 +64,12 @@ func getJourney(c *fiber.Ctx) error {
 		if realtimeJourney == nil {
 			realtimeJourney = findBlockJourneyEstimate(c.UserContext(), journey, journeyServiceDate(c, journey))
 		}
+		var addedStops []int
 		if !realtimeOnly {
-			// Dated working references must not escape into another request.
-			if len(journey.WorkingAssociations) > 0 {
-				detail := *journey
-				journey = &detail
-			}
-			applyRailDetails(c, journey, realtimeJourney)
+			// Dated working references and amendments must not escape into another request.
+			detail := *journey
+			journey = &detail
+			addedStops = applyRailDetails(c, journey, realtimeJourney)
 			hydrateJourneyReferences(journey)
 		}
 		if view := c.Query("view"); view == "web" || view == "" {
@@ -111,9 +110,20 @@ func getJourney(c *fiber.Ctx) error {
 			return sheriffViewError(c, err)
 		}
 
-		if fields, ok := journeyReduced.(map[string]any); ok && c.Query("view") == "web" && !realtimeOnly {
-			if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
-				fields["ServiceDate"] = date.Format(ctdf.YearMonthDayFormat)
+		if fields, ok := journeyReduced.(map[string]any); ok && c.Query("view") == "web" {
+			if !realtimeOnly {
+				if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
+					fields["ServiceDate"] = date.Format(ctdf.YearMonthDayFormat)
+				}
+				if len(addedStops) > 0 {
+					fields["RealtimeAddedStopIndices"] = addedStops
+				}
+			} else if journey.OtherIdentifiers["TrainUID"] != "" {
+				if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
+					route := *journey
+					applyRailRouteAmendment(c, &route, date)
+					fields["RouteStopRefs"] = journeyStopRefs(&route)
+				}
 			}
 		}
 		return c.JSON(journeyReduced)
@@ -288,28 +298,98 @@ func detailServiceDate(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.Realt
 	return time.Parse(ctdf.YearMonthDayFormat, date)
 }
 
-func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) {
+func applyRailDetails(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) []int {
 	if journey.OtherIdentifiers["TrainUID"] == "" {
-		return
+		return nil
 	}
 	serviceDate, err := detailServiceDate(c, journey, realtime)
 	if err != nil {
-		return
+		return nil
 	}
-	date := serviceDate.Format(ctdf.YearMonthDayFormat)
 	if view := c.Query("view"); view == "" || view == "web" {
 		if err := resolveJourneyAssociations(c.UserContext(), journey, serviceDate, view == "web"); err != nil {
 			log.Warn().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load complete train workings")
 		}
 	}
+	return applyRailRouteAmendment(c, journey, serviceDate)
+}
+
+func applyRailRouteAmendment(c *fiber.Ctx, journey *ctdf.Journey, serviceDate time.Time) []int {
 	var amendment ctdf.Journey
-	err = database.GetCollection("journeys").FindOne(c.UserContext(), bson.M{
-		"primaryidentifier": railutils.DarwinAmendmentID(journey.PrimaryIdentifier, date),
+	err := database.GetCollection("journeys").FindOne(c.UserContext(), bson.M{
+		"primaryidentifier": railutils.DarwinAmendmentID(journey.PrimaryIdentifier, serviceDate.Format(ctdf.YearMonthDayFormat)),
 		"expiry":            bson.M{"$gt": time.Now()},
 	}).Decode(&amendment)
 	if err == nil {
+		added := addedJourneyStopIndices(journey, &amendment)
 		journey.ApplyRouteAmendment(&amendment)
-	} else if err != mongo.ErrNoDocuments {
+		return added
+	}
+	if err != mongo.ErrNoDocuments {
 		log.Error().Err(err).Str("journey", journey.PrimaryIdentifier).Msg("Failed to load Darwin route amendment")
 	}
+	return nil
+}
+
+// journeyStopRefs uses the same occurrence indexes as realtime stop updates.
+func journeyStopRefs(journey *ctdf.Journey) []string {
+	var refs []string
+	for _, call := range journey.StopCalls() {
+		refs = append(refs, call.StopRef)
+	}
+	return refs
+}
+
+// Match calls in order so an extra visit to a repeated stop is identified
+// where it occurs. Match remaining visits by reference to avoid treating a
+// reordered existing stop as an added stop.
+func addedJourneyStopIndices(original, amended *ctdf.Journey) []int {
+	before, after := journeyStopRefs(original), journeyStopRefs(amended)
+	if len(before) == 0 || len(after) == 0 {
+		return nil
+	}
+	lengths := make([][]int, len(before)+1)
+	for i := range lengths {
+		lengths[i] = make([]int, len(after)+1)
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		for j := len(after) - 1; j >= 0; j-- {
+			if before[i] == after[j] {
+				lengths[i][j] = 1 + lengths[i+1][j+1]
+			} else if lengths[i+1][j] >= lengths[i][j+1] {
+				lengths[i][j] = lengths[i+1][j]
+			} else {
+				lengths[i][j] = lengths[i][j+1]
+			}
+		}
+	}
+	remaining := make(map[string]int, len(before))
+	for _, ref := range before {
+		remaining[ref]++
+	}
+	matched := make([]bool, len(after))
+	for i, j := 0, 0; i < len(before) && j < len(after); {
+		if before[i] == after[j] {
+			matched[j] = true
+			remaining[before[i]]--
+			i++
+			j++
+		} else if lengths[i+1][j] >= lengths[i][j+1] {
+			i++
+		} else {
+			j++
+		}
+	}
+	var added []int
+	for i, ref := range after {
+		if matched[i] || ref == "" {
+			continue
+		}
+		if remaining[ref] > 0 {
+			remaining[ref]--
+		} else {
+			added = append(added, i)
+		}
+	}
+	return added
 }
