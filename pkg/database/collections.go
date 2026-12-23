@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/rs/zerolog/log"
 	"go.mongodb.org/mongo-driver/bson"
@@ -72,7 +73,9 @@ func createIndexes() error {
 		return err
 	}
 	EnsureDatasetRetirementIndexes(context.Background())
-	createUserNotificationSubscriptionsIndexes()
+	if err := EnsureNotificationSubscriptionIndexes(context.Background()); err != nil {
+		log.Error().Err(err).Msg("Setting up notification subscription expiry and indexes")
+	}
 	createUserCommutesIndexes()
 	createUserFareProfileIndexes()
 	if err := EnsureDeveloperAPIIndexes(context.Background()); err != nil {
@@ -237,9 +240,12 @@ func createUserCommutesIndexes() {
 	}
 }
 
-func createUserNotificationSubscriptionsIndexes() {
+// NotificationServiceWindow includes overnight updates even in UTC-12.
+const NotificationServiceWindow = 60 * time.Hour
+
+func EnsureNotificationSubscriptionIndexes(ctx context.Context) error {
 	collection := GetCollection("user_notification_subscriptions")
-	_, err := collection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
+	_, err := collection.Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "expiresat", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0)},
 		{
 			Keys: bson.D{{Key: "userid", Value: 1}},
@@ -253,8 +259,25 @@ func createUserNotificationSubscriptionsIndexes() {
 		},
 	})
 	if err != nil {
-		log.Error().Err(err).Msg("Creating User Notification Subscriptions Index")
+		return fmt.Errorf("create notification subscription indexes: %w", err)
 	}
+
+	// MongoDB's TTL monitor only processes BSON dates. Repair dated rules
+	// missing an expiry, leaving recurring rules and explicit expiries alone.
+	day := bson.M{"$dateFromString": bson.M{
+		"dateString": "$servicedate", "format": "%Y-%m-%d", "onError": nil,
+	}}
+	expiry := bson.M{"$add": bson.A{day, NotificationServiceWindow.Milliseconds()}}
+	_, err = collection.UpdateMany(ctx, bson.M{
+		"expiresat":   nil,
+		"servicedate": bson.M{"$regex": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+	}, mongo.Pipeline{
+		{{Key: "$set", Value: bson.M{"expiresat": expiry}}},
+	})
+	if err != nil {
+		return fmt.Errorf("backfill notification subscription expiry: %w", err)
+	}
+	return nil
 }
 
 func createUserFareProfileIndexes() {

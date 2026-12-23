@@ -17,7 +17,8 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-func TestNotificationDeviceLifecycle(t *testing.T) {
+func setupNotificationTestDatabase(t *testing.T) {
+	t.Helper()
 	uri := os.Getenv("TRAVIGO_TEST_MONGODB_URI")
 	if uri == "" {
 		t.Skip("requires TRAVIGO_TEST_MONGODB_URI")
@@ -27,12 +28,18 @@ func TestNotificationDeviceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.Disconnect(ctx)
+	t.Cleanup(func() { client.Disconnect(ctx) })
 	db := client.Database("test_push_" + primitive.NewObjectID().Hex())
-	defer db.Drop(ctx)
+	t.Cleanup(func() { db.Drop(ctx) })
 	old := database.Instance
-	defer func() { database.Instance = old }()
+	t.Cleanup(func() { database.Instance = old })
 	database.Instance = &database.MongoInstance{Client: client, Database: db}
+}
+
+func TestNotificationDeviceLifecycle(t *testing.T) {
+	setupNotificationTestDatabase(t)
+	ctx := context.Background()
+	db := database.Instance.Database
 	if err := database.EnsureNotificationTargetIndexes(ctx); err != nil {
 		t.Fatal(err)
 	}

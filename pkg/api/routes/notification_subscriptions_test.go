@@ -1,28 +1,32 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/database"
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 func TestNotificationSubscriptionLimitForUser(t *testing.T) {
-	if got := NotificationSubscriptionLimitForUser("user-1"); got != 10 {
-		t.Fatalf("NotificationSubscriptionLimitForUser() = %d, want 10", got)
+	if got := NotificationSubscriptionLimitForUser("user-1"); got != 25 {
+		t.Fatalf("NotificationSubscriptionLimitForUser() = %d, want 25", got)
 	}
 }
 
 func TestBuildNotificationSubscriptionQuota(t *testing.T) {
 	quota := buildNotificationSubscriptionQuota("user-1", 4)
 
-	if quota.Used != 4 || quota.Limit != 10 || quota.Remaining != 6 {
-		t.Fatalf("buildNotificationSubscriptionQuota() = %#v, want used=4 limit=10 remaining=6", quota)
+	if quota.Used != 4 || quota.Limit != 25 || quota.Remaining != 21 {
+		t.Fatalf("buildNotificationSubscriptionQuota() = %#v, want used=4 limit=25 remaining=21", quota)
 	}
 }
 
 func TestBuildNotificationSubscriptionQuotaDoesNotReturnNegativeRemaining(t *testing.T) {
-	quota := buildNotificationSubscriptionQuota("user-1", 12)
+	quota := buildNotificationSubscriptionQuota("user-1", 27)
 
 	if quota.Remaining != 0 {
 		t.Fatalf("buildNotificationSubscriptionQuota() remaining = %d, want 0", quota.Remaining)
@@ -141,5 +145,57 @@ func TestOneOffJourneyNotification(t *testing.T) {
 	request.Values = ctdf.UserNotificationSubscriptionValues{StopRef: "a"}
 	if validateNotificationSubscriptionRequest(request) == "" {
 		t.Fatal("accepted stop")
+	}
+}
+
+func TestNotificationSubscriptionExpiryAndQuota(t *testing.T) {
+	setupNotificationTestDatabase(t)
+	ctx := context.Background()
+	collection := database.GetCollection("user_notification_subscriptions")
+	_, err := collection.InsertMany(ctx, []interface{}{
+		bson.M{"userid": "u", "primaryidentifier": "past", "servicedate": "2000-01-01"},
+		bson.M{"userid": "u", "primaryidentifier": "future", "servicedate": "2096-02-29", "expiresat": nil},
+		bson.M{"userid": "u", "primaryidentifier": "weekly"},
+		bson.M{"userid": "u", "primaryidentifier": "edited", "servicedate": "", "expiresat": nil},
+		bson.M{"userid": "u", "primaryidentifier": "expired", "servicedate": "2096-02-29", "expiresat": time.Unix(1, 0)},
+		bson.M{"userid": "other", "primaryidentifier": "other"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check := func() {
+		t.Helper()
+		count, err := getUserNotificationSubscriptionCount("u")
+		if err != nil || count != 3 {
+			t.Fatalf("quota count = %d, err = %v, want 3", count, err)
+		}
+		rules, err := getUserNotificationSubscriptions("u")
+		if err != nil || len(rules) != 3 {
+			t.Fatalf("listed %d rules, err = %v, want 3", len(rules), err)
+		}
+		for _, rule := range rules {
+			switch rule.PrimaryIdentifier {
+			case "future", "weekly", "edited":
+			default:
+				t.Fatalf("unexpected active rule %q", rule.PrimaryIdentifier)
+			}
+		}
+	}
+	check()
+	if err := database.EnsureNotificationSubscriptionIndexes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	// The TTL monitor may already have removed the past rule.
+	if n, err := collection.CountDocuments(ctx, bson.M{"primaryidentifier": "past", "expiresat": nil}); err != nil || n != 0 {
+		t.Fatalf("expired rule left without TTL date: count=%d, err=%v", n, err)
+	}
+	var future ctdf.UserNotificationSubscription
+	if err := collection.FindOne(ctx, bson.M{"primaryidentifier": "future"}).Decode(&future); err != nil {
+		t.Fatal(err)
+	}
+	if future.ExpiresAt == nil || !future.ExpiresAt.Equal(time.Date(2096, 3, 2, 12, 0, 0, 0, time.UTC)) {
+		t.Fatalf("backfilled expiry = %v", future.ExpiresAt)
 	}
 }

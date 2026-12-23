@@ -18,7 +18,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-const defaultUserNotificationSubscriptionLimit int64 = 10
+const defaultUserNotificationSubscriptionLimit int64 = 25
 
 type notificationSubscriptionRequest struct {
 	ServiceDate string                                  `json:"serviceDate"`
@@ -308,7 +308,17 @@ func notifySubscriptionChange(identifier string) {
 }
 
 func activeNotificationSubscriptions(userID string) bson.M {
-	return bson.M{"userid": userID, "$or": bson.A{bson.M{"expiresat": nil}, bson.M{"expiresat": bson.M{"$gt": time.Now()}}}}
+	now := time.Now().UTC()
+	// Before the importer backfills expiresat, compare ISO service dates
+	// against the last expired UTC day. Undated rules recur indefinitely.
+	cutoff := now.Add(-database.NotificationServiceWindow).Format(ctdf.YearMonthDayFormat)
+	return bson.M{"userid": userID, "$or": bson.A{
+		bson.M{"expiresat": bson.M{"$gt": now}},
+		bson.M{"expiresat": nil, "$or": bson.A{
+			bson.M{"servicedate": bson.M{"$in": bson.A{nil, ""}}},
+			bson.M{"servicedate": bson.M{"$gt": cutoff}},
+		}},
+	}}
 }
 
 func (request notificationSubscriptionRequest) expiry() *time.Time {
@@ -318,7 +328,7 @@ func (request notificationSubscriptionRequest) expiry() *time.Time {
 	}
 	// Allow the service day and an overnight extension even in UTC-12.
 	// Matching is by exact run date, not by this cleanup window.
-	expiry := day.Add(60 * time.Hour)
+	expiry := day.Add(database.NotificationServiceWindow)
 	return &expiry
 }
 
