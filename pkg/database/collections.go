@@ -714,24 +714,11 @@ func createJourneysIndexes() error {
 		log.Error().Err(err).Msg("Creating Index")
 	}
 
-	// UserPushNotificationTarget
-	userPushNotificationTargetCollection := GetCollection("user_push_notification_target")
-	_, err = userPushNotificationTargetCollection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
-		{
-			Keys: bson.D{{Key: "userid", Value: 1}},
-		},
-		{
-			Keys: bson.D{
-				{Key: "userid", Value: 1},
-				{Key: "pushnotificationtoken", Value: 1},
-			},
-		},
-	}, options.CreateIndexes())
-	if err != nil {
-		log.Error().Err(err).Msg("Creating Index")
+	if err := EnsureNotificationTargetIndexes(context.Background()); err != nil {
+		return err
 	}
 
-	// UserPushNotificationTarget
+	// TfL tracker
 	tflTrackerCollection := GetCollection("tfl_tracker")
 	_, err = tflTrackerCollection.Indexes().CreateMany(context.Background(), []mongo.IndexModel{
 		{
@@ -746,4 +733,15 @@ func createJourneysIndexes() error {
 		log.Error().Err(err).Msg("Creating Index")
 	}
 	return nil
+}
+
+func EnsureNotificationTargetIndexes(ctx context.Context) error {
+	_, err := GetCollection("user_push_notification_target").Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{Keys: bson.D{{Key: "userid", Value: 1}}},
+		{Keys: bson.D{{Key: "userid", Value: 1}, {Key: "pushnotificationtoken", Value: 1}}},
+		// Legacy registrations have no device ID. Migrate them when the browser next presents its token.
+		{Keys: bson.D{{Key: "userid", Value: 1}, {Key: "deviceid", Value: 1}},
+			Options: options.Index().SetUnique(true).SetPartialFilterExpression(bson.M{"deviceid": bson.M{"$exists": true}})},
+	})
+	return err
 }

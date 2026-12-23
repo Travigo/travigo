@@ -94,6 +94,9 @@ func (m *PushManager) SendPush(notification ctdf.Notification) error {
 	sentCount := 0
 	var lastErr error
 	for _, userPushNotificationTarget := range userPushNotificationTargets {
+		if userPushNotificationTarget.PushNotificationToken == "" {
+			continue
+		}
 		message := &messaging.Message{
 			Notification: &messaging.Notification{
 				Title: notification.Title,
@@ -109,6 +112,12 @@ func (m *PushManager) SendPush(notification ctdf.Notification) error {
 
 		_, err = fcmClient.Send(context.Background(), message)
 
+		if messaging.IsUnregistered(err) {
+			err = invalidatePushToken(context.Background(), notification.TargetUser, message.Token)
+			if err == nil {
+				continue
+			}
+		}
 		if err != nil {
 			lastErr = err
 			log.Error().Err(err).Str("target", notification.TargetUser).Msg("Failed to send push notification")
