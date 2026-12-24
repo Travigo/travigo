@@ -136,6 +136,14 @@ func TestWebRealtimeJourneySheriffViewKeepsOccurrenceIdentityWithoutNestedDomain
 	forbidKeys(t, stop, "Stop")
 }
 
+func TestWebViewsExposeProviderTimeout(t *testing.T) {
+	run := &ctdf.RealtimeJourney{Reliability: ctdf.RealtimeJourneyReliabilityExternalProvided, TimeoutDurationMinutes: 181}
+	for _, view := range []string{"web-board", "web-planner", "web-journey", "web-journey-realtime"} {
+		result := marshalSheriffMap(t, []string{view}, run)
+		requireKeys(t, result, "Reliability", "ModificationDateTime", "TimeoutDurationMinutes")
+	}
+}
+
 func TestWebBoardSheriffViewKeepsDisplayFieldsWithoutJourneyGraphs(t *testing.T) {
 	board := &ctdf.DepartureBoard{
 		Journey: &ctdf.Journey{

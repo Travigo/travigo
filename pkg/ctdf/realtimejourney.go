@@ -36,7 +36,7 @@ type RealtimeJourney struct {
 	CreationDateTime     time.Time `groups:"detailed"`
 	ModificationDateTime time.Time `groups:"basic,web-board,web-planner,web-journey,web-journey-realtime"`
 
-	TimeoutDurationMinutes int `groups:"internal"`
+	TimeoutDurationMinutes int `groups:"internal,web-board,web-planner,web-journey,web-journey-realtime"`
 
 	DataSource *DataSourceReference `groups:"internal"`
 

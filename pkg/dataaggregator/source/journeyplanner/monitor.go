@@ -15,17 +15,18 @@ var ErrInvalidTrip = errors.New("choose a current journey with valid boarding an
 
 type LegStatus struct {
 	ctdf.MonitorLeg
-	OriginName         string                              `json:"originName,omitempty"`
-	DestinationName    string                              `json:"destinationName,omitempty"`
-	ScheduledDeparture time.Time                           `json:"scheduledDeparture"`
-	ScheduledArrival   time.Time                           `json:"scheduledArrival"`
-	Departure          time.Time                           `json:"departure"`
-	Arrival            time.Time                           `json:"arrival"`
-	Cancelled          bool                                `json:"cancelled"`
-	MissedConnection   bool                                `json:"missedConnection"`
-	Platform           string                              `json:"platform,omitempty"`
-	UpdatedAt          time.Time                           `json:"updatedAt"`
-	Reliability        ctdf.RealtimeJourneyReliabilityType `json:"reliability,omitempty"`
+	OriginName             string                              `json:"originName,omitempty"`
+	DestinationName        string                              `json:"destinationName,omitempty"`
+	ScheduledDeparture     time.Time                           `json:"scheduledDeparture"`
+	ScheduledArrival       time.Time                           `json:"scheduledArrival"`
+	Departure              time.Time                           `json:"departure"`
+	Arrival                time.Time                           `json:"arrival"`
+	Cancelled              bool                                `json:"cancelled"`
+	MissedConnection       bool                                `json:"missedConnection"`
+	Platform               string                              `json:"platform,omitempty"`
+	TimeoutDurationMinutes int                                 `json:"timeoutDurationMinutes"`
+	UpdatedAt              time.Time                           `json:"updatedAt"`
+	Reliability            ctdf.RealtimeJourneyReliabilityType `json:"reliability,omitempty"`
 }
 
 func MonitorStatus(ctx context.Context, legs []ctdf.MonitorLeg, now time.Time) ([]LegStatus, error) {
@@ -120,6 +121,7 @@ func monitorLeg(j *ctdf.Journey, leg ctdf.MonitorLeg, blocked bool) (LegStatus, 
 	if live := j.RealtimeJourney; live != nil {
 		s.Cancelled = blocked || live.Cancelled || live.SuppressesBoardAt(day)
 		s.Reliability = live.Reliability
+		s.TimeoutDurationMinutes = live.TimeoutDurationMinutes
 		s.UpdatedAt = live.ModificationDateTime
 		if live.Reliability == ctdf.RealtimeJourneyReliabilityLocationWithTrack || live.Reliability == ctdf.RealtimeJourneyReliabilityLocationWithoutTrack {
 			s.UpdatedAt = time.Time{}
