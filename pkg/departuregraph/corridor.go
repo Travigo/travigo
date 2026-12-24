@@ -1,8 +1,10 @@
 package departuregraph
 
 import (
+	"encoding/binary"
+	"maps"
 	"math"
-
+	"slices"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -15,6 +17,7 @@ const (
 
 type corridorKey struct {
 	Destination uint32
+	Multiple    string
 }
 
 type corridorCacheEntry struct {
@@ -329,21 +332,28 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		return nil
 	}
 	var key corridorKey
-	cacheable := len(destinations) == 1
-	if cacheable {
+	if len(destinations) == 1 {
 		for destination := range destinations {
-			key = corridorKey{Destination: destination}
+			key.Destination = destination
 		}
-		d.corridorMu.Lock()
-		if entry := d.corridors[key]; entry != nil && entry.maxVehicleLegs >= uint8(maxVehicleLegs) {
-			d.corridorClock++
-			entry.lastUsed = d.corridorClock
-			result := entry.minimumRides
-			d.corridorMu.Unlock()
-			return result
+	} else {
+		// Coordinates and station groups resolve to sets. Cache by the exact
+		// sorted set in the same bounded LRU as individual stops.
+		encoded := make([]byte, 0, 4*len(destinations))
+		for _, stop := range slices.Sorted(maps.Keys(destinations)) {
+			encoded = binary.LittleEndian.AppendUint32(encoded, stop)
 		}
-		d.corridorMu.Unlock()
+		key.Multiple = string(encoded)
 	}
+	d.corridorMu.Lock()
+	if entry := d.corridors[key]; entry != nil && entry.maxVehicleLegs >= uint8(maxVehicleLegs) {
+		d.corridorClock++
+		entry.lastUsed = d.corridorClock
+		result := entry.minimumRides
+		d.corridorMu.Unlock()
+		return result
+	}
+	d.corridorMu.Unlock()
 
 	started := time.Now()
 	minimumRides := d.buildPlanCorridor(destinations, maxVehicleLegs)
@@ -359,9 +369,6 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		Int("reachable_stops", reachableStops).
 		Dur("duration", time.Since(started)).
 		Msg("Journey graph static corridor built")
-	if !cacheable {
-		return minimumRides
-	}
 	d.corridorMu.Lock()
 	defer d.corridorMu.Unlock()
 	if d.corridors == nil {

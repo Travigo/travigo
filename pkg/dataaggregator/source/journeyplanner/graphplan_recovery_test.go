@@ -39,12 +39,31 @@ func TestPlanWidensAfterLiveValidationDiscardsCandidates(t *testing.T) {
 			mt.Cleanup(func() { database.Instance = oldDB; redis_client.Client = oldRedis; client.Close() })
 			start := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
 			attempts := 0
+			var deadline time.Time
 			responseFor := recoveryPlanTransport(func(r *http.Request) (*http.Response, error) {
 				var req departuregraph.PlanRequest
 				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 					return nil, err
 				}
 				attempts++
+				gotDeadline, ok := r.Context().Deadline()
+				if !ok {
+					mt.Fatal("missing graph deadline")
+				}
+				if attempts == 1 {
+					deadline = gotDeadline
+				}
+				if !gotDeadline.Equal(deadline) {
+					mt.Fatal("recovery reset the graph deadline")
+				}
+				if attempts == 2 {
+					if len(req.ExcludedRuns) == 0 || req.ExcludedRuns[0].ServiceDate != "2026-12-15" || req.ExcludedRuns[0].JourneyRef != "cancelled-1" {
+						mt.Fatalf("missing cancelled run: %+v", req)
+					}
+					if req.MaxExpandedLabels != 60 {
+						mt.Fatalf("remaining labels=%d", req.MaxExpandedLabels)
+					}
+				}
 				excluded := map[string]bool{}
 				for _, ref := range req.ExcludedJourneyRefs {
 					excluded[ref] = true
@@ -80,7 +99,7 @@ func TestPlanWidensAfterLiveValidationDiscardsCandidates(t *testing.T) {
 					}
 				}
 				mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+"."+database.JourneysCollectionName, mtest.FirstBatch, docs...), mtest.CreateCursorResponse(0, mt.DB.Name()+".service_alerts", mtest.FirstBatch, alerts...))
-				body, _ := json.Marshal(departuregraph.PlanResponse{Plans: plans})
+				body, _ := json.Marshal(departuregraph.PlanResponse{Plans: plans, ExpandedLabels: 40})
 				return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
 			})
 			count := 1
@@ -88,11 +107,11 @@ func TestPlanWidensAfterLiveValidationDiscardsCandidates(t *testing.T) {
 				count = 3
 			}
 			s := Source{JourneyGraph: departuregraph.NewClient("http://journey-graph", &http.Client{Transport: responseFor})}
-			result, err := s.JourneyPlanQuery(query.JourneyPlan{OriginStop: &ctdf.Stop{PrimaryIdentifier: "origin"}, DestinationStop: &ctdf.Stop{PrimaryIdentifier: "dest"}, StartDateTime: start, Count: count})
+			result, err := s.JourneyPlanQuery(query.JourneyPlan{OriginStop: &ctdf.Stop{PrimaryIdentifier: "origin"}, DestinationStop: &ctdf.Stop{PrimaryIdentifier: "dest"}, StartDateTime: start, Count: count, MaxExpandedLabels: 100})
 			if err != nil {
 				mt.Fatal(err)
 			}
-			if attempts != 2 || len(result.JourneyPlans) != count || result.SearchTruncated {
+			if attempts != 2 || len(result.JourneyPlans) != count || result.SearchTruncated || result.ExpandedLabels != 80 {
 				mt.Fatalf("count=%d, attempts=%d, results=%d, reason=%q", count, attempts, len(result.JourneyPlans), result.SearchTruncatedReason)
 			}
 			want := "kings-cross-backup"
@@ -108,7 +127,7 @@ func TestPlanWidensAfterLiveValidationDiscardsCandidates(t *testing.T) {
 
 func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 	mock := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
-	mock.Run("restart with more candidates", func(mt *mtest.T) {
+	run := func(mt *mtest.T, scenario string) {
 		mr := miniredis.RunT(mt.T)
 		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 		oldDB, oldRedis := database.Instance, redis_client.Client
@@ -131,9 +150,15 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 			})}
 		}
 		rt := &ctdf.RealtimeJourney{PrimaryIdentifier: "late-feeder-live", JourneyRunDate: at(0), ModificationDateTime: time.Now(), Journey: journeyFor(fastFeeder)}
-		// The feeder still arrives before the train leaves, but one minute is
-		// not enough for the applicable same-stop change.
-		rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "hub", JourneyStopIndex: 1, ArrivalTime: at(29)})
+		switch scenario {
+		case "missed connection":
+			// One minute is insufficient for this same-stop change.
+			rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "hub", JourneyStopIndex: 1, ArrivalTime: at(29)})
+		case "already departed":
+			rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "origin", JourneyStopIndex: 0, DepartureTime: at(-1)})
+		case "cancelled feeder":
+			rt.Cancelled = true
+		}
 		if err := realtimestore.SaveRealtimeJourney(context.Background(), rt); err != nil {
 			mt.Fatal(err)
 		}
@@ -150,6 +175,17 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 			}
 			plans := []departuregraph.Plan{{StartTime: fastFeeder.StartTime, ArrivalTime: train.ArrivalTime, Legs: []departuregraph.PlanLeg{fastFeeder, train}}}
 			legs := []departuregraph.PlanLeg{fastFeeder, train}
+			if attempts == 2 {
+				if scenario == "cancelled feeder" {
+					if len(req.ExcludedRuns) != 1 || req.ExcludedRuns[0].JourneyRef != fastFeeder.JourneyRef || req.ExcludedRuns[0].ServiceDate != "2026-12-15" {
+						mt.Fatalf("bad exclusions %+v", req.ExcludedRuns)
+					}
+					plans = nil
+				} else if len(req.ExcludedRuns) > 0 {
+					mt.Fatalf("unexpected exclusions %+v", req.ExcludedRuns)
+				}
+				legs = nil
+			}
 			if req.Count > 1 {
 				plans = append(plans, departuregraph.Plan{StartTime: safeFeeder.StartTime, ArrivalTime: train.ArrivalTime, Legs: []departuregraph.PlanLeg{safeFeeder, train}})
 				legs = append(legs, safeFeeder)
@@ -181,9 +217,26 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 		if attempts != 2 || len(result.JourneyPlans) != 1 {
 			mt.Fatalf("attempts=%d, plans=%+v", attempts, result.JourneyPlans)
 		}
+		var queries []bson.Raw
+		for _, event := range mt.GetAllStartedEvents() {
+			if event.CommandName == "find" && event.Command.Lookup("find").StringValue() == database.JourneysCollectionName {
+				queries = append(queries, event.Command)
+			}
+		}
+		if len(queries) != 2 {
+			mt.Fatalf("schedule queries: %v", queries)
+		}
+		ids, err := queries[1].Lookup("filter", "primaryidentifier", "$in").Array().Values()
+		if err != nil || len(ids) != 1 || ids[0].StringValue() != safeFeeder.JourneyRef {
+			mt.Fatalf("reloaded schedules: %v", queries[1])
+		}
 		items := result.JourneyPlans[0].RouteItems
 		if len(items) != 2 || items[0].Journey.PrimaryIdentifier != safeFeeder.JourneyRef || items[1].Journey.PrimaryIdentifier != train.JourneyRef {
 			mt.Fatalf("got %+v, want earlier feeder and the same onward train", items)
 		}
-	})
+	}
+
+	for _, scenario := range []string{"missed connection", "already departed", "cancelled feeder"} {
+		mock.Run(scenario, func(mt *mtest.T) { run(mt, scenario) })
+	}
 }

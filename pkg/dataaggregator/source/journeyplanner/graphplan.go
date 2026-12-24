@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -65,26 +67,19 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	searchTimeout := q.MaxSearchDuration + 10*time.Second
-	if searchTimeout <= 10*time.Second {
-		searchTimeout = 30 * time.Second
+	if q.MaxSearchDuration <= 0 {
+		q.MaxSearchDuration = 10 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	q.MaxSearchDuration = min(q.MaxSearchDuration, 30*time.Second)
+	if q.MaxExpandedLabels <= 0 {
+		q.MaxExpandedLabels = 200000
+	}
+	q.MaxExpandedLabels = min(q.MaxExpandedLabels, 500000)
+	ctx, cancel := context.WithTimeout(ctx, q.MaxSearchDuration+10*time.Second)
 	defer cancel()
 	q.Context = ctx
-	var graphDeadline time.Time
-	if !q.ArrivalByDateTime.IsZero() {
-		if q.MaxSearchDuration <= 0 {
-			q.MaxSearchDuration = 10 * time.Second
-		}
-		q.MaxSearchDuration = min(q.MaxSearchDuration, 30*time.Second)
-		q.MaxExpandedLabels = min(q.MaxExpandedLabels, 500000)
-		if q.MaxExpandedLabels <= 0 {
-			q.MaxExpandedLabels = 200000
-		}
-		graphDeadline = time.Now().Add(q.MaxSearchDuration)
-	}
-	result, err := s.planCandidates(q, requestedCount, requestedCount, 0, nil, graphDeadline)
+	search := planSearch{deadline: time.Now().Add(q.MaxSearchDuration), schedules: make(map[string]*ctdf.Journey)}
+	result, err := s.planCandidates(q, requestedCount, requestedCount, 0, nil, &search)
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +89,18 @@ func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults,
 	return result, nil
 }
 
+// Only immutable schedules are reused. Each pass gets fresh realtime and alerts.
+type planSearch struct {
+	deadline  time.Time
+	schedules map[string]*ctdf.Journey
+	excluded  []departuregraph.DatedJourneyRef
+}
+
 // Healthy searches keep the requested count. Only widen the graph search if
 // validation removes candidates. Retain candidate identities across passes,
 // but revalidate all of them on each pass so an invalid live leg can't survive
 // just because it was valid during the previous pass.
-func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCount, attempt int, previous []departuregraph.Plan, graphDeadline time.Time) (*ctdf.JourneyPlanResults, error) {
+func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCount, attempt int, previous []departuregraph.Plan, search *planSearch) (*ctdf.JourneyPlanResults, error) {
 	ctx := q.Context
 	request := departuregraph.PlanRequest{
 		StartDateTime:             q.StartDateTime,
@@ -109,7 +111,8 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		MaxTransferDistanceMetres: q.MaxTransferDistanceMetres,
 		OriginLocationStopCount:   q.OriginLocationStopCount,
 		MaxExpandedLabels:         q.MaxExpandedLabels,
-		MaxSearchDurationMillis:   int(q.MaxSearchDuration / time.Millisecond),
+		MaxSearchDurationMillis:   int(max(1, time.Until(search.deadline).Milliseconds())),
+		ExcludedRuns:              search.excluded,
 		ExcludedJourneyRefs:       append([]string(nil), q.ExcludedJourneyRefs...),
 	}
 	if q.DestinationStop != nil {
@@ -128,6 +131,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 			Latitude:  q.OriginLocation.Coordinates[1],
 		}
 	}
+	graphCtx, stop := context.WithDeadline(ctx, search.deadline)
 	var graphResult departuregraph.PlanResponse
 	var err error
 	if !q.ArrivalByDateTime.IsZero() {
@@ -135,8 +139,6 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		if q.MaxJourneyDuration <= 0 {
 			request.StartDateTime = q.ArrivalByDateTime.Add(-12 * time.Hour)
 		}
-		request.MaxSearchDurationMillis = int(max(1, time.Until(graphDeadline).Milliseconds()))
-		graphCtx, stop := context.WithDeadline(ctx, graphDeadline)
 		arrivalPlan, arrivalErr := s.planArrivingBy(graphCtx, request, q.ArrivalByDateTime)
 		stop()
 		if arrivalErr != nil {
@@ -145,17 +147,23 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		request = arrivalPlan.Request
 		graphResult = arrivalPlan.Response
 	} else {
-		graphResult, err = s.JourneyGraph.Plan(ctx, request)
+		graphResult, err = s.JourneyGraph.Plan(graphCtx, request)
+		if err != nil && errors.Is(graphCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			err = nil
+			graphResult.SearchTruncated = true
+			graphResult.SearchTruncatedReason = "time_budget"
+		}
+		stop()
 	}
 	if err != nil {
 		return nil, err
 	}
 	graphResult.Plans = mergePlanCandidates(previous, graphResult.Plans)
-	journeys, err := hydrateGraphJourneys(ctx, graphResult)
+	identifiers := graphJourneyIdentifiers(graphResult)
+	journeys, err := hydrateGraphJourneys(ctx, identifiers, search.schedules)
 	if err != nil {
 		return nil, err
 	}
-	identifiers := graphJourneyIdentifiers(graphResult)
 	staleReferences := len(journeys) != len(identifiers)
 	datedRealtime := graphDatedRealtime(ctx, graphResult, request.StartDateTime, realtimestore.FindBoardRealtimeForJourneyIDsOn)
 	cancelledJourneyIDs, err := graphCancelledJourneys(ctx, graphResult, request.StartDateTime, time.Now())
@@ -180,6 +188,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		SearchDurationMillis:  graphResult.SearchDurationMillis,
 		FirstPlanMillis:       graphResult.FirstPlanMillis,
 	}
+	previousExclusions := len(search.excluded)
 	invalidCandidates := false
 	for _, graphPlan := range graphResult.Plans {
 		plan := ctdf.JourneyPlan{
@@ -215,11 +224,17 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 					valid = false
 					break
 				}
-				if item.Journey.RealtimeJourney != nil && (item.Journey.RealtimeJourney.Cancelled || item.Journey.RealtimeJourney.SuppressesBoardAt(graphServiceDate(serviceDate, item.StartTime.Location()))) {
-					valid = false
-					break
+				_, cancelled := cancelledJourneyIDs[serviceDate][leg.JourneyRef]
+				if live := item.Journey.RealtimeJourney; live != nil {
+					cancelled = cancelled || live.Cancelled || live.SuppressesBoardAt(graphServiceDate(serviceDate, item.StartTime.Location()))
 				}
-				if _, cancelled := cancelledJourneyIDs[serviceDate][leg.JourneyRef]; cancelled {
+				if cancelled {
+					// A cancelled run may otherwise dominate every later feeder at
+					// the interchange. Keep other service dates and missed connections.
+					run := departuregraph.DatedJourneyRef{JourneyRef: leg.JourneyRef, ServiceDate: serviceDate}
+					if !slices.Contains(search.excluded, run) {
+						search.excluded = append(search.excluded, run)
+					}
 					valid = false
 					break
 				}
@@ -230,6 +245,9 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 					break
 				}
 				readyAt := previousArrival
+				if readyAt.IsZero() && q.ArrivalByDateTime.IsZero() {
+					readyAt = q.StartDateTime
+				}
 				if previousWasJourney {
 					// A walking transfer already accounts for its entire duration.
 					// Old graph responses omit this field during a rolling deploy.
@@ -280,6 +298,9 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		result.JourneyPlans = result.JourneyPlans[:requestedCount]
 		return result, nil
 	}
+	if graphResult.SearchTruncated {
+		return result, nil
+	}
 	if staleReferences {
 		result.SearchTruncated = true
 		result.SearchTruncatedReason = "stale_graph_references"
@@ -288,16 +309,18 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		result.SearchTruncatedReason = "post_hydration_filter"
 	}
 	nextCount := min(maximumPlannerCandidates, max(minimumPlannerRecoveryCandidates, candidateCount*2))
-	if invalidCandidates && nextCount > candidateCount && attempt < maximumRealtimePlanRecoveryAttempts && ctx.Err() == nil {
-		// A rejected itinerary does not prove that its journeys are unboardable.
-		// In particular, don't blacklist an onward train missed by one feeder.
-		if !graphDeadline.IsZero() {
-			q.MaxExpandedLabels -= graphResult.ExpandedLabels
-			if q.MaxExpandedLabels <= 0 || time.Until(graphDeadline) < time.Millisecond || graphResult.SearchTruncated {
-				return result, nil
-			}
+	canImprove := nextCount > candidateCount || len(search.excluded) > previousExclusions
+	if invalidCandidates && canImprove && attempt < maximumRealtimePlanRecoveryAttempts && ctx.Err() == nil {
+		q.MaxExpandedLabels -= graphResult.ExpandedLabels
+		if q.MaxExpandedLabels <= 0 {
+			result.SearchTruncatedReason = "expanded_label_budget"
+			return result, nil
 		}
-		recovered, recoveryErr := s.planCandidates(q, requestedCount, nextCount, attempt+1, graphResult.Plans, graphDeadline)
+		if time.Until(search.deadline) < time.Millisecond {
+			result.SearchTruncatedReason = "time_budget"
+			return result, nil
+		}
+		recovered, recoveryErr := s.planCandidates(q, requestedCount, nextCount, attempt+1, graphResult.Plans, search)
 		if recoveryErr == nil {
 			recovered.ExpandedLabels += result.ExpandedLabels
 			recovered.SearchDurationMillis += result.SearchDurationMillis
@@ -488,6 +511,7 @@ func loadSchedules(ctx context.Context, identifiers []string) (map[string]*ctdf.
 	if err != nil {
 		return nil, err
 	}
+	defer cursor.Close(ctx)
 	for cursor.Next(ctx) {
 		var journey ctdf.Journey
 		if err := cursor.Decode(&journey); err != nil {
@@ -499,18 +523,28 @@ func loadSchedules(ctx context.Context, identifiers []string) (map[string]*ctdf.
 		journeys[journey.PrimaryIdentifier] = &journey
 	}
 	if err := cursor.Err(); err != nil {
-		_ = cursor.Close(ctx)
 		return nil, err
 	}
-	_ = cursor.Close(ctx)
 	return journeys, nil
 }
 
-func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanResponse) (map[string]*ctdf.Journey, error) {
-	identifiers := graphJourneyIdentifiers(result)
-	journeys, err := loadSchedules(ctx, identifiers)
-	if err != nil || len(identifiers) == 0 {
-		return journeys, err
+func hydrateGraphJourneys(ctx context.Context, identifiers []string, schedules map[string]*ctdf.Journey) (map[string]*ctdf.Journey, error) {
+	var missing []string
+	for _, id := range identifiers {
+		if schedules[id] == nil {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		loaded, err := loadSchedules(ctx, missing)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(schedules, loaded)
+	}
+	journeys := maps.Clone(schedules)
+	if len(identifiers) == 0 {
+		return journeys, nil
 	}
 	currentIDs := make([]string, 0, len(identifiers))
 	for _, identifier := range identifiers {
@@ -522,7 +556,9 @@ func hydrateGraphJourneys(ctx context.Context, result departuregraph.PlanRespons
 	if err == nil {
 		for identifier, realtimeJourney := range realtime {
 			if journeys[identifier] != nil {
-				journeys[identifier].RealtimeJourney = realtimeJourney
+				dated := *journeys[identifier]
+				dated.RealtimeJourney = realtimeJourney
+				journeys[identifier] = &dated
 			}
 		}
 	}

@@ -47,21 +47,27 @@ type PlanLocation struct {
 	Latitude  float64 `json:"latitude"`
 }
 
+type DatedJourneyRef struct {
+	JourneyRef  string `json:"journeyRef"`
+	ServiceDate string `json:"serviceDate"`
+}
+
 type PlanRequest struct {
-	OriginRefs                []string      `json:"originRefs,omitempty"`
-	OriginLocation            *PlanLocation `json:"originLocation,omitempty"`
-	DestinationRefs           []string      `json:"destinationRefs,omitempty"`
-	DestinationLocation       *PlanLocation `json:"destinationLocation,omitempty"`
-	ExcludedJourneyRefs       []string      `json:"excludedJourneyRefs,omitempty"`
-	StartDateTime             time.Time     `json:"startDateTime"`
-	Count                     int           `json:"count,omitempty"`
-	EarliestArrival           bool          `json:"earliestArrival,omitempty"`
-	MaxChanges                int           `json:"maxChanges,omitempty"`
-	MaxJourneyDurationSeconds int           `json:"maxJourneyDurationSeconds,omitempty"`
-	MaxTransferDistanceMetres int           `json:"maxTransferDistanceMetres,omitempty"`
-	OriginLocationStopCount   int           `json:"originLocationStopCount,omitempty"`
-	MaxExpandedLabels         int           `json:"maxExpandedLabels,omitempty"`
-	MaxSearchDurationMillis   int           `json:"maxSearchDurationMillis,omitempty"`
+	ExcludedRuns              []DatedJourneyRef `json:"excludedRuns,omitempty"`
+	OriginRefs                []string          `json:"originRefs,omitempty"`
+	OriginLocation            *PlanLocation     `json:"originLocation,omitempty"`
+	DestinationRefs           []string          `json:"destinationRefs,omitempty"`
+	DestinationLocation       *PlanLocation     `json:"destinationLocation,omitempty"`
+	ExcludedJourneyRefs       []string          `json:"excludedJourneyRefs,omitempty"`
+	StartDateTime             time.Time         `json:"startDateTime"`
+	Count                     int               `json:"count,omitempty"`
+	EarliestArrival           bool              `json:"earliestArrival,omitempty"`
+	MaxChanges                int               `json:"maxChanges,omitempty"`
+	MaxJourneyDurationSeconds int               `json:"maxJourneyDurationSeconds,omitempty"`
+	MaxTransferDistanceMetres int               `json:"maxTransferDistanceMetres,omitempty"`
+	OriginLocationStopCount   int               `json:"originLocationStopCount,omitempty"`
+	MaxExpandedLabels         int               `json:"maxExpandedLabels,omitempty"`
+	MaxSearchDurationMillis   int               `json:"maxSearchDurationMillis,omitempty"`
 }
 
 type PlanResponse struct {
@@ -178,6 +184,7 @@ type planQueue struct {
 	destinationStops    map[uint32]bool
 	destinationPatterns []uint64
 	excludedJourneys    map[string]bool
+	excludedRuns        map[dayKey]map[string]bool
 	routeNodes          []compactRouteNode
 	journeyScratch      map[journeyDayKey]departureEntry
 	clockLocations      map[stringID]*time.Location
@@ -185,6 +192,7 @@ type planQueue struct {
 	maxLabelsPerState   int
 	destinationLabels   int
 	earliestArrival     bool
+	hasEgress           bool
 }
 
 func (q planQueue) Len() int { return len(q.labels) }
@@ -317,6 +325,20 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 	for _, ref := range request.ExcludedJourneyRefs {
 		sharedQueue.excludedJourneys[ref] = true
 	}
+	if len(request.ExcludedRuns) > 0 {
+		sharedQueue.excludedRuns = make(map[dayKey]map[string]bool)
+		for _, run := range request.ExcludedRuns {
+			date, err := time.Parse(ctdf.YearMonthDayFormat, run.ServiceDate)
+			if err != nil {
+				return PlanResponse{}, err
+			}
+			day := makeDayKey(date)
+			if sharedQueue.excludedRuns[day] == nil {
+				sharedQueue.excludedRuns[day] = make(map[string]bool)
+			}
+			sharedQueue.excludedRuns[day][run.JourneyRef] = true
+		}
+	}
 	sharedQueue.journeyScratch = make(map[journeyDayKey]departureEntry, 32)
 
 	// Recommended prefers fewer legs. The earliest-arrival objective instead
@@ -356,7 +378,7 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 			expanded++
 			if destinationNodes[current.stop] && (current.routeIdx >= 0 || request.DestinationLocation != nil) {
 				var egressLeg *PlanLeg
-				if egress, exists := destinationWalks[current.stop]; exists && egress.distance > 0 {
+				if egress, exists := destinationWalks[current.stop]; exists && (egress.distance > 0 || current.routeIdx < 0) {
 					duration := int(math.Ceil(egress.distance / planWalkSpeedMetresPerSecond))
 					startTime := queue.baseTime.Add(current.arrivalOffset)
 					arrivalTime := startTime.Add(time.Duration(duration) * time.Second)
@@ -369,7 +391,8 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 				}
 				plan := materializePlan(data, queue, current, egressLeg)
 				key := planKey(plan)
-				if !resultKeys[key] && (!rankEgress || !plan.ArrivalTime.After(queue.baseTime.Add(searchEndOffset))) {
+				withinWindow := !plan.ArrivalTime.After(queue.baseTime.Add(searchEndOffset))
+				if !resultKeys[key] && withinWindow {
 					resultKeys[key] = true
 					response.Plans = append(response.Plans, plan)
 					if len(response.Plans) == 1 {
@@ -383,7 +406,7 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 						latestAcceptedArrival = response.Plans[len(response.Plans)-1].ArrivalTime
 					}
 				}
-				if !rankEgress || egressLeg == nil {
+				if egressLeg == nil || (!rankEgress && withinWindow) {
 					continue
 				}
 			}
@@ -513,6 +536,7 @@ func newPlanQueue(data *graphData, baseTime time.Time, destinationNodes map[uint
 		}
 	}
 	if len(destinationLocation) > 0 && destinationLocation[0] != nil {
+		queue.hasEgress = true
 		queue.destinations = append(queue.destinations, *destinationLocation[0])
 		return queue
 	}
@@ -874,6 +898,7 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 		if !d.CompleteDays[day] {
 			continue
 		}
+		excludedRuns := queue.excludedRuns[day]
 		aliasStart, aliasEnd := d.StopAliasOffsets[current.stop], d.StopAliasOffsets[current.stop+1]
 		for _, alias := range d.StopAliases[aliasStart:aliasEnd] {
 			bucketKey := bucketKey{Day: day, StopRef: alias}
@@ -901,13 +926,18 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				start := sort.Search(int(group.IndexCount), func(index int) bool {
 					return departures[d.patternPosition(bucket.DepartureCount, group.IndexStart+uint32(index))].departureSeconds() >= threshold
 				})
+				// Once enough direct rides reach a destination, later departures
+				// cannot beat the worst of those arrivals. A final walk or a
+				// nonmonotonic civil clock would invalidate this clock bound.
+				boundDirect := queue.earliestArrival && !queue.hasEgress && !transition && queue.isDestinationPattern(group.Pattern)
+				directCount := 0
+				var latestDirect int32
 				retained := 0
 				retentionLimit := 1
 				if queue.earliestArrival {
-					// A later departure can overtake an earlier one on the
-					// same pattern, including on a feeder. Use one bounded
-					// candidate window regardless of requested result count.
-					retentionLimit = maxPlanCount
+					// Departure order does not imply arrival order, even on a feeder.
+					// The search horizon bounds the scan, not the result count.
+					retentionLimit = int(group.IndexCount)
 				} else if queue.isDestinationPattern(group.Pattern) {
 					retentionLimit = max(1, config.count)
 				}
@@ -930,10 +960,18 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 					if current.requiredRoute != 0 && current.requiredRoute != record.ServiceRef || current.requiredTrip != 0 && current.requiredTrip != record.PrimaryID {
 						continue
 					}
-					if len(queue.excludedJourneys) > 0 && queue.excludedJourneys[d.stringView(record.PrimaryID)] {
+					if len(queue.excludedJourneys)+len(excludedRuns) > 0 {
+						ref := d.stringView(record.PrimaryID)
+						if queue.excludedJourneys[ref] || excludedRuns[ref] {
+							continue
+						}
+					}
+					// On the last hop there is no earlier alighting opportunity.
+					if queue.earliestArrival && !transition && entry.pathIndex()+1 == record.PathCount && d.PathTimes[record.PathStart+entry.pathIndex()].DestinationArrival > upper {
 						continue
 					}
 					if current.lastLegWasJourney {
+						// Reboarding the same vehicle creates segmented duplicates.
 						// Don't let an impossible departure use up this pattern's slots.
 						candidateDeparture := planServiceTime(serviceDate, entry.departureSeconds(), gtfsClock)
 						if current.hasLastJourney && current.lastJourney == entry.journey() ||
@@ -943,6 +981,19 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 					}
 					key := journeyDayKey{Day: day, Journey: entry.journey()}
 					if existing, exists := journeys[key]; !exists || entry.departureSeconds() < existing.departureSeconds() {
+						if boundDirect && !exists && directCount < config.count && record.PathCount > 0 {
+							last := record.PathCount - 1
+							tmpl := d.PathTemplates[record.TemplateStart+last]
+							stop, ok := d.stopIndexForStringID(tmpl.DestinationStopRef)
+							arrival := d.PathTimes[record.PathStart+last].DestinationArrival
+							if ok && queue.destinationStops[stop] && canAlightAt(tmpl.DestinationActivity) && arrival >= entry.departureSeconds() && arrival <= upper {
+								latestDirect = max(latestDirect, arrival)
+								directCount++
+								if directCount == config.count {
+									upper = latestDirect
+								}
+							}
+						}
 						journeys[key] = entry
 					}
 					retained++
@@ -963,24 +1014,7 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 	}
 
 	for active, boarding := range journeys {
-		if int(active.Journey) >= len(d.Journeys) {
-			continue
-		}
 		record := d.Journeys[active.Journey]
-		if current.requiredRoute != 0 && current.requiredRoute != record.ServiceRef {
-			continue
-		}
-		if current.requiredTrip != 0 && current.requiredTrip != record.PrimaryID {
-			continue
-		}
-		if len(queue.excludedJourneys) > 0 && queue.excludedJourneys[d.stringView(record.PrimaryID)] {
-			continue
-		}
-		// Re-boarding the same vehicle at its next stop only creates segmented
-		// duplicates of that ride and incorrectly consumes another change.
-		if current.lastLegWasJourney && current.hasLastJourney && current.lastJourney == active.Journey {
-			continue
-		}
 		serviceDate := dayKeyDate(active.Day, queue.clockLocation(record.DepartureTimezone))
 		gtfsClock := record.Flags&journeyUsesGTFSClock != 0
 		boardingIndex := int(boarding.pathIndex())

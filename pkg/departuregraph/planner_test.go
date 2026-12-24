@@ -350,16 +350,23 @@ func TestGraphUsesPatternDepartureIndexAndHonoursExclusions(t *testing.T) {
 		OriginRefs: []string{"origin"}, DestinationRefs: []string{"destination"},
 		StartDateTime: serviceDate.Add(9 * time.Hour), Count: 1,
 		ExcludedJourneyRefs: []string{"journey-00"},
+		ExcludedRuns:        []DatedJourneyRef{{JourneyRef: "journey-01", ServiceDate: "2026-08-14"}, {JourneyRef: "journey-02", ServiceDate: "2026-08-15"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Plans) != 1 || result.Plans[0].Legs[0].JourneyRef != "journey-01" {
+	if len(result.Plans) != 1 || result.Plans[0].Legs[0].JourneyRef != "journey-02" {
 		t.Fatalf("excluded journey was not bypassed: %#v", result.Plans)
 	}
 }
 
 func BenchmarkGraphPatternIndexedPlanner(b *testing.B) {
+	for _, earliest := range []bool{false, true} {
+		b.Run(fmt.Sprintf("earliest=%t", earliest), func(b *testing.B) { benchmarkPatternPlanner(b, earliest) })
+	}
+}
+
+func benchmarkPatternPlanner(b *testing.B, earliest bool) {
 	serviceDate := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
 	graph := New(nil, Config{Enabled: true})
 	data := graph.current.Load()
@@ -381,7 +388,7 @@ func BenchmarkGraphPatternIndexedPlanner(b *testing.B) {
 	data.completeScan([]time.Time{serviceDate})
 	request := PlanRequest{
 		OriginRefs: []string{"origin"}, DestinationRefs: []string{"destination"},
-		StartDateTime: serviceDate.Add(9 * time.Hour), Count: 3,
+		StartDateTime: serviceDate.Add(9 * time.Hour), Count: 3, EarliestArrival: earliest,
 	}
 	b.ResetTimer()
 	for index := 0; index < b.N; index++ {
@@ -873,5 +880,88 @@ func TestGraphEarliestArrivalLooksPastFirstDepartureOnSamePattern(t *testing.T) 
 		if len(result.Plans) != count || result.Plans[0].Legs[0].JourneyRef != "overtakes" || result.SearchTruncated {
 			t.Fatalf("count %d plans = %#v, want overtaking service first", count, result)
 		}
+	}
+}
+
+func BenchmarkMultiStopCorridor(b *testing.B) {
+	const n = 100000
+	d := newGraphData()
+	d.StaticRoutingReady = true
+	d.Stops = make([]stopRecord, n)
+	d.ReverseTransferOffsets = make([]uint32, n+1)
+	d.ArrivalPatternOffsets = make([]uint32, n+1)
+	destinations := map[uint32]bool{1: true, 50: true, 100: true}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		d.planCorridor(destinations, 4)
+	}
+}
+
+func TestPlannerSearchWindowAndOvertaking(t *testing.T) {
+	day := time.Date(2026, 8, 14, 0, 0, 0, 0, time.UTC)
+	graph := New(nil, Config{Enabled: true})
+	d := graph.current.Load()
+	if err := d.loadTopology(context.Background(), planningTopologyLoader{stops: []*ctdf.Stop{
+		{PrimaryIdentifier: "a", Location: &ctdf.Location{Coordinates: []float64{2, 0}}},
+		{PrimaryIdentifier: "b", Location: &ctdf.Location{Coordinates: []float64{1, 52}}},
+		{PrimaryIdentifier: "c"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, from, to string, dep, arr int32) {
+		d.addJourney(makeDayKey(day), &ctdf.Journey{PrimaryIdentifier: id, Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: from, DestinationStopRef: to, OriginDepartureTime: serviceTime(18*3600 + dep*60), DestinationArrivalTime: serviceTime(18*3600 + arr*60)})})
+	}
+	for i := int32(0); i < 20; i++ {
+		add(fmt.Sprint("slow", i), "a", "b", i, 60+i)
+	}
+	add("fast", "a", "b", 20, 30)
+	add("connection", "b", "c", 35, 45)
+	d.completeScan([]time.Time{day})
+	start := day.Add(18 * time.Hour)
+	req := PlanRequest{OriginRefs: []string{"a"}, StartDateTime: start, Count: 1, EarliestArrival: true, MaxChanges: 1}
+	plan := func() []Plan {
+		t.Helper()
+		result, err := graph.Plan(context.Background(), req)
+		if err != nil || result.SearchTruncated {
+			t.Fatalf("graph returned %+v, %v", result, err)
+		}
+		return result.Plans
+	}
+	for _, dest := range []string{"b", "c"} {
+		req.DestinationRefs = []string{dest}
+		for _, minutes := range []int{50, 90} {
+			req.MaxJourneyDurationSeconds = minutes * 60
+			if got := plan(); len(got) != 1 || got[0].Legs[0].JourneyRef != "fast" {
+				t.Fatalf("to %s in %dm: %+v", dest, minutes, got)
+			}
+		}
+	}
+	req.DestinationRefs = nil
+	req.DestinationLocation = &PlanLocation{Longitude: 1.01, Latitude: 52}
+	req.MaxJourneyDurationSeconds = 61 * 60
+	req.ExcludedJourneyRefs = []string{"fast"}
+	for _, earliest := range []bool{false, true} {
+		req.EarliestArrival = earliest
+		if got := plan(); len(got) != 0 {
+			t.Fatalf("final walk exceeded window: %+v", got)
+		}
+	}
+	req.DestinationLocation = &PlanLocation{Longitude: 2, Latitude: 0}
+	if got := plan(); len(got) != 1 || len(got[0].Legs) != 1 || !got[0].ArrivalTime.Equal(start) {
+		t.Fatalf("zero-distance walk: %+v", got)
+	}
+}
+
+func TestMultiStopCorridorCache(t *testing.T) {
+	d := newGraphData()
+	d.StaticRoutingReady = true
+	d.Stops = make([]stopRecord, 3)
+	d.ReverseTransferOffsets = make([]uint32, 4)
+	d.ArrivalPatternOffsets = make([]uint32, 4)
+	first := d.planCorridor(map[uint32]bool{0: true, 1: true}, 3)
+	same := d.planCorridor(map[uint32]bool{1: true, 0: true}, 2)
+	other := d.planCorridor(map[uint32]bool{0: true, 2: true}, 2)
+	if &first[0] != &same[0] || other[1] != unreachableCorridorRides || other[2] != 0 {
+		t.Fatal("corridor cache did not match exact destination set")
 	}
 }

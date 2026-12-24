@@ -109,6 +109,11 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 		return catalogue
 	}
 	_ = cursor.Close(ctx)
+	if len(catalogue.rules) == 0 {
+		catalogue.reason = "The active fare catalogue has no evaluable leg rules."
+		return catalogue
+	}
+
 	serviceIDs := sortedFareRefs(serviceRefs)
 	if len(serviceIDs) > 0 {
 		var services []ctdf.Service
@@ -152,28 +157,39 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 			catalogue.serviceNetworks[routeNetwork.RouteRef] = append(catalogue.serviceNetworks[routeNetwork.RouteRef], routeNetwork.NetworkRef)
 		}
 	}
-	var emptySemanticsRules []ctdf.FareLegRule
-	cursor, err = database.GetCollection("fare_leg_rules").Find(ctx,
-		fareFilterAnd(versionFilter, bson.M{"emptyfieldsarefallback": true, "$or": bson.A{
-			bson.M{"originref": bson.M{"$in": sortedFareRefs(originRefs)}},
-			bson.M{"destinationref": bson.M{"$in": sortedFareRefs(destinationRefs)}},
-			bson.M{"networkref": bson.M{"$in": sortedFareRefs(networkRefs)}},
-		}}),
-		options.Find().SetProjection(bson.M{"networkref": 1, "originref": 1, "destinationref": 1}),
-	)
-	if err != nil {
-		catalogue.reason = "The active fare catalogue could not be read."
-		return catalogue
+	// Only empty dimensions of fallback rules need an explicit-match check.
+	// Distinct keeps the result bounded by the references in this request.
+	var origins, destinations, networks bool
+	for _, rule := range catalogue.rules {
+		if rule.EmptyFieldsAreFallback {
+			origins = origins || rule.OriginRef == ""
+			destinations = destinations || rule.DestinationRef == ""
+			networks = networks || rule.NetworkRef == ""
+		}
 	}
-	if err := cursor.All(ctx, &emptySemanticsRules); err != nil {
-		_ = cursor.Close(ctx)
-		catalogue.reason = "The active fare catalogue could not be read."
-		return catalogue
-	}
-	_ = cursor.Close(ctx)
-	if len(catalogue.rules) == 0 {
-		catalogue.reason = "The active fare catalogue has no evaluable leg rules."
-		return catalogue
+	for _, lookup := range []struct {
+		needed         bool
+		field          string
+		refs, explicit map[string]bool
+	}{
+		{origins, "originref", originRefs, catalogue.explicitFareOrigins},
+		{destinations, "destinationref", destinationRefs, catalogue.explicitFareDestinations},
+		{networks, "networkref", networkRefs, catalogue.explicitFareNetworks},
+	} {
+		if !lookup.needed || len(lookup.refs) == 0 {
+			continue
+		}
+		filter := fareFilterAnd(versionFilter, bson.M{"emptyfieldsarefallback": true, lookup.field: bson.M{"$in": sortedFareRefs(lookup.refs)}})
+		values, err := database.GetCollection("fare_leg_rules").Distinct(ctx, lookup.field, filter)
+		if err != nil {
+			catalogue.reason = "The active fare catalogue could not be read."
+			return catalogue
+		}
+		for _, value := range values {
+			if ref, ok := value.(string); ok {
+				addFareRef(lookup.explicit, ref)
+			}
+		}
 	}
 
 	productRefs := map[string]bool{}
@@ -222,11 +238,7 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 			return catalogue
 		}
 	}
-	for _, rule := range emptySemanticsRules {
-		addFareRef(catalogue.explicitFareNetworks, rule.NetworkRef)
-		addFareRef(catalogue.explicitFareOrigins, rule.OriginRef)
-		addFareRef(catalogue.explicitFareDestinations, rule.DestinationRef)
-	}
+
 	for ref := range allRuleLocationRefs {
 		if _, exists := catalogue.locations[ref]; !exists {
 			catalogue.locations[ref] = ctdf.FareLocation{}

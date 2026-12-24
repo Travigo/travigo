@@ -70,7 +70,7 @@ func (s *Server) handlePlans(w http.ResponseWriter, r *http.Request) {
 		writeGraphError(w, http.StatusBadRequest, "request requires exactly one origin and one destination")
 		return
 	}
-	if len(request.OriginRefs) > 256 || len(request.DestinationRefs) > 256 || len(request.ExcludedJourneyRefs) > 256 || request.Count < 0 || request.Count > 20 {
+	if len(request.OriginRefs) > 256 || len(request.DestinationRefs) > 256 || len(request.ExcludedJourneyRefs) > 256 || len(request.ExcludedRuns) > 256 || request.Count < 0 || request.Count > 20 {
 		writeGraphError(w, http.StatusBadRequest, "request limits are invalid")
 		return
 	}
