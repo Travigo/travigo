@@ -332,34 +332,41 @@ func boardScheduledTimeOnServiceDate(journey *Journey, pathIndex int, serviceDat
 // order, preserving day rollovers across the whole journey.
 func ScheduledLegTimesOnServiceDate(journey *Journey, serviceDate time.Time) iter.Seq2[time.Time, time.Time] {
 	return func(yield func(time.Time, time.Time) bool) {
-		previous := time.Time{}
-		for origin, destination := range journey.LegCalls() {
-			var departure, arrival time.Time
-			for index, clock := range [3]time.Time{origin.Arrival, origin.Departure, destination.Arrival} {
-				if clock.IsZero() {
-					continue
+		VisitScheduledLegs(journey, serviceDate, func(_, _ *JourneyCall, departure, arrival time.Time) bool {
+			return yield(departure, arrival)
+		})
+	}
+}
+
+// VisitScheduledLegs keeps calls and dated times aligned even across gaps.
+func VisitScheduledLegs(journey *Journey, serviceDate time.Time, visit func(*JourneyCall, *JourneyCall, time.Time, time.Time) bool) {
+	previous := time.Time{}
+	for origin, destination := range journey.LegCalls() {
+		var departure, arrival time.Time
+		for index, clock := range [3]time.Time{origin.Arrival, origin.Departure, destination.Arrival} {
+			if clock.IsZero() {
+				continue
+			}
+			at := boardClockTimeOnServiceDate(journey, serviceDate, clock)
+			for !previous.IsZero() && at.Before(previous) {
+				if clock.Year() > 1 {
+					break
 				}
-				at := boardClockTimeOnServiceDate(journey, serviceDate, clock)
-				for !previous.IsZero() && at.Before(previous) {
-					if clock.Year() > 1 {
-						break
-					}
-					if journey != nil && journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
-						at = at.Add(24 * time.Hour)
-					} else {
-						at = time.Date(at.Year(), at.Month(), at.Day()+1, clock.Hour(), clock.Minute(), clock.Second(), clock.Nanosecond(), at.Location())
-					}
-				}
-				previous = at
-				if index == 1 {
-					departure = at
-				} else if index == 2 {
-					arrival = at
+				if journey != nil && journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
+					at = at.Add(24 * time.Hour)
+				} else {
+					at = time.Date(at.Year(), at.Month(), at.Day()+1, clock.Hour(), clock.Minute(), clock.Second(), clock.Nanosecond(), at.Location())
 				}
 			}
-			if !yield(departure, arrival) {
-				return
+			previous = at
+			if index == 1 {
+				departure = at
+			} else if index == 2 {
+				arrival = at
 			}
+		}
+		if !visit(origin, destination, departure, arrival) {
+			return
 		}
 	}
 }

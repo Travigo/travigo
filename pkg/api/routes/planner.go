@@ -233,6 +233,9 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 	preparePlannerFares(journeyPlans)
 	if c.Query("view") == "web" {
 		hydratePlannerReferences(journeyPlans)
+		if c.QueryBool("include_performance") {
+			plannerPerformance(c.UserContext(), journeyPlans.JourneyPlans, time.Now())
+		}
 	}
 
 	reducedJourneyPlans, marshalErr := marshalWithSheriffView(c, journeyPlans, []string{"basic"}, sheriffViews{

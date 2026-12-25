@@ -29,6 +29,8 @@ The existing `WheelchairBoarding`, `WheelchairAccessible`, `RailTrain.DisabledAc
 
 Stop details show station/stop and platform access statuses, available boarding details, notes and links, plus a compact count of station pathway types. Journey details show vehicle access and information features, including wheelchair areas and booking requirements where supplied. Stop amenity cards distinguish accessible, limited, explicitly not accessible and unreported wheelchair status. Realtime accessibility alerts use their own alert label.
 
+Planner results show wheelchair access reports for each vehicle and wheelchair and step-free reports for the stops. The optional filter hides returned options with an explicit barrier. Partial and missing reports remain visible with their own labels. Search still uses the regular timetable graph, so filtering all returned options does not rule out other accessible routes.
+
 ## Limits to be aware of
 
 - Access profiles are descriptive. Planner routing does not yet evaluate stop access or test whether a station pathway graph connects an entrance to a specific platform without barriers.

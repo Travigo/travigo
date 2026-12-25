@@ -5,6 +5,7 @@ import "time"
 // JourneyMonitor holds a single active itinerary. Occurrence indexes distinguish
 // multiple visits to the same stop on a loop.
 type JourneyMonitor struct {
+	HistoryID    string            `json:"-" bson:",omitempty"`
 	ID           string            `bson:"_id" json:"-"`
 	UserID       string            `json:"-"`
 	Legs         []MonitorLeg      `json:"legs"`
@@ -34,6 +35,9 @@ func (m JourneyMonitor) Subscriptions() []UserNotificationSubscription {
 		values := UserNotificationSubscriptionValues{JourneyRef: leg.JourneyRef, PlatformStopRefs: []string{leg.Origin}, ServiceAlertTypes: AllServiceAlertTypes()}
 		for _, event := range []EventType{EventTypeServiceAlertCreated, EventTypeRealtimeJourneyCancelled, EventTypeRealtimeJourneyDelayed, EventTypeRealtimeJourneyOverlayCreated, EventTypeRealtimeJourneyPlatformChanged, EventTypeRealtimeJourneyPlatformSet} {
 			rule := UserNotificationSubscription{PrimaryIdentifier: m.ID, UserID: m.UserID, ServiceDate: leg.ServiceDate, ExpiresAt: &m.ExpiresAt, EventType: event, Values: values}
+			if event == EventTypeRealtimeJourneyDelayed {
+				rule.MonitorLegs = m.Legs[i:min(i+2, len(m.Legs))]
+			}
 			if i == len(m.Legs)-1 && event == EventTypeRealtimeJourneyDelayed {
 				rule.MonitorArrival = m.ScheduledEnd
 			}

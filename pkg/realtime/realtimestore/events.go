@@ -9,6 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/redis_client"
 )
 
@@ -178,9 +179,22 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 		})
 	}
 
-	previousDelay, _ := realtimeJourneyDelay(previous)
-	currentDelay, delayedStop := realtimeJourneyDelay(current)
-	if (previous != nil || !current.Cancelled) && currentDelay > 0 && currentDelay > previousDelay {
+	// A larger delay elsewhere on the route must not hide a newly
+	// threatened interchange. Keep the original maximum for whole-service rules.
+	var old []int
+	previousDelay, _ := journeyDelays(previous, func(index, seconds int) {
+		if old == nil {
+			old = make([]int, len(previous.Journey.Calls)*2)
+		}
+		old[index] = seconds
+	})
+	var changes [][2]int
+	currentDelay, delayedStop := journeyDelays(current, func(index, seconds int) {
+		if index >= len(old) || seconds > old[index] {
+			changes = append(changes, [2]int{index, seconds})
+		}
+	})
+	if (previous != nil || !current.Cancelled) && currentDelay > 0 && (currentDelay > previousDelay || len(changes) > 0) {
 		log.Info().Str("id", current.PrimaryIdentifier).Dur("delay", currentDelay).Msg("RealtimeJourney delay increased")
 		events = append(events, ctdf.Event{
 			Type:      ctdf.EventTypeRealtimeJourneyDelayed,
@@ -188,6 +202,8 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 			Body: map[string]interface{}{
 				"RealtimeJourney": *current,
 				"DelaySeconds":    int(currentDelay / time.Second),
+				"DelayChanges":    changes,
+				"MonitorOnly":     currentDelay <= previousDelay,
 				"Stop":            delayedStop,
 			},
 		})
@@ -287,6 +303,11 @@ func realtimeJourneyEvents(previous *ctdf.RealtimeJourney, current *ctdf.Realtim
 }
 
 func realtimeJourneyDelay(realtimeJourney *ctdf.RealtimeJourney) (time.Duration, string) {
+	return journeyDelays(realtimeJourney, nil)
+}
+
+// Even indexes are departures, odd indexes are arrivals on the same leg.
+func journeyDelays(realtimeJourney *ctdf.RealtimeJourney, visit func(int, int)) (time.Duration, string) {
 	if realtimeJourney == nil || realtimeJourney.Journey == nil {
 		return 0, ""
 	}
@@ -356,27 +377,33 @@ func realtimeJourneyDelay(realtimeJourney *ctdf.RealtimeJourney) (time.Duration,
 	}
 
 	pathIndex := 0
-	for origin, destination := range realtimeJourney.Journey.LegCalls() {
-		for _, candidate := range []struct {
+	day := journeyperformance.ServiceDay(realtimeJourney, realtimeJourney.JourneyRunDate.Location())
+	ctdf.VisitScheduledLegs(realtimeJourney.Journey, day, func(origin, destination *ctdf.JourneyCall, departAt, arriveAt time.Time) bool {
+		for side, candidate := range []struct {
 			stopRef   string
-			stopIndex int
 			scheduled time.Time
 			actual    time.Time
 		}{
-			{stopRef: origin.StopRef, stopIndex: pathIndex, scheduled: origin.Departure, actual: departure(origin.StopRef, pathIndex)},
-			{stopRef: destination.StopRef, stopIndex: pathIndex + 1, scheduled: destination.Arrival, actual: arrival(destination.StopRef, pathIndex+1)},
+			{stopRef: origin.StopRef, scheduled: departAt, actual: departure(origin.StopRef, pathIndex)},
+			{stopRef: destination.StopRef, scheduled: arriveAt, actual: arrival(destination.StopRef, pathIndex+1)},
 		} {
 			if candidate.actual.IsZero() || candidate.scheduled.IsZero() {
 				continue
 			}
-			scheduled := scheduledJourneyTime(realtimeJourney.JourneyRunDate, candidate.scheduled, candidate.actual.Location())
-			delay := candidate.actual.Sub(scheduled)
+			delay := candidate.actual.Sub(candidate.scheduled)
+			if delay > 24*time.Hour {
+				continue
+			}
+			if visit != nil && delay >= time.Second {
+				visit(2*pathIndex+side, int(delay/time.Second))
+			}
 			if delay > maximumDelay {
 				maximumDelay, delayedStop = delay, candidate.stopRef
 			}
 		}
 		pathIndex++
-	}
+		return true
+	})
 	return maximumDelay, delayedStop
 }
 

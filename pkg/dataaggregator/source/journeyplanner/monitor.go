@@ -14,6 +14,7 @@ import (
 var ErrInvalidTrip = errors.New("choose a current journey with valid boarding and arrival stops")
 
 type LegStatus struct {
+	Journey *ctdf.Journey `json:"-"`
 	ctdf.MonitorLeg
 	OriginName             string                              `json:"originName,omitempty"`
 	DestinationName        string                              `json:"destinationName,omitempty"`
@@ -99,10 +100,20 @@ func MonitorStatus(ctx context.Context, legs []ctdf.MonitorLeg, now time.Time) (
 	return statuses, nil
 }
 
+// LiveStopIndexes accounts for inserted calls in the realtime path.
+func (s LegStatus) LiveStopIndexes() (int, int) {
+	if s.Journey != nil && s.Journey.RealtimeJourney != nil {
+		if live := s.Journey.RealtimeJourney.Journey; live != nil && live.LegCount() > 0 {
+			return remapGraphStopOccurrence(s.Journey, live, s.Board, s.Origin, false), remapGraphStopOccurrence(s.Journey, live, s.Alight, s.Destination, true)
+		}
+	}
+	return s.Board, s.Alight
+}
+
 func monitorLeg(j *ctdf.Journey, leg ctdf.MonitorLeg, blocked bool) (LegStatus, error) {
 	origin, _ := j.LegEndpoints(leg.Board)
 	_, dest := j.LegEndpoints(leg.Alight - 1)
-	if origin == nil || dest == nil || origin.StopRef != leg.Origin || dest.StopRef != leg.Destination {
+	if !origin.Allows(ctdf.JourneyPathItemActivityPickup) || !dest.Allows(ctdf.JourneyPathItemActivitySetdown) || origin.StopRef != leg.Origin || dest.StopRef != leg.Destination {
 		return LegStatus{}, ErrInvalidTrip
 	}
 	loc, err := time.LoadLocation(j.DepartureTimezone)
@@ -114,7 +125,7 @@ func monitorLeg(j *ctdf.Journey, leg ctdf.MonitorLeg, blocked bool) (LegStatus, 
 		return LegStatus{}, ErrInvalidTrip
 	}
 	leg.ServiceRef = j.ServiceRef
-	s := LegStatus{MonitorLeg: leg, Cancelled: blocked, Platform: origin.Platform}
+	s := LegStatus{Journey: j, MonitorLeg: leg, Cancelled: blocked, Platform: origin.Platform}
 	s.ScheduledDeparture = ctdf.ScheduledTimeOnServiceDate(j, leg.Board, day, ctdf.BoardTypeDeparture)
 	s.ScheduledArrival = ctdf.ScheduledTimeOnServiceDate(j, leg.Alight-1, day, ctdf.BoardTypeArrival)
 	item := ctdf.JourneyPlanRouteItem{Journey: j, ServiceDate: leg.ServiceDate, OriginStopRef: leg.Origin, DestinationStopRef: leg.Destination, StartTime: s.ScheduledDeparture, ArrivalTime: s.ScheduledArrival}

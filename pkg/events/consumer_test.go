@@ -172,3 +172,62 @@ func TestBackgroundDelayExtendsMonitorFromScheduledEnd(t *testing.T) {
 		}
 	})
 }
+
+func TestConnectionRiskNotification(t *testing.T) {
+	mock := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mock.Run("late feeder", func(mt *mtest.T) {
+		oldDB, oldRedis := database.Instance, redis_client.Client
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(mt.T).Addr()})
+		redis_client.Client = client
+		mt.Cleanup(func() { client.Close(); database.Instance = oldDB; redis_client.Client = oldRedis })
+		day := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+		date := day.Format(time.DateOnly)
+		start := time.Date(1, 1, 1, 12, 0, 0, 0, time.UTC)
+		monitor := ctdf.JourneyMonitor{ID: "monitor-1", UserID: "account", ExpiresAt: day.Add(16 * time.Hour)}
+		var docs []bson.D
+		for i, ref := range []string{"bus", "train"} {
+			origin, dest := string(rune('a'+i)), string(rune('b'+i))
+			departure := start.Add(time.Duration(i) * 35 * time.Minute)
+			j := ctdf.Journey{PrimaryIdentifier: ref, DepartureTime: departure, DepartureTimezone: "UTC", Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: origin, DestinationStopRef: dest, OriginDepartureTime: departure, DestinationArrivalTime: departure.Add(30 * time.Minute)})}
+			data, err := bson.Marshal(j)
+			if err != nil {
+				mt.Fatal(err)
+			}
+			var doc bson.D
+			if err := bson.Unmarshal(data, &doc); err != nil {
+				mt.Fatal(err)
+			}
+			docs = append(docs, doc)
+			monitor.Legs = append(monitor.Legs, ctdf.MonitorLeg{JourneyRef: ref, ServiceDate: date, Origin: origin, Destination: dest, Alight: 1, ChangeSeconds: 120})
+			if i == 0 {
+				run := &ctdf.RealtimeJourney{Journey: &j, PrimaryIdentifier: "live", JourneyRunDate: day, ModificationDateTime: time.Now()}
+				run.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: dest, JourneyStopIndex: 1, ArrivalTime: day.Add(12*time.Hour + 34*time.Minute)})
+				if err := realtimestore.SaveRealtimeJourney(mt.Context(), run); err != nil {
+					mt.Fatal(err)
+				}
+			}
+		}
+		notifications := rmq.NewTestQueue("notify")
+		cache := newEventSubscriptionCache()
+		cache.replaceSubscription(monitor.ID, compileEventSubscriptions(monitor.Subscriptions()))
+		consumer := EventsBatchConsumer{NotifyQueue: notifications, Subscriptions: cache}
+		for _, index := range []int{2, 1} {
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, docs...), mtest.CreateCursorResponse(0, mt.DB.Name()+".service_alerts", mtest.FirstBatch))
+			payload, _ := json.Marshal(ctdf.Event{Type: ctdf.EventTypeRealtimeJourneyDelayed, Body: bson.M{"RealtimeJourney": bson.M{"Journey": bson.M{"PrimaryIdentifier": "bus"}, "JourneyRunDate": day}, "DelayChanges": [][2]int{{index, 240}}, "MonitorOnly": true}})
+			if err := consumer.process(string(payload)); err != nil {
+				mt.Fatal(err)
+			}
+			if index == 2 && len(notifications.LastDeliveries) > 0 {
+				mt.Fatal("delay beyond passenger destination sent")
+			}
+		}
+		if len(notifications.LastDeliveries) != 1 {
+			mt.Fatalf("notifications: %v", notifications.LastDeliveries)
+		}
+		var n ctdf.Notification
+		if err := json.Unmarshal([]byte(notifications.LastDeliveries[0]), &n); err != nil || n.Title != "Connection at risk" || n.TargetUser != "account" {
+			mt.Fatalf("%+v %v", n, err)
+		}
+	})
+}

@@ -24,7 +24,7 @@ type Stop struct {
 	LocationType          string                 `groups:"detailed" bson:",omitempty"`
 	PlatformCode          string                 `groups:"basic" bson:",omitempty"` // The public platform/stand label.
 	WheelchairBoarding    string                 `groups:"detailed,web-stop-summary,web-stop-detail" bson:",omitempty"`
-	Accessibility         *AccessibilityProfile  `groups:"detailed,web-stop-summary,web-stop-detail" bson:",omitempty"`
+	Accessibility         *AccessibilityProfile  `groups:"detailed,web-stop-summary,web-stop-detail,web-planner" bson:",omitempty"`
 	AccessibilityPathways []AccessibilityPathway `groups:"detailed,web-stop-detail" bson:"accessibilitypathways,omitempty"`
 	TransportTypes        []TransportType        `groups:"detailed,search,search-llm,stop-llm,web-stop-summary,web-stop-detail" bson:",omitempty"`
 

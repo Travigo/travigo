@@ -13,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/developerapi"
+	"github.com/travigo/travigo/pkg/realtime/journeyperformance"
 	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
@@ -58,7 +59,7 @@ func getJourney(c *fiber.Ctx) error {
 		if realtimeErr != nil {
 			log.Error().Err(realtimeErr).Str("journey", journey.PrimaryIdentifier).Msg("Failed to query realtime journey")
 		}
-		if date := c.Query("date"); date != "" && journey.OtherIdentifiers["TrainUID"] != "" && realtimeJourney != nil && realtimeJourney.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date {
+		if date := c.Query("date"); date != "" && realtimeJourney != nil && realtimeJourney.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date {
 			realtimeJourney = nil
 		}
 		if realtimeJourney == nil {
@@ -122,6 +123,7 @@ func getJourney(c *fiber.Ctx) error {
 						}
 						fields["ScheduledDepartures"] = departures
 					}
+					fields["ScheduleFingerprint"] = journeyperformance.ScheduleFingerprint(journey)
 					fields["AmendedPath"] = journey.ScheduleAmendmentRef != ""
 				}
 				if len(addedStops) > 0 {

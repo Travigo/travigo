@@ -69,3 +69,11 @@ each stop.
 
 No historical backfill is performed. Existing live snapshots and daily
 coverage counts do not contain reliable actual stop times.
+
+## Planner and journey history
+
+The WebUI requests `include_performance=true` on the web planner view. A single projected query reads the selected calls for the preceding seven service dates. Matching requires the same timetable fingerprint and call index. Only provider-confirmed and observed-at-stop times count. Arrival figures count final vehicle arrivals less than five minutes late. A feasible connection requires paired arrival and departure observations with enough time for the planned change or walk. These figures describe the observed sample, including its size. Missing evidence contributes no sample.
+
+The private journey history stores a snapshot when a passenger starts monitoring. It keeps stop names, occurrence indexes and a timetable fingerprint so the WebUI can reject changed paths. The passenger can mark the trip as travelled after scheduled arrival. This saves available endpoint observations with their evidence labels before the underlying performance records expire. Missing observations remain unknown. Travel totals use completed entries on the loaded pages. Journey history is retained until removed by the passenger, independently of the short-lived monitor.
+
+The account can stop alerts and keep history using `DELETE /core/journey_monitor/?historyId=…&keepHistory=true`. Undo omits `keepHistory`. A mismatched or missing ID on a history-backed monitor returns 409. Legacy monitors without a history entry still accept an unversioned delete. Removing history alone leaves active alerts running.

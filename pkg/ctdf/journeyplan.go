@@ -22,9 +22,17 @@ type JourneyPlanResults struct {
 	FirstPlanMillis       int64  `groups:"detailed,web-planner" json:",omitempty"`
 }
 
+type PlanPerformance struct {
+	Arrivals        int `groups:"web-planner"`
+	OnTime          int `groups:"web-planner"`
+	Changes         int `groups:"web-planner"`
+	FeasibleChanges int `groups:"web-planner"`
+}
+
 type JourneyPlan struct {
-	RouteItems []JourneyPlanRouteItem `groups:"basic,detailed,web-planner"`
-	Fare       *FareQuote             `groups:"basic,web-planner" json:",omitempty"`
+	Performance *PlanPerformance       `groups:"web-planner" json:",omitempty" bson:"-"`
+	RouteItems  []JourneyPlanRouteItem `groups:"basic,detailed,web-planner"`
+	Fare        *FareQuote             `groups:"basic,web-planner" json:",omitempty"`
 
 	StartTime   time.Time     `groups:"basic,detailed,web-planner"`
 	ArrivalTime time.Time     `groups:"basic,detailed,web-planner"`

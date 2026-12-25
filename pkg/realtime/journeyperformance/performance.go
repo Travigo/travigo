@@ -168,8 +168,7 @@ func NewActualObservation(
 		}
 		transportType = string(realtimeJourney.Service.TransportType)
 	}
-	location := performanceLocation(journey.DepartureTimezone, actualAt.Location())
-	serviceDate := time.Date(realtimeJourney.JourneyRunDate.Year(), realtimeJourney.JourneyRunDate.Month(), realtimeJourney.JourneyRunDate.Day(), 0, 0, 0, 0, location)
+	serviceDate := ServiceDay(realtimeJourney, actualAt.Location())
 	boardType := ctdf.BoardTypeArrival
 	if eventType == EventDeparture {
 		boardType = ctdf.BoardTypeDeparture
@@ -211,7 +210,7 @@ func NewActualObservation(
 		DatasetID: datasetID, ServiceDate: dateLabel, TransportType: transportType, DepartureTimezone: journey.DepartureTimezone,
 		StopRef: call.StopRef, CallIndex: callIndex, TerminalCallIndex: terminalCallIndex, TerminalStopRef: terminalStopRef,
 		EventType: eventType, ScheduledAt: scheduledAt.UTC(), ActualAt: actualAt.UTC(),
-		RecordedAt: recordedAt.UTC(), RevisionAt: revisionAt.UTC(), ScheduleFingerprint: scheduleFingerprint(journey),
+		RecordedAt: recordedAt.UTC(), RevisionAt: revisionAt.UTC(), ScheduleFingerprint: ScheduleFingerprint(journey),
 		TerminalEligible: journey.ScheduleAmendmentRef == "",
 		Source:           source, Confidence: confidence, EvidenceClass: EvidenceProviderActual,
 		SourceRevision: sourceRevision,
@@ -232,7 +231,15 @@ func NewArrivalEstimate(run *ctdf.RealtimeJourney, index int, at, recorded time.
 	return obs, true
 }
 
-func scheduleFingerprint(journey *ctdf.Journey) string {
+// ServiceDay treats the operating date as a label in the timetable zone.
+func ServiceDay(run *ctdf.RealtimeJourney, fallback *time.Location) time.Time {
+	day := run.JourneyRunDate
+	location := performanceLocation(run.Journey.DepartureTimezone, fallback)
+	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, location)
+}
+
+// ScheduleFingerprint identifies a specific sequence of calls and times.
+func ScheduleFingerprint(journey *ctdf.Journey) string {
 	hash := sha256.New()
 	_, _ = fmt.Fprintf(hash, "%s\n%s\n", journey.PrimaryIdentifier, journey.DepartureTimezone)
 	for index, call := range journey.Calls {
@@ -458,6 +465,11 @@ func acknowledgeObservation(ctx context.Context, consumer, messageID string) err
 		[]string{ObservationStream}, consumerGroup, messageID, consumer).Err()
 }
 
+// CallKey is the occurrence key used in the observedstops document.
+func CallKey(index int, fingerprint string) string {
+	return "call" + strconv.Itoa(index) + "_" + fingerprint[:min(24, len(fingerprint))]
+}
+
 func storeObservation(ctx context.Context, observation Observation) error {
 	if err := validateObservation(observation); err != nil {
 		return err
@@ -476,7 +488,7 @@ func storeObservation(ctx context.Context, observation Observation) error {
 		Confidence: observation.Confidence, EvidenceClass: observation.EvidenceClass,
 		SourceRevision: observation.SourceRevision,
 	}
-	stopKey := "call" + strconv.Itoa(observation.CallIndex) + "_" + observation.ScheduleFingerprint[:24]
+	stopKey := CallKey(observation.CallIndex, observation.ScheduleFingerprint)
 	basePath := "observedstops." + stopKey
 	eventPath := basePath + "." + observation.EventType
 	expiresAt := observationExpiry(observation.ServiceDate, observation.DepartureTimezone)

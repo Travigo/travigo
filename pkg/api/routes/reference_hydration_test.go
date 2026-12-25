@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v2"
@@ -141,7 +142,7 @@ func TestRealtimeOnlySkipsOuterHydrationButKeepsNestedTracks(t *testing.T) {
 				bson.D{{Key: "stopref", Value: "unused-destination"}, {Key: "end", Value: true}},
 			}}})
 			reply(mt, "journey_tracks", bson.D{{Key: "primaryidentifier", Value: "track"}, {Key: "track", Value: bson.A{bson.D{{Key: "type", Value: "Point"}, {Key: "coordinates", Value: bson.A{1.0, 52.0}}}}}})
-			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
+			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", JourneyRunDate: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), Cancelled: true, Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
 			server.Set("realtime-journey:mapping:travigo-journeyid:journey", "rt")
 			server.Set("realtime-journey:details/rt", string(payload))
 			mt.ClearEvents()
@@ -167,6 +168,16 @@ func TestRealtimeOnlySkipsOuterHydrationButKeepsNestedTracks(t *testing.T) {
 					mt.Fatalf("nested tracks lost: %s", body)
 				}
 			}
+		}
+		reply(mt, "journeys", bson.D{{Key: "primaryidentifier", Value: "journey"}, {Key: "calls", Value: bson.A{}}})
+		other, err := app.Test(httptest.NewRequest("GET", "/journey?view=web&realtime_only=true&date=2026-12-24", nil))
+		if err != nil {
+			mt.Fatal(err)
+		}
+		defer other.Body.Close()
+		body, _ := io.ReadAll(other.Body)
+		if other.StatusCode != 200 || string(body) != "null" {
+			mt.Fatalf("wrong day cancellation leaked: %s", body)
 		}
 		reply(mt, "journeys")
 		response, err := app.Test(httptest.NewRequest("GET", "/absent?realtime_only=true", nil))

@@ -68,6 +68,11 @@ func createIndexes() error {
 		return err
 	}
 	createSavedObjectsIndexes()
+	if _, err := GetCollection("user_journey_history").Indexes().CreateOne(context.Background(), mongo.IndexModel{
+		Keys: bson.D{{Key: "userid", Value: 1}, {Key: "savedat", Value: -1}, {Key: "_id", Value: -1}},
+	}); err != nil {
+		return err
+	}
 	if _, err := GetCollection("user_journey_monitors").Indexes().CreateOne(context.Background(), mongo.IndexModel{
 		Keys: bson.D{{Key: "expiresat", Value: 1}}, Options: options.Index().SetExpireAfterSeconds(0),
 	}); err != nil {

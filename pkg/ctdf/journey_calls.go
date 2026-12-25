@@ -239,6 +239,10 @@ func mergeJourneyCallActivity(incoming, outgoing []JourneyPathItemActivity) []Jo
 	}
 }
 
+func (c *JourneyCall) Allows(activity JourneyPathItemActivity) bool {
+	return c != nil && journeyActivityAllows(c.Activity, activity)
+}
+
 func journeyActivityAllows(activity []JourneyPathItemActivity, permission JourneyPathItemActivity) bool {
 	return len(activity) == 0 || slices.Contains(activity, permission)
 }

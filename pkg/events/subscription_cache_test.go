@@ -1,9 +1,11 @@
 package events
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/expr-lang/expr"
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
@@ -172,5 +174,27 @@ func TestNotificationURLUsesSelectedRun(t *testing.T) {
 	rule := ctdf.UserNotificationSubscription{ServiceDate: "2026-12-19", Values: ctdf.UserNotificationSubscriptionValues{JourneyRef: "rail:42"}}
 	if got := notificationTargetURL(&ctdf.Event{Type: ctdf.EventTypeServiceAlertCreated}, rule); got != "/journeys/rail:42?date=2026-12-19" {
 		t.Fatal(got)
+	}
+}
+
+func BenchmarkMonitorMatching(b *testing.B) {
+	cache := newEventSubscriptionCache()
+	kind := ctdf.EventTypeRealtimeJourneyDelayed
+	for i := range 1000 {
+		rule := ctdf.UserNotificationSubscription{EventType: kind, Values: ctdf.UserNotificationSubscriptionValues{JourneyRef: strconv.Itoa(i)}}
+		if err := rule.Compile(); err != nil {
+			b.Fatal(err)
+		}
+		cache.byEventType[kind] = append(cache.byEventType[kind], rule)
+	}
+	event := ctdf.Event{Type: kind, Body: map[string]any{"Journey": map[string]any{"PrimaryIdentifier": "123"}}}
+	cache.indexJourneys()
+	b.ResetTimer()
+	for b.Loop() {
+		for _, rule := range cache.matchingRules(kind, "123") {
+			if _, err := expr.Run(rule.Program, event); err != nil {
+				b.Fatal(err)
+			}
+		}
 	}
 }

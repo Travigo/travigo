@@ -2,6 +2,7 @@ package routes
 
 import (
 	"context"
+	"errors"
 
 	"github.com/rs/zerolog/log"
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -15,12 +16,20 @@ func loadStopsByReferences(refs map[string]struct{}, projection bson.M) map[stri
 }
 
 func loadStopsByReferencesContext(ctx context.Context, refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
+	result, err := readStopReferences(ctx, refs, projection)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read response stops")
+	}
+	return result
+}
+
+func readStopReferences(ctx context.Context, refs map[string]struct{}, projection bson.M) (map[string]*ctdf.Stop, error) {
 	result := make(map[string]*ctdf.Stop, len(refs))
 	for ref := range refs {
 		result[ref] = nil
 	}
 	if len(refs) == 0 {
-		return result
+		return result, nil
 	}
 	ids := departureBoardReferenceIdentifiers(refs)
 	opts := options.Find()
@@ -29,16 +38,16 @@ func loadStopsByReferencesContext(ctx context.Context, refs map[string]struct{},
 	}
 	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{"$or": bson.A{bson.M{"primaryidentifier": bson.M{"$in": ids}}, bson.M{"otheridentifiers": bson.M{"$in": ids}}, bson.M{"platforms.primaryidentifier": bson.M{"$in": ids}}}}, opts)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to batch load response stops")
-		return result
+		return result, err
 	}
 	defer cursor.Close(ctx)
 	// Match StopQuery precedence: primary ID, then alias, then platform.
+	var decodeErr error
 	priorities := map[string]int{}
 	for cursor.Next(ctx) {
 		var stop ctdf.Stop
 		if err := cursor.Decode(&stop); err != nil {
-			log.Error().Err(err).Msg("Failed to decode response stop")
+			decodeErr = err
 			continue
 		}
 		attach := func(ref string, priority int) {
@@ -57,10 +66,7 @@ func loadStopsByReferencesContext(ctx context.Context, refs map[string]struct{},
 			}
 		}
 	}
-	if err := cursor.Err(); err != nil {
-		log.Error().Err(err).Msg("Failed to read response stops")
-	}
-	return result
+	return result, errors.Join(decodeErr, cursor.Err())
 }
 
 // hydrateJourneyReferences loads the references required by a detailed journey

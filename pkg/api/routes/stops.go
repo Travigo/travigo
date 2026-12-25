@@ -494,31 +494,39 @@ func hydrateDepartureBoardOperators(departureBoard []*ctdf.DepartureBoard) {
 }
 
 func loadOperatorsByReferences(refs map[string]struct{}) map[string]*ctdf.Operator {
+	result, err := readOperatorReferences(context.Background(), refs)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read operators")
+	}
+	return result
+}
+
+func readOperatorReferences(ctx context.Context, refs map[string]struct{}) (map[string]*ctdf.Operator, error) {
 	identifiers := departureBoardReferenceIdentifiers(refs)
 	operatorsByID := make(map[string]*ctdf.Operator, len(identifiers))
 	for _, id := range identifiers {
 		operatorsByID[id] = nil
 	}
 	if len(identifiers) == 0 {
-		return operatorsByID
+		return operatorsByID, nil
 	}
 
-	cursor, err := database.GetCollection("operators").Find(context.Background(), bson.M{
+	cursor, err := database.GetCollection("operators").Find(ctx, bson.M{
 		"$or": bson.A{
 			bson.M{"primaryidentifier": bson.M{"$in": identifiers}},
 			bson.M{"otheridentifiers": bson.M{"$in": identifiers}},
 		},
 	})
 	if err != nil {
-		log.Error().Err(err).Int("references", len(identifiers)).Msg("Failed to batch load departure board operators")
-		return operatorsByID
+		return operatorsByID, err
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
-	for cursor.Next(context.Background()) {
+	var decodeErr error
+	for cursor.Next(ctx) {
 		var operator ctdf.Operator
 		if err := cursor.Decode(&operator); err != nil {
-			log.Error().Err(err).Msg("Failed to decode departure board operator")
+			decodeErr = err
 			continue
 		}
 
@@ -528,13 +536,21 @@ func loadOperatorsByReferences(refs map[string]struct{}) map[string]*ctdf.Operat
 		}
 	}
 
-	return operatorsByID
+	return operatorsByID, errors.Join(decodeErr, cursor.Err())
 }
 
 func loadServicesByReferences(refs map[string]struct{}) map[string]*ctdf.Service {
 	return loadServicesByReferencesWithProjection(refs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "servicename": 1, "operatorref": 1, "brandcolour": 1, "secondarybrandcolour": 1, "brandicon": 1, "branddisplaymode": 1, "transporttype": 1, "stopnameoverrides": 1})
 }
 func loadServicesByReferencesWithProjection(refs map[string]struct{}, projection bson.M) map[string]*ctdf.Service {
+	result, err := readServiceReferences(context.Background(), refs, projection)
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to read services")
+	}
+	return result
+}
+
+func readServiceReferences(ctx context.Context, refs map[string]struct{}, projection bson.M) (map[string]*ctdf.Service, error) {
 	identifiers := departureBoardReferenceIdentifiers(refs)
 	servicesByID := make(map[string]*ctdf.Service, len(identifiers))
 	for _, id := range identifiers {
@@ -545,25 +561,25 @@ func loadServicesByReferencesWithProjection(refs map[string]struct{}, projection
 		opts.SetProjection(projection)
 	}
 	if len(identifiers) == 0 {
-		return servicesByID
+		return servicesByID, nil
 	}
 
-	cursor, err := database.GetCollection("services").Find(context.Background(), bson.M{
+	cursor, err := database.GetCollection("services").Find(ctx, bson.M{
 		"$or": bson.A{
 			bson.M{"primaryidentifier": bson.M{"$in": identifiers}},
 			bson.M{"otheridentifiers": bson.M{"$in": identifiers}},
 		},
 	}, opts)
 	if err != nil {
-		log.Error().Err(err).Int("references", len(identifiers)).Msg("Failed to batch load departure board services")
-		return servicesByID
+		return servicesByID, err
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
-	for cursor.Next(context.Background()) {
+	var decodeErr error
+	for cursor.Next(ctx) {
 		var service ctdf.Service
 		if err := cursor.Decode(&service); err != nil {
-			log.Error().Err(err).Msg("Failed to decode departure board service")
+			decodeErr = err
 			continue
 		}
 
@@ -573,7 +589,7 @@ func loadServicesByReferencesWithProjection(refs map[string]struct{}, projection
 		}
 	}
 
-	return servicesByID
+	return servicesByID, errors.Join(decodeErr, cursor.Err())
 }
 
 func departureBoardReferenceIdentifiers(refs map[string]struct{}) []string {

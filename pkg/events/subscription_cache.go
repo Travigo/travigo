@@ -23,6 +23,7 @@ const eventSubscriptionRefreshInterval = 5 * time.Minute
 type notificationSubscriptionCache struct {
 	mu          sync.RWMutex
 	byEventType map[ctdf.EventType][]ctdf.UserNotificationSubscription
+	byJourney   map[ctdf.EventType]map[string][]int
 }
 
 func newEventSubscriptionCache() *notificationSubscriptionCache {
@@ -107,6 +108,7 @@ func (c *notificationSubscriptionCache) replaceSubscription(id string, compiled 
 	for eventType, subscriptions := range compiled {
 		c.byEventType[eventType] = append(c.byEventType[eventType], subscriptions...)
 	}
+	c.indexJourneys()
 }
 
 func durationUntilNextLocalDay(now time.Time) time.Duration {
@@ -162,6 +164,7 @@ func (c *notificationSubscriptionCache) Reload(ctx context.Context) error {
 
 	c.mu.Lock()
 	c.byEventType = compiledSubscriptions
+	c.indexJourneys()
 	c.mu.Unlock()
 
 	log.Info().
@@ -321,7 +324,35 @@ func firstError(errors ...error) error {
 	return nil
 }
 
+// Called under the write lock after replacing rules. Retain only offsets
+// into each slice, and let the compiled expression check date and platform.
+func (c *notificationSubscriptionCache) indexJourneys() {
+	c.byJourney = make(map[ctdf.EventType]map[string][]int)
+	for kind, rules := range c.byEventType {
+		if kind == ctdf.EventTypeServiceAlertCreated {
+			continue
+		}
+		index := make(map[string][]int)
+		for i, rule := range rules {
+			refs := rule.Values.JourneyRefs
+			if ref := rule.Values.JourneyRef; ref != "" {
+				index[ref] = append(index[ref], i)
+			}
+			for _, ref := range refs {
+				if ref != "" && ref != rule.Values.JourneyRef && (len(index[ref]) == 0 || index[ref][len(index[ref])-1] != i) {
+					index[ref] = append(index[ref], i)
+				}
+			}
+		}
+		c.byJourney[kind] = index
+	}
+}
+
 func (c *notificationSubscriptionCache) ForEventType(eventType ctdf.EventType) []ctdf.UserNotificationSubscription {
+	return c.matchingRules(eventType, "")
+}
+
+func (c *notificationSubscriptionCache) matchingRules(eventType ctdf.EventType, ref string) []ctdf.UserNotificationSubscription {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -330,6 +361,13 @@ func (c *notificationSubscriptionCache) ForEventType(eventType ctdf.EventType) [
 		return nil
 	}
 
+	if index := c.byJourney[eventType]; ref != "" && index != nil {
+		matches := make([]ctdf.UserNotificationSubscription, 0, len(index[ref]))
+		for _, i := range index[ref] {
+			matches = append(matches, subscriptions[i])
+		}
+		return matches
+	}
 	copiedSubscriptions := make([]ctdf.UserNotificationSubscription, len(subscriptions))
 	copy(copiedSubscriptions, subscriptions)
 

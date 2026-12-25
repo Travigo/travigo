@@ -381,3 +381,37 @@ func assertPlatformEventBody(t *testing.T, event ctdf.Event, stop string, journe
 		t.Fatalf("expected realtime journey body, got %T", body["RealtimeJourney"])
 	}
 }
+
+func TestNewDelayBeforeLargerExistingDelay(t *testing.T) {
+	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	at := time.Date(1, 1, 1, 12, 0, 0, 0, time.UTC)
+	j := &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "a", Departure: at}, {StopRef: "b", Arrival: at.Add(time.Hour)}}}
+	run := func(minutes int) *ctdf.RealtimeJourney {
+		r := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", Journey: j, JourneyRunDate: day}
+		r.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", DepartureTime: day.Add(12*time.Hour + time.Duration(minutes)*time.Minute)})
+		r.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalTime: day.Add(13*time.Hour + 20*time.Minute)})
+		return r
+	}
+	events := realtimeJourneyEvents(run(1), run(3), true, day)
+	if len(events) != 1 {
+		t.Fatal(events)
+	}
+	body := events[0].Body.(map[string]any)
+	changes := body["DelayChanges"].([][2]int)
+	if body["MonitorOnly"] != true || len(changes) != 1 || changes[0] != [2]int{0, 180} {
+		t.Fatal(body)
+	}
+}
+
+func TestDelayAtOvernightArrival(t *testing.T) {
+	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{
+		{StopRef: "a", Departure: time.Date(1, 1, 1, 23, 50, 0, 0, time.UTC)},
+		{StopRef: "b", Arrival: time.Date(1, 1, 1, 0, 10, 0, 0, time.UTC)},
+	}}
+	run := &ctdf.RealtimeJourney{Journey: j, JourneyRunDate: day}
+	run.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalTime: day.Add(24*time.Hour + 13*time.Minute)})
+	if delay, _ := realtimeJourneyDelay(run); delay != 3*time.Minute {
+		t.Fatalf("overnight arrival delay: %v", delay)
+	}
+}
