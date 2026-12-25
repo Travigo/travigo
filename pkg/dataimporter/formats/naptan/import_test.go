@@ -137,3 +137,48 @@ func TestLastStationBatchFailureAbortsCompletedEarlierBatch(t *testing.T) {
 		t.Fatalf("failed final station batch returned report %+v, error %v", report, err)
 	}
 }
+
+func TestImplicitNationalGridCoordinates(t *testing.T) {
+	const xml = `<NaPTAN CreationDateTime="2026-12-24T13:21:00" ModificationDateTime="2026-12-24T13:21:00" SchemaVersion="2.4"><StopPoints>
+ <StopPoint><AtcoCode>6170882</AtcoCode><Descriptor><CommonName>Raillies Road</CommonName></Descriptor><Place><Location><Easting>220775</Easting><Northing>660816</Northing></Location></Place></StopPoint>
+ </StopPoints></NaPTAN>`
+	var doc NaPTAN
+	if err := doc.ParseFile(strings.NewReader(xml)); err != nil {
+		t.Fatal(err)
+	}
+	l := doc.StopPoints[0].Location
+	if l.Latitude < 55.807 || l.Latitude > 55.808 || l.Longitude < -4.862 || l.Longitude > -4.861 {
+		t.Fatalf("expected Largs, got %+v", l)
+	}
+	for _, tc := range []struct {
+		longitude string
+		wantGrid  bool
+	}{
+		{"", true}, {"<Longitude>0</Longitude>", false},
+	} {
+		partial := strings.Replace(xml, "</Northing>", "</Northing><Translation><Latitude>51.5</Latitude>"+tc.longitude+"</Translation>", 1)
+		if err := doc.ParseFile(strings.NewReader(partial)); err != nil {
+			t.Fatal(err)
+		}
+		got := doc.StopPoints[0].Location
+		if tc.wantGrid {
+			if got.Latitude != l.Latitude || got.Longitude != l.Longitude {
+				t.Fatalf("missing longitude did not use grid: %+v", got)
+			}
+		} else if got.Latitude != 51.5 || got.Longitude != 0 {
+			t.Fatalf("lost explicit meridian coordinate: %+v", got)
+		}
+	}
+	for _, loc := range []Location{
+		{Latitude: 51.5, Longitude: 0, Easting: "220775", Northing: "660816", GridType: "UKOS"},
+		{Easting: "220775", Northing: "660816", GridType: "unknown"},
+		{Easting: "0", Northing: "0"},
+		{Easting: "invalid", Northing: "660816"},
+	} {
+		before := loc
+		loc.UpdateCoordinates()
+		if loc != before {
+			t.Errorf("unexpected conversion of %+v to %+v", before, loc)
+		}
+	}
+}

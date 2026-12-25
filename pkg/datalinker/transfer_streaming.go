@@ -41,12 +41,13 @@ const (
 var errTransferRepairLimit = errors.New("stop-transfer repair partition exceeded its memory bound")
 
 type transferRepairStats struct {
-	Neighborhood, Generate, Write time.Duration
-	Stops                         int64
-	Origins                       int64
-	Inserted                      int64
-	Updated                       int64
-	Deleted                       int64
+	Neighborhood, Generate, Write, Dense time.Duration
+	DenseOrigins                         int64
+	Stops                                int64
+	Origins                              int64
+	Inserted                             int64
+	Updated                              int64
+	Deleted                              int64
 }
 
 func buildStreamingTransferRepair(
@@ -209,7 +210,7 @@ func buildStreamingTransferRepair(
 	}
 	log.Info().Dur("duration", time.Since(reconcileStarted)).Int64("origins", stats.Origins).
 		Dur("load_neighbourhoods", stats.Neighborhood).Dur("generate_edges", stats.Generate).
-		Dur("reconcile_edges", stats.Write).Msg("Reconciled transfer origins")
+		Dur("reconcile_edges", stats.Write).Int64("dense_origins", stats.DenseOrigins).Dur("dense_duration", stats.Dense).Msg("Reconciled transfer origins")
 	cleanupStarted := time.Now()
 	if !canDiff {
 		if err := removeOrphanTransferOrigins(ctx, lease, stage, config, &stats); err != nil {
@@ -555,7 +556,11 @@ func processTransferRepairBatch(ctx context.Context, lease *transferBuildLease, 
 		return split()
 	}
 	if errors.Is(err, errTransferRepairLimit) && len(origins) == 1 {
-		return processDenseTransferOrigin(ctx, lease, stage, edgeStage, nearbyStage, config, origins[0], stats)
+		started := time.Now()
+		err := processDenseTransferOrigin(ctx, lease, stage, edgeStage, nearbyStage, config, origins[0], stats)
+		stats.Dense += time.Since(started)
+		stats.DenseOrigins++
+		return err
 	}
 	if err != nil {
 		return fmt.Errorf("load local stop-transfer candidates for %q: %w", origins[0].ID, err)

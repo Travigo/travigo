@@ -74,6 +74,11 @@ func TestBuildIncrementalTransfersMongoRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	missing := integrationStop("missing", 0)
+	missing.Location.Coordinates[1] = 0
+	if _, err := db.Collection("stops").InsertOne(ctx, missing); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Collection("stops").UpdateMany(ctx, bson.M{}, bson.M{"$set": bson.M{"_linkerpublicationtoken": "t-r1"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +121,25 @@ func TestBuildIncrementalTransfersMongoRecovery(t *testing.T) {
 	var before ctdf.StopTransfer
 	if err := db.Collection("stop_transfers").FindOne(ctx, bson.M{"fromstopref": "A", "tostopref": "B", "datasource.originalformat": stopTransferGeneratorFormat}).Decode(&before); err != nil {
 		t.Fatal(err)
+	}
+	// An old rules checkpoint can exist even when no source has changed.
+	// Only generated transfers should be cleaned up.
+	if _, err := db.Collection("dataset_versions").UpdateOne(ctx, bson.M{"dataset": datasetversion.StopTransfersDataset}, bson.M{"$set": bson.M{"transferrules": "old"}}); err != nil {
+		t.Fatal(err)
+	}
+	edges := db.Collection("stop_transfers")
+	for _, format := range []string{stopTransferGeneratorFormat, "gtfs-schedule"} {
+		if _, err := edges.InsertOne(ctx, bson.M{"fromstopref": "missing", "tostopref": "A", "datasource": bson.M{"originalformat": format}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build()
+	assertEdge("missing", "A", false)
+	if err := edges.FindOne(ctx, bson.M{"fromstopref": "missing", "datasource.originalformat": "gtfs-schedule"}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Collection(transferSnapshotCollection).FindOne(ctx, bson.M{"_id": "missing"}).Err(); err != mongo.ErrNoDocuments {
+		t.Fatalf("unexpected placeholder snapshot: %v", err)
 	}
 	build() // No source or config changes should leave output untouched.
 	var unchanged ctdf.StopTransfer

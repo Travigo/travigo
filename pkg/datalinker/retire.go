@@ -70,7 +70,7 @@ func removeRetiredDatasets(ctx context.Context) error {
 	}
 	sort.Strings(ids)
 	log.Info().Strs("datasets", ids).Msg("Removing retired dataset data")
-	if err := deleteRetiredDatasetData(ctx, ids); err != nil {
+	if err := deleteRetiredDatasetData(ctx, ids, indexer.RetiredStopIndexScope(ctx, ids)); err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -90,7 +90,7 @@ func removeRetiredDatasets(ctx context.Context) error {
 	return nil
 }
 
-func deleteRetiredDatasetData(ctx context.Context, ids []string) (result error) {
+func deleteRetiredDatasetData(ctx context.Context, ids, affectedStopDatasets []string) (result error) {
 	filter := bson.M{"datasource.datasetid": bson.M{"$in": ids}}
 	type marker struct {
 		dataset string
@@ -162,5 +162,5 @@ func deleteRetiredDatasetData(ctx context.Context, ids []string) (result error) 
 	if err := requestStopTransferRebuild(ctx); err != nil {
 		return err
 	}
-	return indexer.RequestStopIndexRebuild(ctx)
+	return indexer.RequestStopIndexRebuild(ctx, affectedStopDatasets)
 }

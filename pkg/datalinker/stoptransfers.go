@@ -911,7 +911,9 @@ func validTransferLocation(location *ctdf.Location) bool {
 		return false
 	}
 
-	return lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90
+	// Missing coordinates often arrive as (0,0). Never make these stops
+	// neighbours, but retain valid points on either axis.
+	return (lon != 0 || lat != 0) && lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90
 }
 
 func roundedStopDistanceMetres(from *transferStop, to *transferStop) int {

@@ -334,3 +334,14 @@ func assertNoTransfer(t *testing.T, transfers map[transferKey]transferCandidate,
 		t.Fatalf("expected no transfer from %s to %s", from, to)
 	}
 }
+
+func TestTransferLocationRejectsPlaceholderButAllowsEitherAxis(t *testing.T) {
+	for _, tc := range []struct {
+		lon, lat float64
+		valid    bool
+	}{{0, 0, false}, {0, 51, true}, {35, 0, true}} {
+		if validTransferLocation(&ctdf.Location{Type: "Point", Coordinates: []float64{tc.lon, tc.lat}}) != tc.valid {
+			t.Errorf("unexpected validity for %v", tc)
+		}
+	}
+}

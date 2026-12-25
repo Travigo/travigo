@@ -16,6 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
+	"golang.org/x/sync/errgroup"
 )
 
 type PlainCopyConfig struct {
@@ -53,7 +54,7 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 	linkerDataset := datasetversion.LinkerDataset(l.objectName)
 	publicationStarted := time.Now()
 	if config.SkipStaging {
-		if err := publishUpdatedDatasets(ctx, rawCollectionName, liveCollectionName, linkerDataset); err != nil {
+		if err := publishUpdatedDatasets(ctx, rawCollectionName, liveCollectionName, linkerDataset, 2); err != nil {
 			return err
 		}
 	} else {
@@ -119,7 +120,7 @@ func (l PlainCopyLinker) Run(config PlainCopyConfig) error {
 	return nil
 }
 
-// Journey publications run serially. Clear markers left by a stopped job so
+// Journey publisher jobs run serially. Clear markers left by a stopped job so
 // this publication can retry its affected datasets.
 func resetJourneyPublisher(ctx context.Context, incremental bool) error {
 	db := database.Instance.Database
@@ -200,7 +201,7 @@ func runJourneySourceWrite(ctx context.Context, publish func() error, datasetIDs
 	return nil
 }
 
-func publishUpdatedDatasets(ctx context.Context, rawCollectionName, liveCollectionName, linkerDataset string) error {
+func publishUpdatedDatasets(ctx context.Context, rawCollectionName, liveCollectionName, linkerDataset string, workers int) error {
 	versions := database.GetCollection("dataset_versions")
 	pending, err := pendingJourneyDatasets(ctx, versions, linkerDataset)
 	if err != nil {
@@ -210,22 +211,40 @@ func publishUpdatedDatasets(ctx context.Context, rawCollectionName, liveCollecti
 	rawCollection := database.GetCollection(rawCollectionName)
 	liveCollection := database.GetCollection(liveCollectionName)
 	log.Info().Int("datasets", len(pending)).Msg("Publishing changed journey datasets without staging")
+	// Each dataset occurs once and owns its graph marker, source revision and
+	// cleanup filter. Stop scheduling on failure, but let in-flight merges finish
+	// with the original context so their checkpoints remain usable on retry.
+	group, work := errgroup.WithContext(ctx)
+	group.SetLimit(workers)
 	for _, version := range pending {
-		log.Info().Str("dataset", version.Dataset).Time("version", version.LastModified).Msg("Publishing journey dataset")
-		var deleted int64
-		err := datasetversion.WithGraphChange(ctx, version.Dataset, datasetversion.GraphJourneys, bson.M{
-			"$max": bson.M{"publishedjourneysversion": version.LastModified},
-		}, func() error {
-			var err error
-			deleted, err = publishJourneyDataset(ctx, rawCollection, liveCollection, version.Dataset)
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("publish journey dataset %s: %w", version.Dataset, err)
+		if work.Err() != nil {
+			break
 		}
-		log.Info().Str("dataset", version.Dataset).Int64("deleted", deleted).Msg("Published journey dataset")
+		group.Go(func() error {
+			if work.Err() != nil {
+				return work.Err()
+			}
+			started := time.Now()
+			log.Info().Str("dataset", version.Dataset).Time("version", version.LastModified).Msg("Publishing journey dataset")
+			var deleted int64
+			err := datasetversion.WithGraphChange(ctx, version.Dataset, datasetversion.GraphJourneys, bson.M{
+				"$max": bson.M{"publishedjourneysversion": version.LastModified},
+			}, func() error {
+				var err error
+				deleted, err = publishJourneyDataset(ctx, rawCollection, liveCollection, version.Dataset)
+				return err
+			})
+			if err != nil {
+				return fmt.Errorf("publish journey dataset %s: %w", version.Dataset, err)
+			}
+			log.Info().Str("dataset", version.Dataset).Int64("deleted", deleted).Dur("duration", time.Since(started)).Msg("Published journey dataset")
+			return nil
+		})
 	}
-	return nil
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func pendingJourneyDatasets(ctx context.Context, versions *mongo.Collection, linkerDataset string) ([]ctdf.DatasetVersion, error) {

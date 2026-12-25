@@ -67,10 +67,25 @@ func IndexStops(ctx context.Context) error {
 
 // RequestStopIndexRebuild records that retired data can affect the search
 // documents of retained feeds.
-func RequestStopIndexRebuild(ctx context.Context) error {
+func RequestStopIndexRebuild(ctx context.Context, affected []string) error {
+	// Combine overlapping requests in the same write as their timestamp.
+	// A pending request without a dataset list covers the entire index.
+	var scope any = "$$REMOVE"
+	if affected != nil {
+		pendingFull := bson.M{"$and": bson.A{
+			bson.M{"$ne": bson.A{bson.M{"$type": "$stopindexrebuildafter"}, "missing"}},
+			bson.M{"$not": bson.A{bson.M{"$isArray": "$stopindexdatasets"}}},
+		}}
+		union := bson.M{"$setUnion": bson.A{bson.M{"$ifNull": bson.A{"$stopindexdatasets", bson.A{}}}, bson.M{"$literal": affected}}}
+		scope = bson.M{"$cond": bson.A{pendingFull, "$$REMOVE", union}}
+	}
+	update := mongo.Pipeline{{{Key: "$set", Value: bson.M{
+		"stopindexrebuildafter": bson.M{"$max": bson.A{"$stopindexrebuildafter", time.Now()}},
+		"stopindexdatasets":     scope,
+	}}}}
 	_, err := database.GetCollection("dataset_versions").UpdateOne(ctx,
 		bson.M{"dataset": datasetversion.LinkerDataset("stop")},
-		bson.M{"$max": bson.M{"stopindexrebuildafter": time.Now()}},
+		update,
 		options.Update().SetUpsert(true))
 	if err != nil {
 		return fmt.Errorf("request stop index rebuild: %w", err)
@@ -82,6 +97,7 @@ func invalidateRetiredStopIndexes(ctx context.Context, versions *mongo.Collectio
 	filter := bson.M{"dataset": datasetversion.LinkerDataset("stop")}
 	var pending struct {
 		RebuildAfter time.Time `bson:"stopindexrebuildafter"`
+		Datasets     []string  `bson:"stopindexdatasets"`
 	}
 	err := versions.FindOne(ctx, filter).Decode(&pending)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -117,12 +133,21 @@ func invalidateRetiredStopIndexes(ctx context.Context, versions *mongo.Collectio
 
 	// Clear the request after invalidating the checkpoints. A failed index build
 	// then resumes using the usual per-dataset checkpoints.
-	if _, err := versions.UpdateMany(ctx, bson.M{"indexedstopsversion": bson.M{"$exists": true}},
+	checkpoints := bson.M{"indexedstopsversion": bson.M{"$exists": true}}
+	if pending.Datasets != nil {
+		checkpoints["dataset"] = bson.M{"$in": pending.Datasets}
+	}
+	if _, err := versions.UpdateMany(ctx, checkpoints,
 		bson.M{"$unset": bson.M{"indexedstopsversion": ""}}); err != nil {
 		return fmt.Errorf("invalidate stop index checkpoints: %w", err)
 	}
 	filter["stopindexrebuildafter"] = pending.RebuildAfter
-	result, err := versions.UpdateOne(ctx, filter, bson.M{"$unset": bson.M{"stopindexrebuildafter": ""}})
+	// Requests can share a BSON millisecond. Only acknowledge the scope read.
+	filter["stopindexdatasets"] = pending.Datasets
+	if pending.Datasets == nil {
+		filter["stopindexdatasets"] = bson.M{"$exists": false}
+	}
+	result, err := versions.UpdateOne(ctx, filter, bson.M{"$unset": bson.M{"stopindexrebuildafter": "", "stopindexdatasets": ""}})
 	if err != nil {
 		return fmt.Errorf("clear stop index rebuild request: %w", err)
 	}

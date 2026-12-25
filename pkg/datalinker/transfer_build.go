@@ -23,7 +23,7 @@ const transferReadBatch = 512
 
 // Only values that affect the generated graph participate in its fingerprint.
 func transferRules(config StopTransferBuildConfig) string {
-	return fmt.Sprintf("v1/%d/%d/%g/%d/%d", config.MaxDistanceMetres, config.MinChangeSeconds, config.WalkSpeedMetresPerSec, config.MaxNearbyTransfersPerStop, config.SameStopGroupMultiplier)
+	return fmt.Sprintf("v2/%d/%d/%g/%d/%d", config.MaxDistanceMetres, config.MinChangeSeconds, config.WalkSpeedMetresPerSec, config.MaxNearbyTransfersPerStop, config.SameStopGroupMultiplier)
 }
 
 type transferBuildCheckpoint struct {
@@ -129,7 +129,9 @@ func buildIncrementalTransfers(ctx context.Context, lease *transferBuildLease, c
 			Bool("dirty", hasPending).Bool("membership_overflow", membershipOverflow).
 			Bool("filter_changed", view.Active != cp.FilterActive).Bool("retirement", !cp.RebuildAfter.IsZero()).
 			Msg("Staging stop-transfer repair")
-		canDiff := !rebuildAll && !hasPending && cp.RebuildAfter.IsZero() && view.Active == cp.FilterActive
+		// Retirement requires a fresh global snapshot, but its diff includes
+		// removed stops and both sides of changed neighbourhoods.
+		canDiff := !rebuildAll && !hasPending && view.Active == cp.FilterActive
 		return buildStreamingTransferRepair(ctx, lease, config, start, cp, linkRevision, changedSources, rules, view, canDiff)
 	}
 	if fullRepair {

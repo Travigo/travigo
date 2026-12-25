@@ -247,7 +247,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		replySourceWriteFinish()
 		replyCheckpoint() // retain a retryable quarantine
 
-		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
+		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys", 1)
 		if err == nil || !strings.Contains(err.Error(), "publish journey dataset b: delete stale journeys") {
 			mt.Fatalf("expected cleanup failure for b, got %v", err)
 		}
@@ -262,7 +262,7 @@ func TestJourneyPublishingResumesAfterDatasetCleanupFailure(t *testing.T) {
 		replySourceWriteFinish()
 		replyCheckpoint()
 
-		err = publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
+		err = publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys", 1)
 		if err != nil {
 			mt.Fatal(err)
 		}
@@ -294,7 +294,7 @@ func TestJourneyPublishDoesNotCheckpointWhenStopServicesMarkerFinishFails(t *tes
 			mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}), // retain quarantine
 		)
 
-		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys")
+		err := publishUpdatedDatasets(t.Context(), "journeys_raw", "journeys", "linker-journeys", 1)
 		if err == nil || !strings.Contains(err.Error(), "finish stop-services source write") {
 			mt.Fatalf("error = %v, expected stop-services marker finish failure", err)
 		}

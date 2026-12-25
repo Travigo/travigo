@@ -60,7 +60,7 @@ func TestRetiredDatasetDeletionStopsOnWriteFailure(t *testing.T) {
 
 		success := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1})
 		mt.AddMockResponses(success, success, success, mtest.CreateCommandErrorResponse(mtest.CommandError{Code: 2, Message: "delete failed"}), success, success, success)
-		if err := deleteRetiredDatasetData(mt.Context(), []string{"retired-feed"}); err == nil {
+		if err := deleteRetiredDatasetData(mt.Context(), []string{"retired-feed"}, nil); err == nil {
 			mt.Fatal("expected deletion to return the write failure")
 		}
 		events := mt.GetAllStartedEvents()
@@ -106,7 +106,7 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 			success, success, // transfer and stop index rebuild checkpoints
 			success, success, success, // finish journey and retain transfer quarantine
 		)
-		if err := deleteRetiredDatasetData(mt.Context(), []string{retiredID}); err != nil {
+		if err := deleteRetiredDatasetData(mt.Context(), []string{retiredID}, nil); err != nil {
 			mt.Fatal(err)
 		}
 		var deletedTransfers, withdrewGeneration bool
@@ -142,7 +142,7 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 		}
 		checkpoint = events[len(events)-4].Command.Lookup("updates", "0").Document()
 		if checkpoint.Lookup("q", "dataset").StringValue() != datasetversion.LinkerDataset("stop") ||
-			checkpoint.Lookup("u", "$max", "stopindexrebuildafter").DateTime() == 0 {
+			checkpoint.Lookup("u", "0", "$set", "stopindexrebuildafter", "$max", "1").DateTime() == 0 {
 			mt.Fatalf("expected a durable stop index rebuild request, got %s", checkpoint)
 		}
 	})
