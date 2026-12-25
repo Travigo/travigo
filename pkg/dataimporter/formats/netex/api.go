@@ -2,6 +2,7 @@ package netex
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -128,49 +130,31 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 			firstDatasetError = err
 		}
 	}
-	for index, entry := range metadata {
+	var downloadWait time.Duration
+	for index, download := range prefetchBODSFares(ctx, client, dataset.Source, apiKey, metadata, dataset.Identifier) {
+		downloadWait += download.wait
 		if err := ctx.Err(); err != nil {
 			return report, fmt.Errorf("BODS fare import cancelled after %d datasets: %w", index, err)
 		}
-		entryStarted := time.Now()
+		entry := metadata[index]
 		entryID := entry.identifier()
 		report.FareFeedsExpected = append(report.FareFeedsExpected, entryID)
-		entryLog := log.With().
-			Str("dataset", dataset.Identifier).
-			Str("fare_dataset_id", entryID).
-			Int("fare_dataset_index", index+1).
-			Int("fare_dataset_count", len(metadata)).
-			Logger()
-		downloadURL := entry.downloadURL()
-		if downloadURL == "" {
-			err := fmt.Errorf("BODS fare dataset %s has no downloadable NeTEx URL", entryID)
-			entryLog.Error().Err(err).Str("stage", "metadata").Dur("elapsed", time.Since(entryStarted)).Msg("BODS fare dataset failed")
-			recordDatasetFailure(entryID, err)
+		entryLog := download.logger
+		if download.err != nil {
+			var diskErr *os.PathError
+			if errors.As(download.err, &diskErr) {
+				return report, fmt.Errorf("stage BODS fare dataset %s: %w", entryID, download.err)
+			}
+			recordDatasetFailure(entryID, download.err)
 			continue
 		}
-		downloadURL, err = resolveBODSFaresURL(dataset.Source, downloadURL)
-		if err != nil {
-			err = fmt.Errorf("BODS fare dataset %s: %w", entryID, err)
-			entryLog.Error().Err(err).Str("stage", "metadata").Dur("elapsed", time.Since(entryStarted)).Msg("BODS fare dataset failed")
-			recordDatasetFailure(entryID, err)
-			continue
-		}
-		downloadStarted := time.Now()
-		entryLog.Info().Msg("Downloading BODS fare dataset")
-		body, err := fetchBODSFares(ctx, client, downloadURL, apiKey, maximumFaresDownload)
-		if err != nil {
-			err = fmt.Errorf("download BODS fare dataset %s: %w", entryID, err)
-			entryLog.Error().Err(err).Str("stage", "download").Dur("stage_elapsed", time.Since(downloadStarted)).Msg("BODS fare dataset failed")
-			recordDatasetFailure(entryID, err)
-			continue
-		}
-		entryLog.Info().Int("download_bytes", len(body)).Dur("stage_elapsed", time.Since(downloadStarted)).Msg("Downloaded BODS fare dataset")
+		body := download.body
 		feed := &Fares{SourceNamespace: entry.namespace(), SourceOperators: entry.operatorRefs()}
 		parseStarted := time.Now()
 		entryLog.Info().Msg("Parsing BODS fare dataset")
 		if err := feed.parseNeTExPayload(body); err != nil {
 			err = fmt.Errorf("parse BODS fare dataset %s: %w", entryID, err)
-			entryLog.Error().Err(err).Str("stage", "parse").Int("download_bytes", len(body)).Dur("stage_elapsed", time.Since(parseStarted)).Msg("BODS fare dataset failed")
+			entryLog.Error().Err(err).Str("stage", "parse").Int64("download_bytes", body.Size()).Dur("stage_elapsed", time.Since(parseStarted)).Msg("BODS fare dataset failed")
 			recordDatasetFailure(entryID, err)
 			continue
 		}
@@ -189,7 +173,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 				entryLog.Error().Err(cleanupErr).Str("stage", "cleanup").Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset cleanup failed")
 				return report, errors.Join(err, cleanupErr)
 			}
-			entryLog.Error().Err(err).Str("stage", "import").Int("download_bytes", len(body)).Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset failed")
+			entryLog.Error().Err(err).Str("stage", "import").Int64("download_bytes", body.Size()).Int("fare_frames", feed.fareFrameCount).Dur("stage_elapsed", time.Since(feedImportStarted)).Msg("BODS fare dataset failed")
 			recordDatasetFailure(entryID, err)
 			continue
 		}
@@ -215,6 +199,7 @@ func (format *Fares) ImportAPI(dataset datasets.DataSet, datasource *ctdf.DataSo
 		Str("dataset", dataset.Identifier).
 		Int("fare_dataset_count", len(metadata)).
 		Int("failed_fare_datasets", len(failedDatasetIDs)).
+		Dur("download_wait", downloadWait).
 		Strs("failed_fare_dataset_ids", failedDatasetIDsForLog).
 		Int("fare_products", report.ImportedFareProducts).
 		Int("fare_offers", report.ImportedFareOffers).
@@ -370,12 +355,22 @@ func resolveBODSFaresURL(baseURL, value string) (string, error) {
 }
 
 func fetchBODSFares(ctx context.Context, client *http.Client, source, apiKey string, maximumBytes int64) ([]byte, error) {
-	parsed, err := url.Parse(source)
+	var body bytes.Buffer
+	_, err := fetchBODSInto(log.Logger.WithContext(ctx), client, source, apiKey, maximumBytes, func() io.Writer { body.Reset(); return &body })
 	if err != nil {
 		return nil, err
 	}
+	return body.Bytes(), nil
+}
+
+// Each attempt starts at offset zero, including retries after partial reads.
+func fetchBODSInto(ctx context.Context, client *http.Client, source, apiKey string, maximumBytes int64, destination func() io.Writer) (int64, error) {
+	parsed, err := url.Parse(source)
+	if err != nil {
+		return 0, err
+	}
 	if parsed.Scheme != "https" || !strings.EqualFold(parsed.Hostname(), bodsFaresAPIHost) {
-		return nil, fmt.Errorf("refusing non-BODS or non-HTTPS download URL")
+		return 0, fmt.Errorf("refusing non-BODS or non-HTTPS download URL")
 	}
 	if apiKey != "" {
 		query := parsed.Query()
@@ -386,59 +381,65 @@ func fetchBODSFares(ctx context.Context, client *http.Client, source, apiKey str
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	request.Header.Set("User-Agent", "Travigo fare importer")
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return 0, err
 		}
-		body, retry, err := readBODSResponse(client, request, maximumBytes)
+		n, retry, err := readBODSResponse(client, request, maximumBytes, destination())
 		if !retry || attempt == 3 {
-			return body, err
+			return n, err
 		}
-		log.Warn().Err(err).Int("attempt", attempt).Msg("Retrying BODS fare request")
+		log.Ctx(ctx).Warn().Err(err).Int("attempt", attempt).Msg("Retrying BODS fare request")
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return 0, ctx.Err()
 		case <-time.After(time.Duration(attempt) * time.Second):
 		}
 	}
 }
 
-func readBODSResponse(client *http.Client, request *http.Request, maximumBytes int64) ([]byte, bool, error) {
+func readBODSResponse(client *http.Client, request *http.Request, maximumBytes int64, dst io.Writer) (int64, bool, error) {
 	response, err := client.Do(request)
 	if err != nil {
 		var requestErr *url.Error
-		return nil, errors.As(err, &requestErr) && requestErr.Timeout(), errors.New(safeBODSFaresRequestError(err))
+		return 0, errors.As(err, &requestErr) && requestErr.Timeout(), errors.New(safeBODSFaresRequestError(err))
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		retry := response.StatusCode == http.StatusRequestTimeout || response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500
-		return nil, retry, fmt.Errorf("unexpected HTTP status %d", response.StatusCode)
+		return 0, retry, fmt.Errorf("unexpected HTTP status %d", response.StatusCode)
 	}
 	if response.ContentLength > maximumBytes {
-		return nil, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
+		return 0, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
 	}
-	var body bytes.Buffer
-	if response.ContentLength > 0 {
-		body.Grow(int(response.ContentLength) + bytes.MinRead)
+	// Inspect only the prefix. The archive itself streams straight to disk.
+	body := bufio.NewReader(io.LimitReader(response.Body, maximumBytes+1))
+	prefix, err := body.Peek(1024)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0, true, fmt.Errorf("read response: %w", err)
 	}
-	n, err := io.Copy(&body, io.LimitReader(response.Body, maximumBytes+1))
+	if int64(len(prefix)) > maximumBytes {
+		return 0, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
+	}
+	if bytes.HasPrefix(prefix, []byte("PK\x05\x06")) {
+		return 0, true, errors.New("BODS returned an empty ZIP archive with no fare documents")
+	}
+	prefix = bytes.TrimSpace(bytes.TrimPrefix(prefix, []byte("\uFEFF")))
+	if strings.HasPrefix(http.DetectContentType(prefix), "text/html") {
+		return 0, true, fmt.Errorf("BODS returned an HTML page instead of fare data")
+	}
+	n, err := io.Copy(dst, body)
 	if err != nil {
-		return nil, true, fmt.Errorf("read response: %w", err)
+		var diskErr *os.PathError
+		return 0, !errors.As(err, &diskErr), fmt.Errorf("copy response: %w", err)
 	}
 	if n > maximumBytes {
-		return nil, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
+		return 0, false, fmt.Errorf("response exceeded %d bytes", maximumBytes)
 	}
-	if bytes.HasPrefix(body.Bytes(), []byte("PK\x05\x06")) {
-		return nil, true, errors.New("BODS returned an empty ZIP archive with no fare documents")
-	}
-	prefix := bytes.TrimSpace(bytes.TrimPrefix(body.Bytes(), []byte("\uFEFF")))
-	if strings.HasPrefix(http.DetectContentType(prefix), "text/html") {
-		return nil, true, fmt.Errorf("BODS returned an HTML page instead of fare data")
-	}
-	return body.Bytes(), false, nil
+	return n, false, nil
 }
 
 func safeBODSFaresRequestError(err error) string {
@@ -476,9 +477,13 @@ func mergeFareReport(report *datasets.DataImportReport, feedReport datasets.Data
 	report.MergeFareValidityGaps(feedReport)
 }
 
-func (format *Fares) parseNeTExPayload(body []byte) error {
-	if bytes.HasPrefix(body, []byte("PK\x03\x04")) || bytes.HasPrefix(body, []byte("PK\x05\x06")) {
-		archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+func (format *Fares) parseNeTExPayload(body *io.SectionReader) error {
+	var prefix [4]byte
+	if _, err := body.ReadAt(prefix[:], 0); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if bytes.HasPrefix(prefix[:], []byte("PK\x03\x04")) || bytes.HasPrefix(prefix[:], []byte("PK\x05\x06")) {
+		archive, err := zip.NewReader(body, body.Size())
 		if err != nil {
 			return fmt.Errorf("open NeTEx archive: %w", err)
 		}
@@ -528,7 +533,7 @@ func (format *Fares) parseNeTExPayload(body []byte) error {
 		format.xmlNames = parsedArchive.xmlNames
 		return nil
 	}
-	return format.ParseFile(bytes.NewReader(body))
+	return format.ParseFile(body)
 }
 
 func cloneXMLNames(names map[string]string) map[string]string {

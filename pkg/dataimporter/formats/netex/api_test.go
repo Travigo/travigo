@@ -15,6 +15,10 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 )
 
+func (format *Fares) parseTestPayload(data []byte) error {
+	return format.parseNeTExPayload(io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data))))
+}
+
 func TestSafeBODSFaresRequestErrorIncludesCauseWithoutLeakingAPIKey(t *testing.T) {
 	const key = "private-test-key"
 	requestURL := "https://data.bus-data.dft.gov.uk/api/v1/fares/dataset/?api_key=" + url.QueryEscape(key)
@@ -60,7 +64,7 @@ func TestBODSFareFeedRecordFilterScopesFailedFeedCleanup(t *testing.T) {
 
 func TestParseNeTExPayloadReportsHTMLResponse(t *testing.T) {
 	body := []byte(`<!DOCTYPE html><html><head><title>Problem with the service</title></head><body><h1>Sorry, there is a problem with the service</h1></body></html>`)
-	err := (&Fares{}).parseNeTExPayload(body)
+	err := (&Fares{}).parseTestPayload(body)
 	if err == nil || !strings.Contains(err.Error(), "HTML page instead of NeTEx") {
 		t.Fatalf("expected an actionable HTML response error, got %v", err)
 	}
@@ -78,7 +82,7 @@ func TestParseNeTExPayloadAcceptsUTF8BOM(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var format Fares
-			if err := format.parseNeTExPayload(test.body); err != nil {
+			if err := format.parseTestPayload(test.body); err != nil {
 				t.Fatalf("parseNeTExPayload() error = %v", err)
 			}
 			frames := findNodes(format.root, "FareFrame")
@@ -129,7 +133,7 @@ func TestParseNeTExPayloadStreamsXMLArchiveMembers(t *testing.T) {
 	}
 
 	var format Fares
-	if err := format.parseNeTExPayload(archive.Bytes()); err != nil {
+	if err := format.parseTestPayload(archive.Bytes()); err != nil {
 		t.Fatalf("parseNeTExPayload() error = %v", err)
 	}
 	frames := findNodes(format.root, "FareFrame")
@@ -172,7 +176,7 @@ func TestParseNeTExPayloadChecksStreamedArchiveMemberChecksum(t *testing.T) {
 	if err := format.ParseFile(strings.NewReader(`<FareFrame id="preexisting"/>`)); err != nil {
 		t.Fatalf("ParseFile() setup error = %v", err)
 	}
-	err := format.parseNeTExPayload(archive.Bytes())
+	err := format.parseTestPayload(archive.Bytes())
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("parseNeTExPayload() error = %v, want a ZIP checksum error", err)
 	}
@@ -266,7 +270,7 @@ func TestEmptyFareZIPIsNotXML(t *testing.T) {
 	if err := zip.NewWriter(&empty).Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := (&Fares{}).parseNeTExPayload(empty.Bytes()); err == nil || !strings.Contains(err.Error(), "no XML documents") {
+	if err := (&Fares{}).parseTestPayload(empty.Bytes()); err == nil || !strings.Contains(err.Error(), "no XML documents") {
 		t.Fatalf("unexpected error %v", err)
 	}
 }
