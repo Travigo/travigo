@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-555"
 Data:
+  FleetSize: 46
   VehicleTypeName: Class 555
   PowerType: "Electric"
   SpeedKMH: 80

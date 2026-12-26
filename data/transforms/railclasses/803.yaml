@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-803"
 Data:
+  FleetSize: 5
   VehicleTypeName: Class 803
   PowerType: "Electric"
   SpeedKMH: 201

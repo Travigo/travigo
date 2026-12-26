@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-800"
 Data:
+  FleetSize: 80
   VehicleTypeName: Class 800
   PowerType: Bi-mode
   SpeedKMH: 201

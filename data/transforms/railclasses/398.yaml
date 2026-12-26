@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-398"
 Data:
+  FleetSize: 36
   VehicleTypeName: Class 398
   PowerType: Battery-electric
   SpeedKMH: 100

@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-755"
 Data:
+  FleetSize: 38
   VehicleTypeName: Class 755
   PowerType: Bi-mode
   SpeedKMH: 160

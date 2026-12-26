@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-756"
 Data:
+  FleetSize: 24
   VehicleTypeName: Class 756
   PowerType: Tri-mode
   SpeedKMH: 120

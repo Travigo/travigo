@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-357"
 Data:
+  FleetSize: 74
   VehicleTypeName: Class 357
   PowerType: "Electric"
   SpeedKMH: 160

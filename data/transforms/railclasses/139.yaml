@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-139"
 Data:
+  FleetSize: 3
   VehicleTypeName: Class 139
   PowerType: "LPG"
   SpeedKMH: 32

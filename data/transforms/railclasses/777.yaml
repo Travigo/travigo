@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-777"
 Data:
+  FleetSize: 53
   VehicleTypeName: Class 777
   PowerType: "Electric"
   SpeedKMH: 120

@@ -20,6 +20,7 @@ type rule struct {
 		TrainLength *int   `yaml:"TrainLength"`
 	} `yaml:"Match"`
 	Data struct {
+		FleetSize       *int    `yaml:"FleetSize"`
 		VehicleTypeName *string `yaml:"VehicleTypeName"`
 		PowerType       *string `yaml:"PowerType"`
 		SpeedKMH        *int    `yaml:"SpeedKMH"`

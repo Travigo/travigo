@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-805"
 Data:
+  FleetSize: 13
   VehicleTypeName: Class 805
   PowerType: Bi-mode
   SpeedKMH: 201

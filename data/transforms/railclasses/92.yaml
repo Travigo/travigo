@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-92"
 Data:
+  FleetSize: 33
   VehicleTypeName: Class 92
   PowerType: "Electric"
   SpeedKMH: 140

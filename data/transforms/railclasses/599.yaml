@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-599"
 Data:
+  FleetSize: 0
   VehicleTypeName: Class 599
   PowerType: "Electric"
   SpeedKMH: 80

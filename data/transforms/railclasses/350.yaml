@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-350"
 Data:
+  FleetSize: 87
   VehicleTypeName: Class 350
   PowerType: "Electric"
   SpeedKMH: 177
@@ -15,6 +16,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-350/1"
 Data:
+  FleetSize: 30
   VehicleTypeName: Class 350
   PowerType: "Electric"
   SpeedKMH: 177

@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-458"
 Data:
+  FleetSize: 36
   VehicleTypeName: Class 458
   PowerType: "Electric"
   SpeedKMH: 160

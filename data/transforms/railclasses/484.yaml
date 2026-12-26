@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-484"
 Data:
+  FleetSize: 5
   VehicleTypeName: Class 484
   PowerType: "Electric"
   SpeedKMH: 72

@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-230"
 Data:
+  FleetSize: 9
   VehicleTypeName: Class 230
   PowerType: Diesel-battery hybrid
   SpeedKMH: 96

@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-150"
 Data:
+  FleetSize: 119
   VehicleTypeName: Class 150
   PowerType: "Diesel"
   SpeedKMH: 120

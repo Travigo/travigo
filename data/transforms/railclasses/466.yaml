@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-466"
 Data:
+  FleetSize: 21
   VehicleTypeName: Class 466
   PowerType: "Electric"
   SpeedKMH: 120

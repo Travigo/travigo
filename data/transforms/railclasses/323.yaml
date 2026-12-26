@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-323"
 Data:
+  FleetSize: 43
   VehicleTypeName: Class 323
   PowerType: "Electric"
   SpeedKMH: 144

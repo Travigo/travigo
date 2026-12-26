@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-220"
 Data:
+  FleetSize: 34
   VehicleTypeName: Class 220
   PowerType: Diesel-electric
   SpeedKMH: 201

@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-345"
 Data:
+  FleetSize: 80
   VehicleTypeName: Class 345
   PowerType: "Electric"
   SpeedKMH: 144

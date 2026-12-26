@@ -3,6 +3,7 @@ Type: ctdf.RailTrain
 Match:
   VehicleType: "gb-railclass-769"
 Data:
+  FleetSize: 36
   VehicleTypeName: Class 769
   PowerType: Bi-mode
   SpeedKMH: 160
