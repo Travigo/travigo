@@ -497,6 +497,11 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		}
 	}
 	if !skipCleanup {
+		if hasGTFSSchedule && dataset.SupportedObjects.Journeys {
+			if err := gtfs.RetainOvernightJourneys(datasource.GetImportContext(), datasource, time.Now()); err != nil {
+				return fmt.Errorf("retain overnight GTFS journeys: %w", err)
+			}
+		}
 		cleanupCollections := []struct {
 			name    string
 			support bool

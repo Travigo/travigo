@@ -1,0 +1,71 @@
+identifier: au-translink
+region: au
+# CC BY 4.0, Queensland Department of Transport and Main Roads (Translink).
+provider:
+  name: Translink Queensland
+  website: "https://translink.com.au/"
+datasets:
+- identifier: gtfs-schedule-south-east-queensland
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/gtfs/SEQ_SCH_GTFS.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates-south-east-queensland
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/SEQ/TripUpdates"
+  linkeddataset: au-translink-gtfs-schedule-south-east-queensland
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-south-east-queensland
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/SEQ/VehiclePositions"
+  linkeddataset: au-translink-gtfs-schedule-south-east-queensland
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-south-east-queensland
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/SEQ/alerts"
+  linkeddataset: au-translink-gtfs-schedule-south-east-queensland
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-schedule-cairns
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/gtfs/CNS_SCH_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates-cairns
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/CNS/TripUpdates"
+  linkeddataset: au-translink-gtfs-schedule-cairns
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-cairns
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/CNS/VehiclePositions"
+  linkeddataset: au-translink-gtfs-schedule-cairns
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-cairns
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/CNS/alerts"
+  linkeddataset: au-translink-gtfs-schedule-cairns
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

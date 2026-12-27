@@ -1,0 +1,38 @@
+identifier: ca-edmonton-transit
+region: ca
+provider:
+  name: Edmonton Transit Service
+  website: "https://www.edmonton.ca/ets"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/GTFS/gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb"
+  linkeddataset: ca-edmonton-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb"
+  linkeddataset: ca-edmonton-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://gtfs.edmonton.ca/TMGTFSRealTimeWebService/Alert/Alerts.pb"
+  linkeddataset: ca-edmonton-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

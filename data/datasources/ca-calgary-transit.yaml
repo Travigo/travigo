@@ -1,0 +1,39 @@
+identifier: ca-calgary-transit
+region: ca
+# City of Calgary open data terms: https://data.calgary.ca/d/Open-Data-Terms/u45n-7awa
+provider:
+  name: Calgary Transit
+  website: "https://www.calgarytransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://data.calgary.ca/download/gs4m-mdc2/application%2Foctet-stream"
+  linkeddataset: ca-calgary-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://data.calgary.ca/download/am7c-qe3u/application%2Foctet-stream"
+  linkeddataset: ca-calgary-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://data.calgary.ca/download/jhgn-ynqj/application%2Foctet-stream"
+  linkeddataset: ca-calgary-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

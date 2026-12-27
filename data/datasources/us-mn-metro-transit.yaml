@@ -1,0 +1,39 @@
+identifier: us-mn-metro-transit
+region: us
+# Published by Metro Transit / Metropolitan Council at https://svc.metrotransit.org/
+provider:
+  name: Metro Transit (Minneapolis–Saint Paul)
+  website: "https://www.metrotransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://svc.metrotransit.org/mtgtfs/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://svc.metrotransit.org/mtgtfs/tripupdates.pb"
+  linkeddataset: us-mn-metro-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://svc.metrotransit.org/mtgtfs/vehiclepositions.pb"
+  linkeddataset: us-mn-metro-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://svc.metrotransit.org/mtgtfs/alerts.pb"
+  linkeddataset: us-mn-metro-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

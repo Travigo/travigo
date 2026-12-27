@@ -1,0 +1,103 @@
+identifier: pl-ztp-krakow
+region: pl
+# CC BY 4.0, ZTP Kraków. See https://gtfs.ztp.krakow.pl/
+provider:
+  name: Zarząd Transportu Publicznego w Krakowie
+  website: "https://ztp.krakow.pl/"
+datasets:
+- identifier: gtfs-schedule-mpk-bus
+  format: gtfs-schedule
+  source: "https://gtfs.ztp.krakow.pl/GTFS_KRK_A.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates-mpk-bus
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/TripUpdates_A.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mpk-bus
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-mpk-bus
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/VehiclePositions_A.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mpk-bus
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-mpk-bus
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/ServiceAlerts_A.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mpk-bus
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-schedule-mobilis
+  format: gtfs-schedule
+  source: "https://gtfs.ztp.krakow.pl/GTFS_KRK_M.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates-mobilis
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/TripUpdates_M.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mobilis
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-mobilis
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/VehiclePositions_M.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mobilis
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-mobilis
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/ServiceAlerts_M.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-mobilis
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-schedule-tram
+  format: gtfs-schedule
+  source: "https://gtfs.ztp.krakow.pl/GTFS_KRK_T.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates-tram
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/TripUpdates_T.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-tram
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions-tram
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/VehiclePositions_T.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-tram
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts-tram
+  format: gtfs-realtime
+  source: "https://gtfs.ztp.krakow.pl/ServiceAlerts_T.pb"
+  linkeddataset: pl-ztp-krakow-gtfs-schedule-tram
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
