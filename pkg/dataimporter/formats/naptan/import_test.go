@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -181,4 +185,41 @@ func TestImplicitNationalGridCoordinates(t *testing.T) {
 			t.Errorf("unexpected conversion of %+v to %+v", before, loc)
 		}
 	}
+}
+
+func TestWithdrawnBusDirection(t *testing.T) {
+	uri := os.Getenv("TRAVIGO_TEST_MONGODB_URI")
+	if uri == "" {
+		t.Skip("set TRAVIGO_TEST_MONGODB_URI for NaPTAN refresh test")
+	}
+	ctx := t.Context()
+	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	defer client.Disconnect(ctx)
+	db := client.Database("naptan_refresh_" + primitive.NewObjectID().Hex())
+	defer db.Drop(ctx)
+	coll := db.Collection("stops_raw")
+	p := testStopPoint("BCT")
+	station := testStopPoint("RLY").ToCTDF()
+	station.Platforms = []*ctdf.StopPlatform{{PrimaryIdentifier: "old-platform"}}
+	station.OtherIdentifiers = append(station.OtherIdentifiers, "old-platform")
+	_, err = coll.InsertOne(ctx, station)
+	require.NoError(t, err)
+	p.StopClassification.OnStreet.Bus = &BusStopClassification{Bearing: "N"}
+	p.Descriptor.Indicator = "N-bound"
+	write := func() {
+		_, err := coll.UpdateOne(ctx, bson.M{"primaryidentifier": p.ToCTDF().PrimaryIdentifier}, naptanStopUpdate(p.ToCTDF()), options.Update().SetUpsert(true))
+		require.NoError(t, err)
+	}
+	write()
+	require.NoError(t, coll.FindOne(ctx, bson.M{"active": true, "bearing": "N", "descriptor": "N-bound"}).Err())
+	var ordinary ctdf.Stop
+	require.NoError(t, coll.FindOne(ctx, bson.M{"primaryidentifier": station.PrimaryIdentifier}).Decode(&ordinary))
+	require.Empty(t, ordinary.Platforms)
+	require.NotContains(t, ordinary.GetAllStopIDs(), "old-platform")
+	p.Status = "inactive"
+	p.Descriptor.Indicator = ""
+	p.StopClassification.OnStreet.Bus.Bearing = ""
+	write()
+	require.NoError(t, coll.FindOne(ctx, bson.M{"active": false, "bearing": bson.M{"$exists": false}, "descriptor": bson.M{"$exists": false}}).Err())
 }

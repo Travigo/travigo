@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/travigo/travigo/pkg/ctdf"
+	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -154,10 +156,10 @@ func publishLinkedStops(ctx context.Context, staged, live *mongo.Collection, tok
 		return fmt.Errorf("read stop-linker lease: %w", err)
 	}
 	full := state.ForceFullScan || state.Revision == ""
-	var ids []string
+	var ids, datasets []string
 	if !full {
 		var err error
-		ids, full, err = changedLinkedStopIDs(ctx, live, staged)
+		ids, datasets, full, err = changedLinkedStops(ctx, live, staged)
 		if err != nil {
 			return err
 		}
@@ -172,6 +174,11 @@ func publishLinkedStops(ctx context.Context, staged, live *mongo.Collection, tok
 		return err
 	}
 	if err := copyLinkedStopsWithPublicationToken(ctx, staged, live.Name(), token); err != nil {
+		return err
+	}
+	// Invalidate after $out so a rebuild sees the new owner. If publication
+	// was interrupted, the recovery run cannot infer the previous owners.
+	if err := invalidateStopOwners(ctx, live.Database(), datasets); err != nil {
 		return err
 	}
 	return finishLinkedStopChangePublication(ctx, token, ids, full, empty)
@@ -352,56 +359,117 @@ func uniqueSortedStrings(values []string) []string {
 	return result
 }
 
-// Compare only the fields consumed by transfer generation. Reuse its exact
-// eligibility query so a stop becoming inactive also appears as a removal.
-func changedLinkedStopIDs(ctx context.Context, existing, staged *mongo.Collection) ([]string, bool, error) {
-	before := map[string][sha256.Size]byte{}
-	err := scanTransferCollection(ctx, existing, nil, func(stop *ctdf.Stop) error {
-		digest, err := linkedTransferDigest(stop)
-		if err == nil {
-			before[stop.PrimaryIdentifier] = digest
+// A nil scope denotes first publication or recovery. An empty scope means
+// the comparison completed without changes to indexed stops.
+func invalidateStopOwners(ctx context.Context, db *mongo.Database, datasets []string) error {
+	filter := bson.M{"indexedstopsversion": bson.M{"$exists": true}}
+	if datasets != nil {
+		if len(datasets) == 0 {
+			return nil
 		}
-		return err
-	})
+		filter["dataset"] = bson.M{"$in": datasets}
+	}
+	_, err := db.Collection("dataset_versions").UpdateMany(ctx, filter, bson.M{"$unset": bson.M{"indexedstopsversion": ""}})
 	if err != nil {
-		return nil, false, err
+		return fmt.Errorf("invalidate published stop owners: %w", err)
 	}
-	var changed []string
-	changedBytes := 0
-	overflow := errors.New("stop change journal entry exceeds limit")
-	err = scanTransferCollection(ctx, staged, nil, func(stop *ctdf.Stop) error {
-		digest, err := linkedTransferDigest(stop)
-		if err != nil {
-			return err
-		}
-		prior, ok := before[stop.PrimaryIdentifier]
-		if !ok || prior != digest {
-			changed = append(changed, stop.PrimaryIdentifier)
-			changedBytes += len(stop.PrimaryIdentifier) + 16
-		}
-		delete(before, stop.PrimaryIdentifier)
-		if len(changed) > linkedStopChangeMaxIDsPerRevision || changedBytes > linkedStopChangeMaxAccumulatedBytes {
-			return overflow
-		}
-		return nil
-	})
-	if errors.Is(err, overflow) {
-		return nil, true, nil
+	return nil
+}
+
+// Walk the two primary-key indexes together. A single comparison covers
+// both search ownership (including unlocated stops) and transfer changes.
+// Continue checking owners even when the transfer journal overflows.
+func changedLinkedStops(ctx context.Context, existing, staged *mongo.Collection) ([]string, []string, bool, error) {
+	fields := bson.M{"_id": 0}
+	for _, field := range strings.Fields("primaryidentifier otheridentifiers primaryname alternativenames descriptor datasource.datasetid transporttypes active location associations.type associations.associatedidentifier platforms.primaryidentifier _linksources") {
+		fields[field] = 1
 	}
+	opts := options.Find().SetSort(bson.D{{Key: "primaryidentifier", Value: 1}}).SetProjection(fields).SetAllowDiskUse(true)
+	left, err := existing.Find(ctx, bson.M{}, opts)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	if len(before)+len(changed) > linkedStopChangeMaxIDsPerRevision {
-		return nil, true, nil
+	defer left.Close(ctx)
+	right, err := staged.Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, nil, false, err
 	}
-	for id := range before {
-		changed = append(changed, id)
-		changedBytes += len(id) + 16
-		if changedBytes > linkedStopChangeMaxAccumulatedBytes {
-			return nil, true, nil
+	defer right.Close(ctx)
+	type entry struct {
+		ctdf.Stop `bson:",inline"`
+		Sources   []string `bson:"_linksources"`
+		eligible  bool
+	}
+	var readErr error
+	next := func(cur *mongo.Cursor) *entry {
+		if readErr != nil || !cur.Next(ctx) {
+			return nil
+		}
+		var e entry
+		if readErr = cur.Decode(&e); readErr != nil {
+			return nil
+		}
+		// Match scanTransferCollection, including legacy missing active flags.
+		e.eligible = (e.Active || cur.Current.Lookup("active").Type == 0) && validTransferLocation(e.Location) && e.Location.Type == "Point" && e.PrimaryIdentifier != ""
+		return &e
+	}
+	owners := map[string]bool{}
+	var ids []string
+	size, full := 0, false
+	a, b := next(left), next(right)
+	for a != nil || b != nil {
+		old, newer := a, b
+		switch {
+		case b == nil || a != nil && a.PrimaryIdentifier < b.PrimaryIdentifier:
+			newer = nil
+			a = next(left)
+		case a == nil || b.PrimaryIdentifier < a.PrimaryIdentifier:
+			old = nil
+			b = next(right)
+		default:
+			a, b = next(left), next(right)
+			if reflect.DeepEqual(old, newer) {
+				continue
+			}
+		}
+		for _, e := range []*entry{old, newer} {
+			if e != nil && e.DataSource != nil && e.DataSource.DatasetID != "" {
+				owners[e.DataSource.DatasetID] = true
+			}
+		}
+		if full {
+			continue
+		}
+		var digests [2][sha256.Size]byte
+		var id string
+		for i, e := range []*entry{old, newer} {
+			if e == nil || !e.eligible {
+				continue
+			}
+			id = e.PrimaryIdentifier
+			digests[i], err = linkedTransferDigest(&e.Stop)
+			if err != nil {
+				return nil, nil, false, err
+			}
+		}
+		if digests[0] != digests[1] {
+			size += len(id) + 16
+			ids = append(ids, id)
+			if len(ids) > linkedStopChangeMaxIDsPerRevision || size > linkedStopChangeMaxAccumulatedBytes {
+				ids = nil
+				full = true
+			}
 		}
 	}
-	return changed, false, nil
+	if err := errors.Join(readErr, left.Err(), right.Err()); err != nil {
+		return nil, nil, false, err
+	}
+	datasets := make([]string, 0, len(owners))
+	for id := range owners {
+		datasets = append(datasets, id)
+	}
+	slices.Sort(datasets)
+	return ids, datasets, full, nil
 }
 
 func linkedTransferDigest(stop *ctdf.Stop) ([sha256.Size]byte, error) {

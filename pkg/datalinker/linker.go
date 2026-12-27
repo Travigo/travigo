@@ -3,6 +3,7 @@ package datalinker
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -125,44 +126,10 @@ func (l Linker[T]) RunWithForce(force bool) error {
 }
 
 func (l Linker[T]) mergeStaged(ctx context.Context, rawCollection, stagingCollection *mongo.Collection) error {
-	log.Info().Msg("Fetching aggregate records started")
-
-	// Get matching records
-	cursor, err := rawCollection.Aggregate(ctx, l.aggregation)
+	mergeGroups, err := l.linkGroups(ctx, rawCollection, nil)
 	if err != nil {
-		return fmt.Errorf("aggregate %s for linking: %w", rawCollection.Name(), err)
+		return err
 	}
-
-	defer cursor.Close(ctx)
-
-	groups := newIdentifierGroups()
-
-	for cursor.Next(ctx) {
-		var aggregatedRecords struct {
-			Records []ctdf.BaseRecord
-		}
-		err := cursor.Decode(&aggregatedRecords)
-		if err != nil {
-			return fmt.Errorf("decode linked %s group: %w", l.objectName, err)
-		}
-
-		var identifiers []string
-
-		for _, record := range aggregatedRecords.Records {
-			identifiers = append(identifiers, record.PrimaryIdentifier)
-			identifiers = append(identifiers, record.OtherIdentifiers...)
-		}
-
-		groups.add(identifiers)
-	}
-
-	if err := cursor.Err(); err != nil {
-		return fmt.Errorf("iterate linked %s groups: %w", l.objectName, err)
-	}
-	log.Info().Msg("Fetching aggregate records finished")
-
-	log.Info().Msg("Data linking started")
-	mergeGroups := groups.finish()
 	started := time.Now()
 	written := 0
 	writes := database.NewWriteBatch(1000, 8<<20, func(models []mongo.WriteModel) error {
@@ -172,9 +139,10 @@ func (l Linker[T]) mergeStaged(ctx context.Context, rawCollection, stagingCollec
 		written += len(models)
 		return nil
 	})
+	owners := map[string]string{}
 	for len(mergeGroups) > 0 {
 		n := linkerBatchLength(mergeGroups, 1000)
-		if err := l.mergeBatch(ctx, rawCollection, mergeGroups[:n], writes); err != nil {
+		if err := l.mergeBatch(ctx, rawCollection, mergeGroups[:n], writes, owners); err != nil {
 			return err
 		}
 		clear(mergeGroups[:n])
@@ -182,6 +150,14 @@ func (l Linker[T]) mergeStaged(ctx context.Context, rawCollection, stagingCollec
 	}
 	if err := writes.Flush(); err != nil {
 		return err
+	}
+	if l.objectName == "stop" {
+		if err := restoreStopIDs(ctx, rawCollection, stagingCollection, owners); err != nil {
+			return fmt.Errorf("restore linked stop IDs: %w", err)
+		}
+		if err := resolveBoardingAliases(ctx, stagingCollection, owners); err != nil {
+			return fmt.Errorf("resolve boarding aliases: %w", err)
+		}
 	}
 	log.Info().Int("operations", written).Dur("duration", time.Since(started)).Msg("Wrote linked records")
 	return nil
@@ -200,7 +176,7 @@ func linkerBatchLength(groups [][]string, limit int) int {
 	return len(groups)
 }
 
-func (l Linker[T]) mergeBatch(ctx context.Context, rawCollection *mongo.Collection, mergeGroups [][]string, writes *database.WriteBatch) error {
+func (l Linker[T]) mergeBatch(ctx context.Context, rawCollection *mongo.Collection, mergeGroups [][]string, writes *database.WriteBatch, owners map[string]string) error {
 	primaryRecordsByIdentifier, err := loadLinkerPrimaryRecords[T](ctx, rawCollection, mergeGroups)
 	if err != nil {
 		return fmt.Errorf("batch load %s linker records: %w", l.objectName, err)
@@ -213,7 +189,7 @@ func (l Linker[T]) mergeBatch(ctx context.Context, rawCollection *mongo.Collecti
 		// Filter for manual ones
 		var mergeGroupFiltered []string
 		for _, id := range mergeGroup {
-			if !strings.Contains(id, "travigo-internalmerge-") {
+			if !strings.HasPrefix(id, "travigo-internalmerge-") {
 				mergeGroupFiltered = append(mergeGroupFiltered, id)
 			}
 		}
@@ -240,38 +216,72 @@ func (l Linker[T]) mergeBatch(ctx context.Context, rawCollection *mongo.Collecti
 			}
 		}
 
-		// Sort them by creation date and for now we'll just base it on the oldest record
-		// TODO some actual deep merging
-		sort.SliceStable(primaryRecords, func(i, j int) bool {
-			iTime := primaryRecords[i].GetCreationDateTime()
-			jTime := primaryRecords[j].GetCreationDateTime()
-			return (iTime != time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)) && iTime.Before(jTime)
-		})
-
-		// Create new record
+		var sources []string
 		newRecord := primaryRecords[0]
 		if l.objectName == "stop" {
-			if linkedStop, ok := any(newRecord).(*ctdf.Stop); ok {
-				for _, record := range primaryRecords[1:] {
-					if sourceStop, ok := any(record).(*ctdf.Stop); ok {
-						mergeLinkedStopAccessibility(linkedStop, sourceStop)
+			stops := make([]*ctdf.Stop, 0, len(primaryRecords))
+			for _, r := range primaryRecords {
+				stops = append(stops, any(r).(*ctdf.Stop))
+				sources = append(sources, r.GetPrimaryIdentifier())
+			}
+			for _, id := range mergeGroup {
+				if v, ok := primaryRecordsByIdentifier[id]; ok {
+					stop := any(v).(*ctdf.Stop)
+					for _, alias := range stop.OtherIdentifiers {
+						if !strings.HasPrefix(alias, "travigo-internalmerge-") {
+							mergeGroupFiltered = append(mergeGroupFiltered, alias)
+						}
 					}
 				}
 			}
+			mergeGroupFiltered = uniqueSortedStrings(mergeGroupFiltered)
+			slices.Sort(sources)
+			newRecord = any(mergeStops(stops)).(T)
+		} else {
+			sort.SliceStable(primaryRecords, func(i, j int) bool {
+				a, b := primaryRecords[i].GetCreationDateTime(), primaryRecords[j].GetCreationDateTime()
+				return !a.IsZero() && a.Before(b)
+			})
+			newRecord = primaryRecords[0]
 		}
 
 		// Generate an ID for the record
 		idHasher := sha256.New()
-		newRecord.GenerateDeterministicID(idHasher)
+		if len(sources) > 0 {
+			// A split must not reuse the old group's ID for whichever half
+			// happens to contain its lexicographically first stop.
+			for _, id := range sources {
+				fmt.Fprintf(idHasher, "%d:", len(id))
+				primaryRecordsByIdentifier[id].GenerateDeterministicID(idHasher)
+			}
+		} else {
+			newRecord.GenerateDeterministicID(idHasher)
+		}
 
 		idHash := fmt.Sprintf("%x", idHasher.Sum(nil))[:28]
 		newRecord.SetPrimaryIdentifier(fmt.Sprintf("tmr-%s-%s", l.objectName, idHash))
 
-		newRecord.SetOtherIdentifiers(append(mergeGroupFiltered, newRecord.GetPrimaryIdentifier()))
+		if !slices.Contains(mergeGroupFiltered, newRecord.GetPrimaryIdentifier()) {
+			mergeGroupFiltered = append(mergeGroupFiltered, newRecord.GetPrimaryIdentifier())
+		}
+		newRecord.SetOtherIdentifiers(mergeGroupFiltered)
 
 		// insert new
 		insertModel := mongo.NewInsertOneModel()
-		bsonRep, err := bson.Marshal(newRecord)
+		var document any = newRecord
+		if len(sources) > 0 {
+			for _, id := range sources {
+				owners[id] = newRecord.GetPrimaryIdentifier()
+			}
+			// Missing active means eligible to legacy transfer readers.
+			stop := any(newRecord).(*ctdf.Stop)
+			document = struct {
+				*ctdf.Stop `bson:",inline"`
+				Active     bool
+				Sources    []string `bson:"_linksources"`
+			}{stop, stop.Active, sources}
+		}
+		bsonRep, err := bson.Marshal(document)
 		if err != nil {
 			return fmt.Errorf("encode linked %s: %w", l.objectName, err)
 		}
@@ -418,6 +428,7 @@ func mergeAccessibilityProfile(target, source *ctdf.AccessibilityProfile) *ctdf.
 
 func copyLinkedStopsWithPublicationToken(ctx context.Context, staging *mongo.Collection, destination, token string) error {
 	pipeline := mongo.Pipeline{
+		bson.D{{Key: "$unset", Value: bson.A{"linkservices", "linkparentname"}}},
 		bson.D{{Key: "$set", Value: bson.M{"_linkerpublicationtoken": token}}},
 		bson.D{{Key: "$out", Value: destination}},
 	}
@@ -476,12 +487,7 @@ func (g *identifierGroups) finish() [][]string {
 func loadLinkerPrimaryRecords[T ctdf.LinkableRecord](ctx context.Context, collection *mongo.Collection, groups [][]string) (map[string]T, error) {
 	identifiers := []string{}
 	for _, group := range groups {
-		for _, identifier := range group {
-			if strings.Contains(identifier, "travigo-internalmerge-") {
-				continue
-			}
-			identifiers = append(identifiers, identifier)
-		}
+		identifiers = append(identifiers, group...)
 	}
 
 	recordsByIdentifier := make(map[string]T, len(identifiers))
@@ -512,4 +518,58 @@ func loadLinkerPrimaryRecords[T ctdf.LinkableRecord](ctx context.Context, collec
 	}
 
 	return recordsByIdentifier, nil
+}
+
+func (l Linker[T]) linkGroups(ctx context.Context, rawCollection *mongo.Collection, report *json.Encoder) ([][]string, error) {
+	if report == nil {
+		log.Info().Msg("Fetching aggregate records started")
+	}
+
+	// Get matching records
+	cursor, err := rawCollection.Aggregate(ctx, l.aggregation)
+	if err != nil {
+		return nil, fmt.Errorf("aggregate %s for linking: %w", rawCollection.Name(), err)
+	}
+
+	defer cursor.Close(ctx)
+
+	groups := newIdentifierGroups()
+
+	for cursor.Next(ctx) {
+		var aggregatedRecords struct {
+			Records []struct {
+				PrimaryIdentifier, Dataset string
+				OtherIdentifiers           []string
+			}
+		}
+		err := cursor.Decode(&aggregatedRecords)
+		if err != nil {
+			return nil, fmt.Errorf("decode linked %s group: %w", l.objectName, err)
+		}
+
+		var identifiers []string
+
+		for _, record := range aggregatedRecords.Records {
+			identifiers = append(identifiers, record.PrimaryIdentifier)
+			// Ordinary aliases are output data, not edges. Only curated
+			// markers may refer directly to another feed's primary key.
+			if l.objectName != "stop" || (record.Dataset == "travigo-insert-record" && strings.HasPrefix(record.PrimaryIdentifier, "travigo-internalmerge-")) {
+				identifiers = append(identifiers, record.OtherIdentifiers...)
+			}
+		}
+
+		groups.add(identifiers)
+	}
+
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("iterate linked %s groups: %w", l.objectName, err)
+	}
+	if report == nil {
+		log.Info().Msg("Fetching aggregate records finished")
+	}
+
+	if l.objectName == "stop" {
+		return planStops(ctx, rawCollection, groups.finish(), report)
+	}
+	return groups.finish(), nil
 }

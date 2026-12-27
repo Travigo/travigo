@@ -45,3 +45,11 @@ func testStopPoint(stopType string) *StopPoint {
 		},
 	}
 }
+
+func TestMarkedBusBearing(t *testing.T) {
+	p := testStopPoint("BCT")
+	p.StopClassification.OnStreet.Bus = &BusStopClassification{Bearing: " ne "}
+	if got := p.ToCTDF().Bearing; got != "NE" {
+		t.Fatal(got)
+	}
+}

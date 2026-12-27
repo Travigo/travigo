@@ -44,5 +44,6 @@ func TestBarePlaceSearchIncludesExactStationNames(t *testing.T) {
 	for _, name := range []string{"cambridge rail station", "cambridge station"} {
 		require.Contains(t, string(query), `"PrimaryName.keyword":{"boost":35,"case_insensitive":true,"value":"`+name+`"}`)
 	}
+	require.Contains(t, string(query), "AlternativeNames")
 	require.NotContains(t, string(query), "TransportTypes.keyword")
 }

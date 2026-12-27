@@ -231,6 +231,12 @@ func (orig *StopPoint) ToCTDF() *ctdf.Stop {
 		Active:   strings.EqualFold(orig.Status, "active"),
 		Timezone: "Europe/London",
 	}
+	if bus := orig.StopClassification.OnStreet.Bus; bus != nil {
+		ctdfStop.Bearing = strings.ToUpper(strings.TrimSpace(bus.Bearing))
+	}
+	if stationStopTypes[orig.StopClassification.StopType] {
+		ctdfStop.LocationType = "1"
+	}
 	ctdfStop.Accessibility = orig.StopAccessibility.ToCTDF()
 
 	if orig.AtcoCode != "" {
@@ -247,6 +253,9 @@ func (orig *StopPoint) ToCTDF() *ctdf.Stop {
 	}
 
 	ctdfStop.Associations = make([]*ctdf.Association, 0, len(orig.StopAreas))
+	if orig.NptgLocalityRef != "" {
+		ctdfStop.Associations = append(ctdfStop.Associations, &ctdf.Association{Type: "locality", AssociatedIdentifier: "gb-nptg-" + orig.NptgLocalityRef})
+	}
 	for i := 0; i < len(orig.StopAreas); i++ {
 		stopArea := orig.StopAreas[i]
 

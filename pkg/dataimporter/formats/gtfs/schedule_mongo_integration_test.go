@@ -15,7 +15,8 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
+func scheduleTestDB(t *testing.T) *mongo.Database {
+	t.Helper()
 	uri := os.Getenv("TRAVIGO_TEST_MONGODB_URI")
 	if uri == "" {
 		t.Skip("set TRAVIGO_TEST_MONGODB_URI to run the MongoDB schedule writer integration test")
@@ -41,6 +42,12 @@ func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
 		_ = client.Disconnect(context.Background())
 	})
 
+	return db
+}
+
+func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
+	db := scheduleTestDB(t)
+	ctx := t.Context()
 	datasource := &ctdf.DataSourceReference{OriginalFormat: "gtfs", DatasetID: "gtfs-fixture", Timestamp: "fixture-v1"}
 	trackStore := newJourneyTrackStore(datasets.DataSet{Identifier: "gtfs-fixture"}, datasource)
 	geometry := []ctdf.Location{

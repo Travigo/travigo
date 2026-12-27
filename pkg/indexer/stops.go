@@ -414,6 +414,7 @@ func createStopIndex(ctx context.Context, indexName string) error {
 						}
 					}
 				},
+				"AlternativeNames": {"type":"text"},
 				"PrimaryName": {
 					"type": "text",
 					"fields": {
@@ -630,6 +631,7 @@ func indexStopsFromMongo(ctx context.Context, datasetID string, bulk esutil.Bulk
 				"PrimaryIdentifier": stop.PrimaryIdentifier,
 				"OtherIdentifiers":  stop.OtherIdentifiers,
 				"PrimaryName":       stop.PrimaryName,
+				"AlternativeNames":  stop.AlternativeNames,
 				"Descriptor":        stop.Descriptor,
 				"TransportTypes":    stop.TransportTypes,
 				"Location":          stop.Location,

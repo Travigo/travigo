@@ -101,6 +101,36 @@ Dataset IDs combine the provider ID and dataset ID in the YAML. For example,
 `gb-dft` plus `bods-gtfs-schedule-london` becomes
 `gb-dft-bods-gtfs-schedule-london`.
 
+### Reviewing duplicate stops
+
+Run the read-only report against the configured MongoDB database from the repository root.
+
+```sh
+go run ./cmd/travigo data-linker run --type stop-duplicates > stop-duplicates.jsonl
+jq -c 'select(.Confidence == "high")' stop-duplicates.jsonl
+```
+
+Run the report between imports. It reads `stops_raw` and the merge markers
+already imported, then scans candidates again to report ambiguous groups.
+It skips Redis, YAML insertion, staging, publication and oplog maintenance.
+The regular `data-linker run --type stops` command applies confirmed identifier
+links and high-confidence cross-feed matches. Medium, low and conflicting
+candidates stay separate. An inferred group must pass every pairwise comparison.
+
+The geographic search considers active stops with names and valid coordinates.
+It checks up to 30 m for buses and coaches, 50 m for tram and metro, 200 m
+for rail and 250 m for ferries. Automatic road matches require a separation
+of at most 8 m, matching explicit compass directions, matching normalised names
+and compatible indicators and stands. A shared route or pin alone cannot
+establish road direction. GTFS `direction_id` is local to a route.
+
+Refresh GTFS and NaPTAN inputs to populate the new evidence before evaluating
+coverage. The linker clears search checkpoints for changed stops’ previous
+and current owners. The next normal indexing run rebuilds those datasets.
+If separate stops claim one boarding reference, only its primary owner keeps
+it. The linker withholds references with no clear owner. Historical merged
+IDs follow surviving source stops only while they have a single destination.
+
 ## Build and run locally
 
 Use the Go toolchain declared in [`go.mod`](go.mod), and run commands from the

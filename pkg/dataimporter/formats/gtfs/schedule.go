@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -290,7 +291,33 @@ func importObjectWithFileCleanup[T interface{}](g *Schedule, fileName string, ta
 			// Insert
 			update := bson.M{"$set": parsedObject}
 			unset := bson.M{}
-			if stop, ok := parsedObject.(*ctdf.Stop); ok {
+			if stop, ok := parsedObject.(rawGTFSStop); ok {
+				// The linker uses creation time to break ties between feeds.
+				update["$setOnInsert"] = bson.M{"creationdatetime": stop.ModificationDateTime}
+				if stop.PrimaryName == "" {
+					unset["primaryname"] = ""
+				}
+				if stop.LinkParentName == "" {
+					unset["linkparentname"] = ""
+				}
+				if len(stop.LinkServices) == 0 {
+					unset["linkservices"] = ""
+				}
+				if len(stop.TransportTypes) == 0 {
+					unset["transporttypes"] = ""
+				}
+				if stop.PlatformCode == "" {
+					unset["platformcode"] = ""
+				}
+				if stop.LocationType == "" {
+					unset["locationtype"] = ""
+				}
+				if len(stop.Associations) == 0 {
+					unset["associations"] = ""
+				}
+				if stop.Descriptor == "" {
+					unset["descriptor"] = ""
+				}
 				if stop.WheelchairBoarding == "" {
 					// Clear the raw GTFS value as well as its typed representation.
 					unset["wheelchairboarding"] = ""
@@ -502,6 +529,11 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	g.translationIndex = map[string]string{}
 	if g.fileMap["translations.txt"] != "" {
 		if err := importObject[Translation](g, "translations.txt", "translations", false, func(t Translation) (any, string) {
+			// Record-specific translations must never be used as a
+			// field-value translation for every unnamed stop.
+			if t.RecordID != "" || strings.TrimSpace(t.FieldValue) == "" {
+				return nil, ""
+			}
 			g.translationIndex[t.TableName+"\x00"+t.FieldName+"\x00"+t.Language+"\x00"+t.FieldValue] = t.Translation
 
 			return nil, ""
@@ -557,13 +589,6 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 
 	//// Stops ////
 	// Read the hierarchy first: GTFS does not require parents to precede children.
-	stopTimezones := map[string]Stop{}
-	if err := importObjectKeepingFile[Stop](g, "stops.txt", "stop timezones", false, func(s Stop) (any, string) {
-		stopTimezones[s.ID] = Stop{Parent: s.Parent, Timezone: s.Timezone, Type: s.Type, Wheelchair: s.Wheelchair}
-		return nil, ""
-	}); err != nil {
-		return datasets.DataImportReport{}, fmt.Errorf("read GTFS stop timezones: %w", err)
-	}
 	agencyTimezone := ""
 	if len(g.Agencies) > 0 {
 		agencyTimezone = g.Agencies[0].Timezone
@@ -573,66 +598,21 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	g.stopNames = map[string]string{}
 	g.stopChildren = map[string][]string{}
 	g.fareStopRefs = map[string][]string{}
-	if err := importObject[Stop](g, "stops.txt", "stops_raw", dataset.SupportedObjects.Stops, func(s Stop) (any, string) {
-		timezone := gtfsStopTimezone(s, stopTimezones, agencyTimezone)
-
-		stopID := fmt.Sprintf("%s-stop-%s", dataset.Identifier, s.ID)
-		if s.ZoneID != "" {
-			g.fareStopRefs[s.ZoneID] = append(g.fareStopRefs[s.ZoneID], gtfsStopReference(dataset.Identifier, s.ID))
-		}
-		stopName := g.GetTranslation("stops", "stop_name", "en", s.Name)
-		g.stopNames[s.ID] = stopName
+	evidence := map[string]stopEvidence{}
+	stopTimezones := map[string]Stop{}
+	if err := importObjectKeepingFile[Stop](g, "stops.txt", "stop timezones", false, func(s Stop) (any, string) {
+		stopTimezones[s.ID] = Stop{Parent: s.Parent, Timezone: s.Timezone, Type: s.Type, Wheelchair: s.Wheelchair}
+		g.stopNames[s.ID] = strings.TrimSpace(g.GetTranslation("stops", "stop_name", "en", s.Name))
 		if s.PlatformCode != "" {
 			stopPlatforms[s.ID] = s.PlatformCode
 		}
-		if s.Parent != "" {
-			g.stopChildren[s.Parent] = append(g.stopChildren[s.Parent], s.ID)
-		}
-		ctdfStop := &ctdf.Stop{
-			PrimaryIdentifier:    stopID,
-			OtherIdentifiers:     []string{stopID},
-			CreationDateTime:     time.Now(),
-			ModificationDateTime: time.Now(),
-			DataSource:           datasource,
-			PrimaryName:          stopName,
-			Descriptor:           s.Description,
-			Website:              s.URL,
-			LocationType:         s.Type,
-			PlatformCode:         s.PlatformCode,
-			WheelchairBoarding:   s.Wheelchair,
-			Active:               true,
-			Timezone:             timezone,
-		}
-		if status := gtfsInheritedWheelchairStatus(s.ID, stopTimezones); status != "" {
-			ctdfStop.Accessibility = &ctdf.AccessibilityProfile{WheelchairAccess: status}
-		}
 		if validGTFSCoordinates(s.Longitude, s.Latitude) {
-			ctdfStop.Location = &ctdf.Location{
-				Type:        "Point",
-				Coordinates: []float64{s.Longitude, s.Latitude},
-			}
-			g.stopLocations[s.ID] = *ctdfStop.Location
-		} else {
-			log.Warn().
-				Str("dataset", dataset.Identifier).
-				Str("stop_id", s.ID).
-				Float64("longitude", s.Longitude).
-				Float64("latitude", s.Latitude).
-				Msg("Skipping invalid GTFS stop coordinates")
+			g.stopLocations[s.ID] = ctdf.Location{Type: "Point", Coordinates: []float64{s.Longitude, s.Latitude}}
 		}
-		if s.Parent != "" {
-			ctdfStop.Associations = append(ctdfStop.Associations, &ctdf.Association{Type: "stop_group", AssociatedIdentifier: fmt.Sprintf("%s-stopgroup-%s", dataset.Identifier, s.Parent)})
-		}
-		return ctdfStop, stopID
+		return nil, ""
 	}); err != nil {
-		return datasets.DataImportReport{}, fmt.Errorf("import GTFS stops: %w", err)
+		return datasets.DataImportReport{}, fmt.Errorf("read GTFS stop timezones: %w", err)
 	}
-	if dataset.SupportedObjects.Stops {
-		if err := g.importAccessibilityPathways(dataset, stopTimezones); err != nil {
-			return datasets.DataImportReport{}, fmt.Errorf("import GTFS accessibility pathways: %w", err)
-		}
-	}
-
 	//// Calendars ////
 	g.calendarMapping = map[string]*Calendar{}
 	g.calendarDateMapping = map[string][]*CalendarDate{}
@@ -997,6 +977,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			log.Debug().Str("trip", tripID).Msg("Cannot find journey for this trip")
 			return nil
 		}
+		if dataset.SupportedObjects.Stops {
+			collectStopEvidence(evidence, stopTimezones, stopTimes, g.ctdfServices[trip.RouteID])
+		}
 		if len(stopTimes) > 1 {
 			appendServiceRoute(g.ctdfServices[trip.RouteID], serviceRouteKeys[trip.RouteID], g.stopNames[stopTimes[0].StopID], g.stopNames[stopTimes[len(stopTimes)-1].StopID])
 		}
@@ -1197,6 +1180,59 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 		log.Warn().Str("dataset", dataset.Identifier).Int("rejected_journeys", rejectedJourneys).Msg("GTFS journeys omitted because their times could not be resolved")
 	}
 	log.Info().Msg("Finished Journeys")
+
+	// Write the stops once, after collecting modes from their scheduled calls.
+	if err := importObject[Stop](g, "stops.txt", "stops_raw", dataset.SupportedObjects.Stops, func(s Stop) (any, string) {
+		timezone := gtfsStopTimezone(s, stopTimezones, agencyTimezone)
+
+		stopID := fmt.Sprintf("%s-stop-%s", dataset.Identifier, s.ID)
+		if s.ZoneID != "" {
+			g.fareStopRefs[s.ZoneID] = append(g.fareStopRefs[s.ZoneID], gtfsStopReference(dataset.Identifier, s.ID))
+		}
+		stopName := g.stopNames[s.ID]
+		if s.Parent != "" {
+			g.stopChildren[s.Parent] = append(g.stopChildren[s.Parent], s.ID)
+		}
+		ctdfStop := &ctdf.Stop{
+			PrimaryIdentifier:    stopID,
+			TransportTypes:       evidence[s.ID].modes,
+			OtherIdentifiers:     []string{stopID},
+			ModificationDateTime: time.Now(),
+			DataSource:           datasource,
+			PrimaryName:          stopName,
+			Descriptor:           s.Description,
+			Website:              s.URL,
+			LocationType:         s.Type,
+			PlatformCode:         s.PlatformCode,
+			WheelchairBoarding:   s.Wheelchair,
+			Active:               true,
+			Timezone:             timezone,
+		}
+		if status := gtfsInheritedWheelchairStatus(s.ID, stopTimezones); status != "" {
+			ctdfStop.Accessibility = &ctdf.AccessibilityProfile{WheelchairAccess: status}
+		}
+		if location, ok := g.stopLocations[s.ID]; ok {
+			ctdfStop.Location = &location
+		} else {
+			log.Warn().
+				Str("dataset", dataset.Identifier).
+				Str("stop_id", s.ID).
+				Float64("longitude", s.Longitude).
+				Float64("latitude", s.Latitude).
+				Msg("Skipping invalid GTFS stop coordinates")
+		}
+		if s.Parent != "" {
+			ctdfStop.Associations = append(ctdfStop.Associations, &ctdf.Association{Type: "stop_group", AssociatedIdentifier: fmt.Sprintf("%s-stopgroup-%s", dataset.Identifier, s.Parent)})
+		}
+		return rawGTFSStop{Stop: ctdfStop, LinkServices: evidence[s.ID].services, LinkParentName: g.stopNames[s.Parent]}, stopID
+	}); err != nil {
+		return datasets.DataImportReport{}, fmt.Errorf("import GTFS stops: %w", err)
+	}
+	if dataset.SupportedObjects.Stops {
+		if err := g.importAccessibilityPathways(dataset, stopTimezones); err != nil {
+			return datasets.DataImportReport{}, fmt.Errorf("import GTFS accessibility pathways: %w", err)
+		}
+	}
 
 	// Fares still need route, stop hierarchy, agency and calendar lookups.
 	importedStops, importedServices := len(g.stopLocations), len(g.ctdfServices)
@@ -1469,5 +1505,39 @@ func convertTransferType(value int8) ctdf.StopTransferType {
 		return ctdf.StopTransferTypeInSeat
 	default:
 		return ctdf.StopTransferTypeRecommended
+	}
+}
+
+// LinkServices is only used when comparing raw stops.
+type rawGTFSStop struct {
+	*ctdf.Stop     `bson:",inline"`
+	LinkServices   []string `bson:",omitempty"`
+	LinkParentName string   `bson:",omitempty"`
+}
+
+// A route label is supporting evidence only. Never equate direction_id across feeds.
+type stopEvidence struct {
+	modes    []ctdf.TransportType
+	services []string
+}
+
+func collectStopEvidence(out map[string]stopEvidence, stops map[string]Stop, calls []StopTime, service *ctdf.Service) {
+	for _, call := range calls {
+		for _, id := range []string{call.StopID, stops[call.StopID].Parent} {
+			if id == "" {
+				continue
+			}
+			e := out[id]
+			if !slices.Contains(e.modes, service.TransportType) {
+				e.modes = append(e.modes, service.TransportType)
+				slices.Sort(e.modes)
+			}
+			if label := service.ServiceName; label != "" && (len(e.services) < 8 || label < e.services[7]) && !slices.Contains(e.services, label) {
+				e.services = append(e.services, label)
+				slices.Sort(e.services)
+				e.services = e.services[:min(8, len(e.services))]
+			}
+			out[id] = e
+		}
 	}
 }

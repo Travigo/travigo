@@ -28,6 +28,7 @@ func stopSearchQuery(name string, modes []string, country string) fiber.Map {
 		boost := []int{50, 35, 12}[i]
 		matches = append(matches,
 			exactName(n, boost),
+			fiber.Map{"match_phrase_prefix": fiber.Map{"AlternativeNames": fiber.Map{"query": n}}},
 			fiber.Map{"match_phrase_prefix": fiber.Map{"PrimaryName.search_as_you_type": fiber.Map{"query": n, "boost": len(names) - i}}},
 		)
 	}

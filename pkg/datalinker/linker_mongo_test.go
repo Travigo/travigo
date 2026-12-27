@@ -33,6 +33,12 @@ func TestLinkerStagedBatches(t *testing.T) {
 		}
 		client.Disconnect(ctx)
 	}()
+	t.Run("duplicate discovery", func(t *testing.T) { testDuplicateDiscovery(t, db) })
+	t.Run("manual merge", func(t *testing.T) { testManualStopMerge(t, db) })
+	t.Run("boarding ownership", func(t *testing.T) { testBoardingOwnership(t, db) })
+	t.Run("refresh and retirement", func(t *testing.T) { testStopPublication(t, db) })
+	t.Run("historical source sets", func(t *testing.T) { testHistoricalSourceSets(t, db) })
+	t.Run("inactive merged stop", func(t *testing.T) { testInactiveMerge(t, db) })
 	seed := func(name string, records []any) (*mongo.Collection, *mongo.Collection) {
 		raw, stage := db.Collection(name+"_raw"), db.Collection(name+"_staging")
 		for _, c := range []*mongo.Collection{raw, stage} {

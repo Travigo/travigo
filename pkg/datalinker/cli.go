@@ -107,7 +107,7 @@ func RegisterCLI() *cli.Command {
 				Flags: []cli.Flag{
 					&cli.StringFlag{
 						Name:     "type",
-						Usage:    "Type of the dataset",
+						Usage:    "stops, stop-duplicates (read-only JSON lines), stop-transfers, services or journeys",
 						Required: true,
 					},
 					&cli.IntFlag{
@@ -166,6 +166,9 @@ func RegisterCLI() *cli.Command {
 
 					if err := database.Connect(); err != nil {
 						return err
+					}
+					if dataType == "stop-duplicates" {
+						return reportStopDuplicates(c.Context, database.GetCollection("stops_raw"), c.App.Writer)
 					}
 					if err := redis_client.Connect(); err != nil {
 						log.Fatal().Err(err).Msg("Failed to connect to Redis")
@@ -236,24 +239,16 @@ func runStopServicesCommand(c *cli.Context, run func(context.Context, *mongo.Dat
 }
 
 func stopLinkPipeline() mongo.Pipeline {
+	// Include authoritative primary IDs even when a feed omits them from
+	// its aliases. Deduplicate before unwinding to avoid self-matches.
+	ids := bson.M{"$setUnion": bson.A{
+		bson.M{"$ifNull": bson.A{"$otheridentifiers", bson.A{}}},
+		bson.A{"$primaryidentifier"},
+	}}
 	return append(mongo.Pipeline{
-		bson.D{{Key: "$addFields", Value: bson.D{{Key: "otheridentifier", Value: "$otheridentifiers"}}}},
-		bson.D{{Key: "$unwind", Value: bson.D{{Key: "path", Value: "$otheridentifier"}}}},
-		bson.D{
-			{
-				Key: "$match",
-				Value: bson.M{
-					"$or": bson.A{
-						// Identical values of these we will be merging by
-						bson.M{"otheridentifier": bson.M{"$regex": "^gb-crs-"}},
-						bson.M{"otheridentifier": bson.M{"$regex": "^gb-tiploc-"}},
-						bson.M{"otheridentifier": bson.M{"$regex": "^gb-stanox-"}},
-						bson.M{"otheridentifier": bson.M{"$regex": "^gb-atco-"}},
-						bson.M{"otheridentifier": bson.M{"$regex": "^travigo-internalmerge-"}},
-					},
-				},
-			},
-		},
+		{{Key: "$set", Value: bson.M{"otheridentifier": ids}}},
+		{{Key: "$unwind", Value: "$otheridentifier"}},
+		{{Key: "$match", Value: bson.M{"otheridentifier": bson.M{"$regex": "^(gb-(crs|tiploc|stanox|atco)|travigo-internalmerge)-[^[:space:]]"}}}},
 	}, identifierGroupStages("$otheridentifier")...)
 }
 
@@ -283,14 +278,21 @@ func serviceLinkPipeline() mongo.Pipeline {
 // The grouping stage needs only identifiers. Full documents are read for
 // one batch of connected groups at a time after the aggregation completes.
 func identifierGroupStages(key string) mongo.Pipeline {
-	fields := bson.D{{Key: "primaryidentifier", Value: "$primaryidentifier"}, {Key: "otheridentifiers", Value: "$otheridentifiers"}}
+	fields := bson.M{"primaryidentifier": "$primaryidentifier", "otheridentifiers": "$otheridentifiers"}
+	match := bson.M{"count": bson.M{"$gt": 1}}
+	if key == "$otheridentifier" {
+		fields["dataset"] = "$datasource.datasetid"
+		// A curated marker can directly list two unrelated GTFS keys.
+		marker := bson.M{"dataset": "travigo-insert-record", "primaryidentifier": bson.M{"$regex": "^travigo-internalmerge-"}}
+		match = bson.M{"$or": bson.A{match, bson.M{"records": bson.M{"$elemMatch": marker}}}}
+	}
 	return mongo.Pipeline{
 		bson.D{{Key: "$group", Value: bson.D{
 			{Key: "_id", Value: key},
 			{Key: "count", Value: bson.D{{Key: "$sum", Value: 1}}},
 			{Key: "records", Value: bson.D{{Key: "$push", Value: fields}}},
 		}}},
-		bson.D{{Key: "$match", Value: bson.D{{Key: "count", Value: bson.D{{Key: "$gt", Value: 1}}}}}},
+		bson.D{{Key: "$match", Value: match}},
 		bson.D{{Key: "$sort", Value: bson.D{{Key: "count", Value: -1}}}},
 	}
 }

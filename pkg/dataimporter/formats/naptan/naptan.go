@@ -42,13 +42,39 @@ type NaPTAN struct {
 	StopAreas  []*StopArea
 }
 
-func naptanStopUpdate(stop *ctdf.Stop, clearEmptyPlatforms bool) bson.M {
+func naptanStopUpdate(stop *ctdf.Stop) bson.M {
 	update := bson.M{"$set": stop}
 	unset := bson.M{}
+	// BSON omitempty would otherwise retain the previous active flag and
+	// direction indicator. Explicit false also excludes inactive transfers.
+	if !stop.Active {
+		update["$set"] = struct {
+			*ctdf.Stop `bson:",inline"`
+			Active     bool
+		}{stop, false}
+	}
+	if stop.Descriptor == "" {
+		unset["descriptor"] = ""
+	}
+	if stop.PrimaryName == "" {
+		unset["primaryname"] = ""
+	}
+	if len(stop.TransportTypes) == 0 {
+		unset["transporttypes"] = ""
+	}
+	if len(stop.Associations) == 0 {
+		unset["associations"] = ""
+	}
+	if stop.Bearing == "" {
+		unset["bearing"] = ""
+	}
+	if stop.LocationType == "" {
+		unset["locationtype"] = ""
+	}
 	if stop.Accessibility == nil {
 		unset["accessibility"] = ""
 	}
-	if clearEmptyPlatforms && len(stop.Platforms) == 0 {
+	if len(stop.Platforms) == 0 {
 		unset["platforms"] = ""
 	}
 	if len(unset) > 0 {
@@ -192,7 +218,7 @@ func (naptanDoc *NaPTAN) importWithWriters(ctx context.Context, dataset datasets
 			}
 			operations = append(operations, mongo.NewUpdateOneModel().
 				SetFilter(bson.M{"primaryidentifier": stop.PrimaryIdentifier}).
-				SetUpdate(naptanStopUpdate(stop, false)).SetUpsert(true))
+				SetUpdate(naptanStopUpdate(stop)).SetUpsert(true))
 		}
 		return operations
 	})
@@ -219,7 +245,7 @@ func (naptanDoc *NaPTAN) importWithWriters(ctx context.Context, dataset datasets
 			}
 			operations = append(operations, mongo.NewUpdateOneModel().
 				SetFilter(bson.M{"primaryidentifier": station.PrimaryIdentifier}).
-				SetUpdate(naptanStopUpdate(station, true)).SetUpsert(true))
+				SetUpdate(naptanStopUpdate(station)).SetUpsert(true))
 		}
 		return operations
 	})
