@@ -1,0 +1,59 @@
+identifier: jp-wakayama-bus-vision
+region: jp
+# CC BY 4.0
+provider:
+  name: Bus-Vision Wakayama
+  website: "https://loc.bus-vision.jp/wakayama/view/opendataWaka.html"
+datasets:
+
+# 和歌山バス
+- identifier: schedule-wakayama-bus
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs/wakayama/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-wakayama-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayama_trip_update.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-wakayama-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayama_vpos_update.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-wakayama-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayama_alrt_update.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 和歌山バス那賀
+- identifier: schedule-wakayama-bus-naga
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/wakayamabusnaga/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-wakayama-bus-naga
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayamabusnaga_trip_update_v2.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus-naga
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-wakayama-bus-naga
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayamabusnaga_vpos_update_v2.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus-naga
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-wakayama-bus-naga
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/wakayamabusnaga_alrt_update_v2.bin"
+  linkeddataset: jp-wakayama-bus-vision-schedule-wakayama-bus-naga
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

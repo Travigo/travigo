@@ -1,0 +1,307 @@
+identifier: jp-hiroshima-bus
+region: jp
+# CC0
+provider:
+  name: Hiroshima Bus Association
+  website: "https://www.bus-kyo.or.jp/gtfs-open-data"
+datasets:
+
+# 広島電鉄
+- identifier: schedule-hiroden
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/8/current_data.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-hiroden
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/8/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroden
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-hiroden
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/8/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroden
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-hiroden
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/8/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroden
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 広島交通
+- identifier: schedule-hiroshima-kotsu
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/10/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-hiroshima-kotsu
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/10/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroshima-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-hiroshima-kotsu
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/10/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroshima-kotsu
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-hiroshima-kotsu
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/10/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-hiroshima-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 備北交通
+- identifier: schedule-bihoku
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/12/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-bihoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/12/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bihoku
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-bihoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/12/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bihoku
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-bihoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/12/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bihoku
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# ボンバス
+- identifier: schedule-bon-bus
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/13/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-bon-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/13/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bon-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-bon-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/13/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bon-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-bon-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/13/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-bon-bus
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# フォーブル
+- identifier: schedule-forble
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/14/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-forble
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/14/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-forble
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-forble
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/14/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-forble
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-forble
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/14/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-forble
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# ＪＲバス中国
+- identifier: schedule-jr-bus-chugoku
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/15/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-jr-bus-chugoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/15/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-jr-bus-chugoku
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-jr-bus-chugoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/15/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-jr-bus-chugoku
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-jr-bus-chugoku
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/15/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-jr-bus-chugoku
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# ささき観光
+- identifier: schedule-ono-heart-bus
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/17/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-ono-heart-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/17/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ono-heart-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-ono-heart-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/17/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ono-heart-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-ono-heart-bus
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/17/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ono-heart-bus
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 呉市
+- identifier: schedule-kure
+  format: gtfs-schedule
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/static/18/current_data.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-kure
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/18/trip_updates.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-kure
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-kure
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/18/vehicle_position.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-kure
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-kure
+  format: gtfs-realtime
+  source: "https://ajt-mobusta-gtfs.mcapps.jp/realtime/18/alerts.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-kure
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 江田島バス
+# Etajima publishes trip updates only.
+- identifier: schedule-etajima
+  format: gtfs-schedule
+  source: "https://gtfs-st.busit.jp/api/etajimabus"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-etajima
+  format: gtfs-realtime
+  source: "https://gtfs-rt.busit.jp/api/Etajimabus/TripUpdates"
+  linkeddataset: jp-hiroshima-bus-schedule-etajima
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+
+# 中国バス
+- identifier: schedule-chugoku-bus
+  format: gtfs-schedule
+  source: "https://bus-vision.jp/gtfs_v2/chugokubus/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-chugoku-bus
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/chugokubus_trip_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-chugoku-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-chugoku-bus
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/chugokubus_vpos_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-chugoku-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-chugoku-bus
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/chugokubus_alrt_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-chugoku-bus
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 鞆鉄道
+- identifier: schedule-tomotetsu
+  format: gtfs-schedule
+  source: "https://bus-vision.jp/gtfs_v2/tomotetsubus/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-tomotetsu
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/tomotetsubus_trip_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-tomotetsu
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-tomotetsu
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/tomotetsubus_vpos_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-tomotetsu
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-tomotetsu
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/tomotetsubus_alrt_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-tomotetsu
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 井笠バスカンパニー
+- identifier: schedule-ikasa
+  format: gtfs-schedule
+  source: "https://bus-vision.jp/gtfs_v2/ikasabus/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-ikasa
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/ikasabus_trip_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ikasa
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-ikasa
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/ikasabus_vpos_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ikasa
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-ikasa
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/ikasabus_alrt_update_v2.bin"
+  linkeddataset: jp-hiroshima-bus-schedule-ikasa
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

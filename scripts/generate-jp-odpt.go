@@ -347,7 +347,7 @@ func generate(organizations []catalogOrganization, curated curation) ([]byte, ge
 				consumed[identifier] = true
 			} else {
 				if gtfsjp.HasPublisher(organization.NameJA, firstNonempty(organization.URLJA, organization.URLEN)) {
-					return nil, stats, fmt.Errorf("new ODPT schedule %s may overlap GTFS Data Repository publisher %s; review calls and times", key, organization.NameJA)
+					return nil, stats, fmt.Errorf("new ODPT schedule %s may overlap an existing Japanese feed for %s; review calls and times", key, organization.NameJA)
 				}
 				identifier = uniqueID(defaultScheduleID(organization, dataset), key, usedIDs)
 			}

@@ -59,3 +59,34 @@ Run `go run ./scripts/generate-jp-odpt.go -gtfs-data` to regenerate the reviewed
 supplement. Run without flags to refresh ODPT. Either generator stops on a
 potential cross-directory conflict involving a new selection. For offline use,
 supply `-catalog-json` for ODPT and `-gtfs-data-json` for the repository.
+
+### Regional feeds
+
+The four regional files are maintained separately. Use archives published
+by the operator, its transport association or its designated tracking system.
+Check the operator's own site or the authority's passenger information before
+adding a vendor-hosted feed. Record the agency names and website domains in
+`regionalOperators` in `scripts/internal/gtfsjp/selection.go` so both directory
+generators can flag future overlaps. A shared website can cover distinct routes.
+
+* [Hiroshima Bus Association](https://www.bus-kyo.or.jp/gtfs-open-data)
+  publishes CC0 feeds. Use the current schedule where separate future and
+  current archives are available. Etajima provides trip updates only.
+* [Okayama Bus-Vision](https://loc.bus-vision.jp/ryobi/view/opendata.html)
+  provides data for [Ryobi](https://www.ryobi-holdings.jp/bus/),
+  [Okaden Bus](https://www.okayama-kido.co.jp/bus/),
+  [Hakko](https://megurin-okayama.com/) and the
+  [Okaden tram](https://www.okayama-kido.co.jp/tramway/). The tram feeds
+  are marked as a test service.
+* [Wakayama Bus-Vision](https://loc.bus-vision.jp/wakayama/view/opendataWaka.html)
+  covers [Wakayama Bus](https://www.wakayamabus.co.jp/) and
+  [Wakayama Bus Naga](https://wakayamabusnaga.com/).
+* [Toki Liner](https://loc.bus-vision.jp/toki-liner/view/opendataNiigata.html)
+  covers the Niigata express services of [Niigata Kotsu](https://www.niigata-kotsu.co.jp/),
+  [Echigo Kotsu](http://www.echigo-kotsu.co.jp/),
+  [Kubiki Jidosha](https://www.marukei-g.com/publics/index/61/) and
+  [IK Alliance](https://www.izumi-group.jp/expressbus_kennai/).
+
+The three Bus-Vision portals publish under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Keep the source page in the provider record and preserve each operator's
+website from `agency.txt` for attribution.

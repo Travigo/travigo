@@ -1,0 +1,94 @@
+identifier: jp-okayama-bus-vision
+region: jp
+# CC BY 4.0
+provider:
+  name: Bus-Vision Okayama
+  website: "https://loc.bus-vision.jp/ryobi/view/opendata.html"
+datasets:
+
+# 両備バス
+- identifier: schedule-ryobi
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs/ryobi/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-ryobi
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/ryobi_trip_update.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-ryobi
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-ryobi
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/ryobi_vpos_update.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-ryobi
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 岡山電気軌道(バス)
+- identifier: schedule-okaden-bus
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs/okaden/gtfsFeed"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-okaden-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/okaden_trip_update.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-okaden-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-okaden-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/okaden_vpos_update.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-okaden-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 八晃運輸
+- identifier: schedule-hakko
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/hakkou/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-hakko
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/hakkou_trip_update_v2.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-hakko
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-hakko
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/hakkou_vpos_update_v2.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-hakko
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-hakko
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/hakkou_alrt_update_v2.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-hakko
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 岡山電気軌道株式会社
+# The operator publishes the tram schedule and realtime feeds as a pilot.
+- identifier: schedule-okaden-tram
+  format: gtfs-schedule
+  source: "https://okdweb.jcld.jp/gtfs/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-okaden-tram
+  format: gtfs-realtime
+  source: "https://okdweb.jcld.jp/gtfs/realtime/trip_update.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-okaden-tram
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-okaden-tram
+  format: gtfs-realtime
+  source: "https://okdweb.jcld.jp/gtfs/realtime/vehicle_position.bin"
+  linkeddataset: jp-okayama-bus-vision-schedule-okaden-tram
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}

@@ -62,9 +62,14 @@ datasets:
 	for _, f := range c.Body {
 		key := f.key()
 		item, selected := reviewed[key]
-		conflict := names[publisherKey(f.Publisher)]
-		if conflict == "" {
-			conflict = sites[host(f.Website)]
+		name, domain := publisherKey(f.Publisher), host(f.Website)
+		conflict := ""
+		if regionalMatch(name, domain) {
+			conflict = "regional feed"
+		} else if names[name] != "" {
+			conflict = "ODPT " + names[name]
+		} else if sites[domain] != "" {
+			conflict = "ODPT " + sites[domain]
 		}
 		if list {
 			status := "candidate"
@@ -72,7 +77,7 @@ datasets:
 				status = "selected"
 			}
 			if conflict != "" {
-				status = "review ODPT " + conflict
+				status = "review " + conflict
 			}
 			if f.Discontinued {
 				status = "discontinued"
@@ -84,9 +89,9 @@ datasets:
 			continue
 		}
 		if conflict != "" {
-			return nil, fmt.Errorf("%s may overlap ODPT publisher %s; compare route calls and times before adding", key, conflict)
+			return nil, fmt.Errorf("%s may overlap %s; compare route calls and times before adding", key, conflict)
 		}
-		if f.Discontinued || f.Publisher != item.publisher || host(f.Website) != item.domain || seen[item.slug] {
+		if f.Discontinued || f.Publisher != item.publisher || domain != item.domain || seen[item.slug] {
 			return nil, fmt.Errorf("review discontinued, changed or duplicate feed %s", key)
 		}
 		switch f.License {

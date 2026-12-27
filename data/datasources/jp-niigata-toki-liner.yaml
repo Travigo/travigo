@@ -1,0 +1,111 @@
+identifier: jp-niigata-toki-liner
+region: jp
+# CC BY 4.0
+provider:
+  name: Toki Liner (Bus-Vision)
+  website: "https://loc.bus-vision.jp/toki-liner/view/opendataNiigata.html"
+datasets:
+
+# 新潟交通(株)
+- identifier: schedule-niigata-kotsu
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/niigatakotsu/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-niigata-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/niigatakotsu_trip_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-niigata-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-niigata-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/niigatakotsu_vpos_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-niigata-kotsu
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-niigata-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/niigatakotsu_alrt_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-niigata-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 越後交通(株)
+- identifier: schedule-echigo-kotsu
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/echigokotsu/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-echigo-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/echigokotsu_trip_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-echigo-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-echigo-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/echigokotsu_vpos_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-echigo-kotsu
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-echigo-kotsu
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/echigokotsu_alrt_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-echigo-kotsu
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 頸城自動車(株)
+- identifier: schedule-kubiki
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/kubikijidosha/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-kubiki
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/kubikijidosha_trip_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-kubiki
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-kubiki
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/kubikijidosha_vpos_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-kubiki
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-kubiki
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/kubikijidosha_alrt_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-kubiki
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# アイ・ケーアライアンス(株)
+- identifier: schedule-ik-alliance
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/ikalliance/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-ik-alliance
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/ikalliance_trip_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-ik-alliance
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-ik-alliance
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/ikalliance_vpos_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-ik-alliance
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-ik-alliance
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/ikalliance_alrt_update_v2.bin"
+  linkeddataset: jp-niigata-toki-liner-schedule-ik-alliance
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

@@ -43,6 +43,17 @@ func TestReviewedFeeds(t *testing.T) {
 	}
 }
 
+func TestRegionalOperatorOverlap(t *testing.T) {
+	if !HasPublisher("新潟交通(株)", "") || !HasPublisher("other", "https://www.hiroden.co.jp/bus/") {
+		t.Fatal("ODPT must check regional operator names and websites")
+	}
+	c := reviewedCatalog()
+	c.Body[0].Website = "https://www.okayama-kido.co.jp/tramway/"
+	if b, err := c.Generate(map[string]string{"other": ""}, false); err == nil || !strings.Contains(err.Error(), "regional feed") || b != nil {
+		t.Fatalf("expected regional overlap to block generation, got %v", err)
+	}
+}
+
 func TestReviewBeforeRegenerating(t *testing.T) {
 	if !HasPublisher("株式会社 富山地方鉄道", "") || !HasPublisher("other", "https://www.chitetsu.co.jp/") || HasPublisher("other", "") {
 		t.Fatal("ODPT publisher check")
