@@ -1,0 +1,16 @@
+identifier: id-transjakarta
+region: id
+# CC BY 4.0, PT Transportasi Jakarta. https://ppid.transjakarta.co.id/informasi/berkala
+provider:
+  name: TransJakarta
+  website: "https://transjakarta.co.id/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.transjakarta.co.id/files/file_gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

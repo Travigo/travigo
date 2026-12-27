@@ -179,6 +179,12 @@ func readGTFSRows[T any](filePath, fileName string, visit func(T) error) error {
 		return err
 	}
 
+	// Nagano uses literal quotes inside unquoted translation text. Keep
+	// strict parsing for identifiers, timetable data and fare tables.
+	if fileName == "translations.txt" {
+		decoder.reader.LazyQuotes = true
+	}
+
 	for {
 		v, err := decoder.Read()
 		if err == io.EOF {

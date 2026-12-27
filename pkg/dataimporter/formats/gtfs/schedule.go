@@ -483,6 +483,16 @@ func (g *Schedule) hasCalendar() bool {
 }
 
 func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
+	// Correct single-mode feeds with mislabelled route_type before service
+	// identifiers and merge groups are derived from the transport type.
+	var routeTypeOverride ctdf.TransportType
+	if raw, ok := dataset.CustomConfig["routetypeoverride"]; ok {
+		code, err := strconv.Atoi(raw)
+		if err != nil || convertTransportType(code) == ctdf.TransportTypeUnknown {
+			return datasets.DataImportReport{}, fmt.Errorf("invalid GTFS routetypeoverride %q", raw)
+		}
+		routeTypeOverride = convertTransportType(code)
+	}
 	if dataset.SupportedObjects.Journeys && !g.hasCalendar() {
 		return datasets.DataImportReport{}, fmt.Errorf("%w: missing both calendar.txt and calendar_dates.txt", ErrInvalidSchedule)
 	}
@@ -745,6 +755,9 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			TransportType:        convertTransportType(r.Type),
 		}
 
+		if routeTypeOverride != "" {
+			ctdfService.TransportType = routeTypeOverride
+		}
 		g.ctdfServices[r.ID] = ctdfService
 
 		return ctdfService, serviceID

@@ -1,0 +1,15 @@
+identifier: th-namtang
+region: th
+provider:
+  name: Office of Transport and Traffic Policy and Planning (Namtang)
+  website: "https://namtang-api.otp.go.th/opendata"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://namtang-api.otp.go.th/download/namtang-gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

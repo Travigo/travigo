@@ -33,6 +33,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/travigo/travigo/scripts/internal/gtfsjp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -151,18 +152,45 @@ type generationStats struct {
 
 func main() {
 	catalogJSON := flag.String("catalog-json", "", "read a saved ODPT resource index instead of fetching it")
-	output := flag.String("output", outPath, "generated YAML output path")
+	repository := flag.Bool("gtfs-data", false, "generate the reviewed GTFS Data Repository supplement")
+	repositoryJSON := flag.String("gtfs-data-json", "", "saved GTFS Data Repository catalogue")
+	list := flag.Bool("list", false, "list Japanese repository feeds and possible ODPT overlaps")
+	output := flag.String("output", "", "generated YAML output path")
 	flag.Parse()
 
 	root, err := repositoryRoot()
 	check(err)
+	organizations, err := readCatalog(*catalogJSON, root)
+	check(err)
 	outFile := *output
+	if outFile == "" {
+		outFile = outPath
+		if *repository {
+			outFile = "data/datasources/jp-gtfs-data.yaml"
+		}
+	}
 	if !filepath.IsAbs(outFile) {
 		outFile = filepath.Join(root, outFile)
 	}
+	if *repository || *list {
+		body, err := readIndex(*repositoryJSON, root, gtfsjp.CatalogURL)
+		check(err)
+		var catalog gtfsjp.Catalog
+		check(json.Unmarshal(body, &catalog))
+		publishers := map[string]string{}
+		for _, org := range organizations {
+			publishers[org.NameJA] = firstNonempty(org.URLJA, org.URLEN)
+		}
+		data, err := catalog.Generate(publishers, *list)
+		check(err)
+		if *list {
+			return
+		}
+		check(os.WriteFile(outFile, data, 0o644))
+		fmt.Println("Wrote", outFile)
+		return
+	}
 	curated, err := readCuration(outFile)
-	check(err)
-	organizations, err := readCatalog(*catalogJSON, root)
 	check(err)
 	generated, stats, err := generate(organizations, curated)
 	check(err)
@@ -188,7 +216,7 @@ func repositoryRoot() (string, error) {
 	return filepath.Dir(filepath.Dir(file)), nil
 }
 
-func readCatalog(inputPath, root string) ([]catalogOrganization, error) {
+func readIndex(inputPath, root, catalogURL string) ([]byte, error) {
 	var body []byte
 	var err error
 	if inputPath != "" {
@@ -214,6 +242,14 @@ func readCatalog(inputPath, root string) ([]catalogOrganization, error) {
 		}
 		body, err = io.ReadAll(response.Body)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func readCatalog(inputPath, root string) ([]catalogOrganization, error) {
+	body, err := readIndex(inputPath, root, catalogURL)
 	if err != nil {
 		return nil, err
 	}
@@ -310,6 +346,9 @@ func generate(organizations []catalogOrganization, curated curation) ([]byte, ge
 				order = old.order
 				consumed[identifier] = true
 			} else {
+				if gtfsjp.HasPublisher(organization.NameJA, firstNonempty(organization.URLJA, organization.URLEN)) {
+					return nil, stats, fmt.Errorf("new ODPT schedule %s may overlap GTFS Data Repository publisher %s; review calls and times", key, organization.NameJA)
+				}
 				identifier = uniqueID(defaultScheduleID(organization, dataset), key, usedIDs)
 			}
 			usedIDs[identifier] = true
