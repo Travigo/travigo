@@ -20,6 +20,27 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 淡路市 — 淡路ジェノバライン明石岩屋航路 (CC BY 2.1 JP)
+- identifier: schedule-awaji-jenova
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/awajicity/feeds/awaji-jenova-line-akashi-iwaya/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 千曲バス株式会社 — 路線バス (CC BY 4.0)
+- identifier: schedule-chikuma
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chikuma-bus/feeds/rosenbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 知多乗合（知多バス） — 知多バス (CC BY 4.0)
+- identifier: schedule-chita-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chitabus/feeds/chitabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 知多市 — 知多市コミュニティバス「あいあいバス」 (CC BY 4.0)
 - identifier: schedule-chita
   format: gtfs-schedule
@@ -174,6 +195,20 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# JR東日本盛岡支社 — JR津軽線代行バス（蟹田駅～三厩体育館） (CC BY 4.0)
+- identifier: schedule-jr-east-tsugaru-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/jr-east-morioka/feeds/JR-east_tsugaruline/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# JR東日本盛岡支社 — わんタク定時便 (CC BY 4.0)
+- identifier: schedule-jr-east-wan-taxi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/jr-east-morioka/feeds/JReast_wandotaxi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 加越能バス — 加越能バス（一般路線） (CC0 1.0)
 - identifier: schedule-kaetsuno-local
   format: gtfs-schedule
@@ -213,6 +248,27 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 株式会社高知駅前観光 — 高速バス (CC BY 4.0)
+- identifier: schedule-kochi-ekimae-express
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kochi-ekimae-kanko/feeds/GTFS-Ekimae_Expressbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 琴参バス株式会社 — 丸亀コミュニティバス (CC BY 4.0)
+- identifier: schedule-kotosan-marugame
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kotosan/feeds/marugame-community/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 琴参バス株式会社 — 坂出路線 (CC BY 4.0)
+- identifier: schedule-kotosan-sakaide
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kotosan/feeds/sakaide-local/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 熊本バス — 熊本バス (CC BY 4.0)
 - identifier: schedule-kumamoto-bus
@@ -306,6 +362,27 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 熊野御坊南海バス株式会社 — 熊野御坊南海バス 御坊エリア (CC BY 4.0)
+- identifier: schedule-kumano-gobo-gobo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kumanogobobus/feeds/kumanogobobus_gobo/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 熊野御坊南海バス株式会社 — 熊野御坊南海バス 熊野エリア (CC BY 4.0)
+- identifier: schedule-kumano-gobo-kumano
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kumanogobobus/feeds/kumanogobobus_kumano/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 草軽交通株式会社 — 軽井沢草津長野原草津口バス (CC BY 4.0)
+- identifier: schedule-kusakaru
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kusakarukotsu/feeds/kusakarubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 万葉線 — 万葉線 (CC0 1.0)
 - identifier: schedule-manyosen
   format: gtfs-schedule
@@ -325,6 +402,20 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 名鉄海上観光船株式会社 — 高速船 (CC BY 4.0)
+- identifier: schedule-meitetsu-marine
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/meikaijo/feeds/ship/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 明光バス株式会社 — 明光バス (CC BY 4.0)
+- identifier: schedule-meiko
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/meikobus/feeds/meikobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 三重交通 — 中勢営業所 (CC BY 4.0)
 - identifier: schedule-mie-chusei
@@ -534,6 +625,48 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 宗像市 — 宗像市営渡船地島航路 (CC BY 4.0)
+- identifier: schedule-munakata-jinoshima-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MunakataCityJinoshimaFerry/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宗像市 — 宗像市営渡船大島航路 (CC BY 4.0)
+- identifier: schedule-munakata-oshima-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MunakataCityOshimaFerry/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長電バス株式会社 — 長電バス急行 (CC BY 4.0)
+- identifier: schedule-nagaden-express
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagadenbus/feeds/nagadenbus-exp/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長電バス株式会社 — 長電バス飯綱営業所管内 (CC BY 4.0)
+- identifier: schedule-nagaden-iizuna
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagadenbus/feeds/nagadenbus-iizuna/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長電バス株式会社 — 長電バス長野営業所管内 (CC BY 4.0)
+- identifier: schedule-nagaden-nagano
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagadenbus/feeds/nagadenbus-nagano/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長電バス株式会社 — 長電バス中野３路線 (CC BY 4.0)
+- identifier: schedule-nagaden-nakano
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagadenbus/feeds/nagadenbus-nakano/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 長野市 — 長野市営バス・循環バス（RT対応） (CC BY 4.0)
 - identifier: schedule-nagano
   format: gtfs-schedule
@@ -600,6 +733,41 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 鳴門市 — 鳴門市営渡船 (CC BY 4.0)
+- identifier: schedule-naruto-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/narutocity/feeds/narutocitytosen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 根室交通株式会社 — 根室交通株式会社 (CC0 1.0)
+- identifier: schedule-nemuro-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nemurokotsu/feeds/nemurobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西尾市 — 佐久島渡船 (CC0 1.0)
+- identifier: schedule-sakushima-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishiocity/feeds/tosen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 濃飛乗合自動車（濃飛バス） — 濃飛バス（一般路線） (CC BY 4.0)
+- identifier: schedule-nohi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nouhibus/feeds/nouhibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 濃飛乗合自動車（濃飛バス） — 飛騨高山周遊バス (CC BY 4.0)
+- identifier: schedule-takayama-loop
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nouhibus/feeds/takayama_shuyu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 入善町 — のらんマイ・カー (CC0 1.0)
 - identifier: schedule-nyuzen
   format: gtfs-schedule
@@ -619,6 +787,27 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 南海りんかんバス株式会社 — 南海りんかんバス橋本・林間田園都市エリア (CC BY 4.0)
+- identifier: schedule-rinkan-hashimoto
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/rinkan/feeds/hashimoto-rinkandenentoshi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南海りんかんバス株式会社 — 南海りんかんバス高野山エリア (CC BY 4.0)
+- identifier: schedule-rinkan-koyasan
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/rinkan/feeds/koyasan/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 龍神自動車株式会社 — 龍神自動車 (CC BY 4.0)
+- identifier: schedule-ryujin
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ryujinbus/feeds/ryujinbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 産交バス — 産交バス (CC BY 4.0)
 - identifier: schedule-sanko-bus
@@ -645,6 +834,41 @@ datasets:
   linkeddataset: jp-gtfs-data-schedule-sanko-bus
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
+
+# 西讃観光 — 西讃観光（高松空港リムジンバス） (CC BY 4.0)
+- identifier: schedule-takamatsu-airport-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/seisan-kanko/feeds/seisankanko_limousine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 志摩市 — あご湾定期船 (CC BY 4.0)
+- identifier: schedule-ago-bay-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shimacity/feeds/agowanteikisen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 下北交通株式会社 — 下北交通 (CC BY 4.0)
+- identifier: schedule-shimokita
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shimoko/feeds/shimokitakotsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 新宮町 — 町営渡船しんぐう (CC BY 4.0)
+- identifier: schedule-shingu-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shingutown/feeds/TownFerryShingu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 庄内交通 — 庄内交通 (CC BY 4.0)
+- identifier: schedule-shonai
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shonaikotsu/feeds/SHONAIKOTSU/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 高岡市 — 高岡市公営バス (CC0 1.0)
 - identifier: schedule-takaoka
@@ -692,6 +916,34 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 鳥羽市 — 鳥羽市営定期船 (CC BY 4.0)
+- identifier: schedule-toba-ferry
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tobacity/feeds/teikisen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東濃鉄道 — 東濃鉄道（東鉄バス）恵那営業所管内 (CC BY 4.0)
+- identifier: schedule-tohtetsu-ena
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tohtetsu/feeds/tohtetsu_ena/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東濃鉄道 — 東濃鉄道（東鉄バス）可児営業所管内 (CC BY 4.0)
+- identifier: schedule-tohtetsu-kani
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tohtetsu/feeds/tohtetsu_kani/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東濃鉄道 — 東濃鉄道（東鉄バス）多治見営業所管内 (CC BY 4.0)
+- identifier: schedule-tohtetsu-tajimi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tohtetsu/feeds/tohtetsu_tajimi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 常滑市 — コミュニティバスグルーン (CC0 1.0)
 - identifier: schedule-tokoname
   format: gtfs-schedule
@@ -718,6 +970,27 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 徳島バス株式会社 — 徳島バス株式会社 (CC BY 4.0)
+- identifier: schedule-tokushima-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokubus/feeds/tokushimabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 徳島市交通局 — 徳島市営バス (CC BY 4.0)
+- identifier: schedule-tokushima-city-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokushima-shiei/feeds/tokushimacitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 十和田観光電鉄株式会社 — 十和田観光電鉄（一般路線） (CC BY 4.0)
+- identifier: schedule-towada
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/towadakankodentetsu/feeds/toutetsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 富山市 — まいどはやバス (CC0 1.0)
 - identifier: schedule-toyama-maidohaya
   format: gtfs-schedule
@@ -737,6 +1010,34 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 津エアポートライン — 津ベルライン・津エアポートライン (CC BY 4.0)
+- identifier: schedule-tsu-airport-line
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsu-airportline/feeds/airportline/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上田バス株式会社 — 路線バス (CC BY 4.0)
+- identifier: schedule-ueda
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/uedabus/feeds/noriai_bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 羽後交通株式会社 — 羽後交通（本荘地区） (CC BY 4.0)
+- identifier: schedule-ugo-honjo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ugokotsu/feeds/ugokotsu_honjo/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 羽後交通株式会社 — 羽後交通（田沢湖地区） (CC BY 4.0)
+- identifier: schedule-ugo-tazawako
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ugokotsu/feeds/ugokotsu_tazawako/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 魚津市 — 魚津市民バス (CC0 1.0)
 - identifier: schedule-uozu
@@ -762,5 +1063,12 @@ datasets:
 - identifier: schedule-yamagata-railway
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/yamagatatetsudo/feeds/flowerliner/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山形交通 — 山交バス (CC BY 4.0)
+- identifier: schedule-yamako
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamakobus/feeds/YAMAKOBUS/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}

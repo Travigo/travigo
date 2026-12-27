@@ -1296,6 +1296,72 @@ datasets:
     services: true
     journeys: true
     operators: true
+# Ino Town - Ino Town Bus "Hongawa Area"
+# ODPT resource key: schedule:inotown:inotownbushongawa
+- identifier: "schedule-inotown-inotownbushongawa"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/InoTown/inotownbushongawa.zip?date=20261224"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Ino Town - Ino Town Bus "Ino Loop Line"
+# ODPT resource key: schedule:inotown:inotownbusino
+- identifier: "schedule-inotown-inotownbusino"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/InoTown/inotownbusino.zip?date=20261224"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Geisei Village Bus
+# ODPT resource key: schedule:kochipref:geiseivillagebus
+- identifier: "schedule-kochipref-geiseivillagebus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/geiseivillagebus.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Kitagawa Village Bus
+# ODPT resource key: schedule:kochipref:kitagawavillagebus
+- identifier: "schedule-kochipref-kitagawavillagebus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/kitagawavillagebus.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Prefectural Government - Kochi Pref. Otsuki Town Bus
+# ODPT resource key: schedule:kochipref:otsukitownbus
+- identifier: "schedule-kochipref-otsukitownbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiPref/otsukitownbus.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+# Kochi Tobu Traffic - Kochi Tobu Traffic Local Bus
+# ODPT resource key: schedule:kochitobutraffic:kochitobulocalbus
+- identifier: "schedule-kochitobutraffic-kochitobulocalbus"
+  format: "gtfs-schedule"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/KochiTobuTraffic/kochitobulocalbus.zip?date=20261201"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
 
 - identifier: "realtime-twr-train-alert"
   format: "gtfs-realtime"
@@ -2486,6 +2552,35 @@ datasets:
   format: "gtfs-realtime"
   source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiTabi_myyubus_vehicle"
   linkeddataset: "jp-odpt-schedule-kochitabi-myyubus"
+  importdestination: "realtime-queue"
+  supportedobjects:
+    realtimejourneys: true
+# Kochi Tobu Traffic - Kochi Tobu Traffic Local Bus - Service alerts
+# ODPT resource key: realtime:kochitobutraffic:kochitobulocalbus:alert
+- identifier: "realtime-kochitobutraffic-kochitobulocalbus-alert"
+  format: "gtfs-realtime"
+  source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiTobuTraffic_kochitobulocalbus_alert"
+  linkeddataset: "jp-odpt-schedule-kochitobutraffic-kochitobulocalbus"
+  importdestination: "realtime-queue"
+  supportedobjects:
+    servicealerts: true
+# Kochi Tobu Traffic - Kochi Tobu Traffic Local Bus - Trip updates
+# ODPT resource key: realtime:kochitobutraffic:kochitobulocalbus:trip_update
+- identifier: "realtime-kochitobutraffic-kochitobulocalbus-trip-update"
+  format: "gtfs-realtime"
+  source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiTobuTraffic_kochitobulocalbus_trip_update"
+  linkeddataset: "jp-odpt-schedule-kochitobutraffic-kochitobulocalbus"
+  importdestination: "realtime-queue"
+  supportedobjects:
+    realtimejourneys: true
+# Kochi Tobu Traffic - Kochi Tobu Traffic Local Bus - Vehicle positions
+# ODPT resource key: realtime:kochitobutraffic:kochitobulocalbus:vehicle_position
+- identifier: "realtime-kochitobutraffic-kochitobulocalbus-vehicle-position"
+  format: "gtfs-realtime"
+  source: "https://api-public.odpt.org/api/v4/gtfs/realtime/odpt_KochiTobuTraffic_kochitobulocalbus_vehicle"
+  customconfig:
+    "locationonly": "true"
+  linkeddataset: "jp-odpt-schedule-kochitobutraffic-kochitobulocalbus"
   importdestination: "realtime-queue"
   supportedobjects:
     realtimejourneys: true

@@ -44,6 +44,9 @@ func TestReviewedFeeds(t *testing.T) {
 }
 
 func TestRegionalOperatorOverlap(t *testing.T) {
+	if !HasPublisher("豊橋鉄道株式会社", "") || !HasPublisher("other", "https://www.toyotetsu.jp/") {
+		t.Fatal("Toyohashi operators must be recognised by name and website")
+	}
 	if !HasPublisher("新潟交通(株)", "") || !HasPublisher("other", "https://www.hiroden.co.jp/bus/") {
 		t.Fatal("ODPT must check regional operator names and websites")
 	}

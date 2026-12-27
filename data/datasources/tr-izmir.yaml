@@ -1,0 +1,17 @@
+identifier: tr-izmir
+region: tr
+# İzmir Metropolitan Municipality Open Data License
+provider:
+  name: İzmir Büyükşehir Belediyesi
+  website: "https://acikveri.bizizmir.com/en/dataset/toplu-ulasim-gtfs-verileri"
+datasets:
+- identifier: metro-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.izmirmetro.com.tr/gtfs/rail-metro-gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: tram-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.tramizmir.com/gtfs/rail-tramizmir-gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

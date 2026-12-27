@@ -62,7 +62,7 @@ supply `-catalog-json` for ODPT and `-gtfs-data-json` for the repository.
 
 ### Regional feeds
 
-The four regional files are maintained separately. Use archives published
+Regional files are maintained separately. Use archives published
 by the operator, its transport association or its designated tracking system.
 Check the operator's own site or the authority's passenger information before
 adding a vendor-hosted feed. Record the agency names and website domains in
@@ -78,6 +78,11 @@ generators can flag future overlaps. A shared website can cover distinct routes.
   [Hakko](https://megurin-okayama.com/) and the
   [Okaden tram](https://www.okayama-kido.co.jp/tramway/). The tram feeds
   are marked as a test service.
+* [Toyohashi Bus-Vision](https://bus-viewer.jp/toyotetsu/view/opendataToyotetsu.html)
+  covers [Toyotetsu Bus](https://www.toyotetsu.jp/),
+  [Toyohashi Railroad](https://www.toyotetsu.com/) and
+  [Toyohashi City](http://www.city.toyohashi.lg.jp/10273.htm).
+  Link realtime feeds only to the Toyotetsu Bus schedule.
 * [Wakayama Bus-Vision](https://loc.bus-vision.jp/wakayama/view/opendataWaka.html)
   covers [Wakayama Bus](https://www.wakayamabus.co.jp/) and
   [Wakayama Bus Naga](https://wakayamabusnaga.com/).
@@ -87,6 +92,15 @@ generators can flag future overlaps. A shared website can cover distinct routes.
   [Kubiki Jidosha](https://www.marukei-g.com/publics/index/61/) and
   [IK Alliance](https://www.izumi-group.jp/expressbus_kennai/).
 
-The three Bus-Vision portals publish under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The Bus-Vision portals publish under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Keep the source page in the provider record and preserve each operator's
 website from `agency.txt` for attribution.
+
+### Saga timetable mismatch
+
+On 27 December 2026, [Saga](http://opendata.sagabus.info/) reported 20
+realtime trip IDs from the inactive `1_特別ダイヤ２` timetable. All 20 matched
+active Sunday trips by route, ordered stops, times and boarding rules. Across
+the full special timetable, 12 of 650 trips had no such match. Keep Saga out
+of the registry until the published service dates and realtime IDs agree.
+Replacing the timetable prefix alone could link a vehicle to the wrong trip.

@@ -1,0 +1,47 @@
+identifier: jp-toyohashi
+region: jp
+# CC BY 4.0. Toyotetsu Bus, Toyohashi Railroad and Toyohashi City.
+provider:
+  name: Toyohashi Bus-Vision
+  website: "https://bus-viewer.jp/toyotetsu/view/opendataToyotetsu.html"
+datasets:
+
+# 豊鉄バス
+- identifier: schedule-toyotetsu-bus
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs/toyotetsu/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyotetsu-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/toyotetsu_trip_update.bin"
+  linkeddataset: jp-toyohashi-schedule-toyotetsu-bus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyotetsu-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/toyotetsu_vpos_update.bin"
+  linkeddataset: jp-toyohashi-schedule-toyotetsu-bus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: alerts-toyotetsu-bus
+  format: gtfs-realtime
+  source: "https://loc.bus-vision.jp/realtime/toyotetsu_alrt_update.bin"
+  linkeddataset: jp-toyohashi-schedule-toyotetsu-bus
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+
+# 豊橋鉄道 — Atsumi Line and city trams
+- identifier: schedule-toyohashi-railroad
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/toyohashitetsudo/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊橋市 — community buses
+- identifier: schedule-community-bus
+  format: gtfs-schedule
+  source: "https://loc.bus-vision.jp/gtfs_v2/toyohashishi/gtfsFeed"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

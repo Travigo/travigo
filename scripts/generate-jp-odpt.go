@@ -367,6 +367,11 @@ func generate(organizations []catalogOrganization, curated curation) ([]byte, ge
 			schedules = append(schedules, outputFeed{dataset: config, key: key, label: label, order: order})
 			stats.catalogSchedules++
 
+			// Both Ino Loop samples were empty. Register only the schedule until
+			// realtime trip IDs can be verified during operating hours.
+			if key == "schedule:inotown:inotownbusino" {
+				continue
+			}
 			for _, item := range []struct {
 				name string
 				data catalogRealtime
