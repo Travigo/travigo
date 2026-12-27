@@ -1,0 +1,51 @@
+identifier: cy-motion
+region: cy
+# Ministry of Transport, Communications and Works, CC BY 4.0
+# https://www.data.gov.cy/en/dataset/1069
+provider:
+  name: Cyprus Ministry of Transport, Communications and Works
+  website: "https://www.motionbuscard.org.cy/opendata"
+datasets:
+# Nicosia
+- identifier: npt-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C9_google_transit.zip&rel=True"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# Limassol
+- identifier: emel-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C6_google_transit.zip&rel=True"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# Larnaca
+- identifier: lpt-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C10_google_transit.zip&rel=True"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# Paphos
+- identifier: osypa-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C2_google_transit.zip&rel=True"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# Famagusta
+- identifier: osea-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C4_google_transit.zip&rel=True"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# Intercity Buses
+- identifier: intercity-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.motionbuscard.org.cy/opendata/downloadfile?file=GTFS%5C5_google_transit.zip&rel=True"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+# The ministry publishes trip updates and vehicle positions in one feed.
+- identifier: gtfs-realtime
+  format: gtfs-realtime
+  source: "http://20.19.98.194:8328/Api/api/gtfs-realtime"
+  linkeddataset: cy-motion-*-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

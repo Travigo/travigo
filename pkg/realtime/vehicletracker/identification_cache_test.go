@@ -154,6 +154,43 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 	})
 }
 
+func TestCyprusOvernightServiceDate(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	const motion = "cy-motion-*-gtfs-schedule"
+	for _, tc := range []struct {
+		name, linked, start string
+		match               bool
+	}{
+		{"civil date and clock", motion, "00:25:00", true},
+		{"different departure", motion, "00:15:00", false},
+		{"ordinary GTFS service date", "other", "00:25:00", false},
+	} {
+		mt.Run(tc.name, func(mt *mtest.T) {
+			old := database.Instance
+			database.Instance = &database.MongoInstance{Database: mt.DB, Client: mt.Client}
+			defer func() { database.Instance = old }()
+			doc := bson.D{
+				{Key: "primaryidentifier", Value: "run"},
+				{Key: "departuretime", Value: time.Date(0, 1, 2, 0, 25, 0, 0, time.UTC)},
+				{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "Date", "value": "2026-12-27"}}}},
+			}
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, doc))
+			info := map[string]string{"TripID": "19487811", "TripStartDate": "20261228", "TripStartTime": tc.start, "LinkedDataset": tc.linked}
+			u := &VehicleLocationUpdate{Timeframe: "2026-12-28", IdentifyingInformation: info}
+			event := &VehicleUpdateEvent{SourceType: "GTFS-RT", VehicleLocationUpdate: u}
+			mapping := admissionFor(event, info)
+			id, err := identifyGTFS(event, info, &mapping)
+			if tc.match {
+				if err != nil || id != "run" || u.Timeframe != "2026-12-27" || mapping.date != u.Timeframe {
+					mt.Fatalf("expected Sunday journey and cache date, got %q, %v, %s, %s", id, err, u.Timeframe, mapping.date)
+				}
+			} else if err == nil || id != "" || mapping.date != "" {
+				mt.Fatalf("unexpected service date adjustment: %q, %v, %s", id, err, mapping.date)
+			}
+		})
+	}
+}
+
 func TestGTFSJourneyOwnershipIsJourneySpecificAndExpiresWithPosition(t *testing.T) {
 	setupIdentificationTestRedis(t)
 	ctx := context.Background()

@@ -21,6 +21,8 @@ var ErrAmbiguousTrip = errors.New("ambiguous scheduled trip")
 var ErrInactiveTrip = errors.New("trip inactive on service date")
 var errGTFSJourneyNotFound = errors.New("Could not find referenced trip")
 
+const cyprusMotionSchedules = "cy-motion-*-gtfs-schedule"
+
 type GTFSRT struct {
 	ObservedAt             time.Time
 	ServiceDate            time.Time
@@ -179,7 +181,17 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 		if len(rows) > maxTrips {
 			return "", ErrAmbiguousTrip
 		}
-		candidates := r.activeTrips(rows, date)
+		// Motion reports the civil departure date and clock for overnight
+		// runs, e.g. Monday 00:25 for Sunday's 24:25. Require a unique trip
+		// and an exact clock match before checking the prior service day.
+		serviceDate := date
+		if linkedDataset == cyprusMotionSchedules && !date.IsZero() && len(rows) == 1 {
+			start := rows[0].DepartureTime
+			if start.Year() == 0 && start.YearDay() == 2 && start.Format(time.TimeOnly) == r.IdentifyingInformation["TripStartTime"] {
+				serviceDate = date.AddDate(0, 0, -1)
+			}
+		}
+		candidates := r.activeTrips(rows, serviceDate)
 		if len(candidates) == 0 {
 			if len(rows) > 0 && !inferDay {
 				return "", ErrInactiveTrip
@@ -195,7 +207,9 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 					return "", err
 				}
 			}
-			if inferDay {
+			if !serviceDate.Equal(date) {
+				r.ServiceDate = serviceDate
+			} else if inferDay {
 				for _, j := range candidates {
 					if j.PrimaryIdentifier == id {
 						r.ServiceDate = GTFSServiceDate(j, r.ObservedAt)
@@ -257,13 +271,12 @@ func (r *GTFSRT) activeTrips(rows []ctdf.Journey, date time.Time) []*ctdf.Journe
 // Regional feeds reference the schedule pattern until the trip is matched.
 // Bind only to the candidate's own dataset, never a suffix-only stop match.
 func GTFSStopForJourney(stop, journeyID string) string {
-	const pattern = "us-nyc-mta-bus-*-gtfs-schedule-stop-"
-	raw, ok := strings.CutPrefix(stop, pattern)
-	if !ok || raw == "" {
+	pattern, raw, ok := strings.Cut(stop, "-stop-")
+	if !ok || raw == "" || !strings.Contains(pattern, "*") {
 		return stop
 	}
 	dataset, _, found := strings.Cut(journeyID, "-journey-")
-	if !found || !strings.HasPrefix(dataset, "us-nyc-mta-bus-") || !strings.HasSuffix(dataset, "-gtfs-schedule") {
+	if !found || !matchesRegionalDataset(pattern, dataset) {
 		return stop
 	}
 	return dataset + "-stop-" + raw

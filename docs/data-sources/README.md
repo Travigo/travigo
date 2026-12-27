@@ -43,6 +43,18 @@ reclassified by object count.
 
 ## Japanese GTFS directories
 
+The [daily updater](../../.github/workflows/update-japan-odpt.yaml) runs at
+05:23 UTC. It refreshes ODPT's dated URLs and regenerates the reviewed
+[GTFS Data Repository](https://gtfs-data.jp/) feeds. Those feeds use
+`rid=current`, so a new timetable can be picked up without a YAML change.
+After a push the updater dispatches the build and deployment workflow.
+If one generator fails, the other can still publish. Both need the ODPT
+index for overlap checks.
+
+The job summary compares feed keys and review status with the previous
+cached inventory. The first run after a cache miss establishes a baseline.
+New repository entries need review before they enter the importer.
+
 Run `go run ./scripts/generate-jp-odpt.go -list` to compare the GTFS Data
 Repository catalogue with ODPT. This command does not change either file.
 Matching publisher names or website domains flag possible overlaps. Different
@@ -54,6 +66,8 @@ service dates. Keep the existing source and identifiers for duplicates. Nagai,
 Keisei Transit Bus and Tosaden Streetcar had identical archives in both
 directories and remain on ODPT. Keep distinct services separate, as with
 Chitetsu buses and trams. Check realtime trip IDs against the chosen schedule.
+Use Matsumoto's combined `guruttomatsumotobus3` feed alone. Its two component
+archives repeat the same journeys with some differences in stop names.
 
 Run `go run ./scripts/generate-jp-odpt.go -gtfs-data` to regenerate the reviewed
 supplement. Run without flags to refresh ODPT. Either generator stops on a
@@ -104,3 +118,18 @@ active Sunday trips by route, ordered stops, times and boarding rules. Across
 the full special timetable, 12 of 650 trips had no such match. Keep Saga out
 of the registry until the published service dates and realtime IDs agree.
 Replacing the timetable prefix alone could link a vehicle to the wrong trip.
+
+## Cyprus
+
+The [Ministry of Transport, Communications and Works](https://www.data.gov.cy/en/dataset/1069)
+publishes [Motion schedules and realtime data](https://www.motionbuscard.org.cy/opendata)
+under CC BY 4.0. Each operator has its own schedule and fare IDs. Poll the
+shared HTTP endpoint once for both trip updates and vehicle positions.
+The tracker matches a trip against `cy-motion-*-gtfs-schedule` and uses the
+matched operator's timetable to resolve stop IDs. When adding another operator,
+check for trip ID collisions and verify its service dates against live samples.
+
+Motion reports the civil departure date for overnight trips. For example,
+Monday 00:25 can refer to Sunday 24:25. The tracker applies this adjustment
+only for a unique Motion trip with the same departure clock and an active
+previous service day.

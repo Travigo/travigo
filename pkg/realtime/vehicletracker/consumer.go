@@ -961,7 +961,7 @@ func identifyGTFS(event *VehicleUpdateEvent, info map[string]string, m *identifi
 			u.Timeframe = r.ServiceDate.Format(ctdf.YearMonthDayFormat)
 		}
 		if m != nil {
-			if m.undated {
+			if m.undated || !r.ServiceDate.IsZero() {
 				m.date = u.Timeframe
 			}
 			if r.StopDependent {

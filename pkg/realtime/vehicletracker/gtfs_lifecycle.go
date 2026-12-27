@@ -3,7 +3,7 @@ package vehicletracker
 import (
 	"maps"
 	"strconv"
-
+	"strings"
 	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -17,7 +17,8 @@ const GTFSChange = "GTFSChange"
 func GTFSSkippedKey(i int) string { return "GTFSSkipped:" + strconv.Itoa(i) }
 
 func bindGTFSStops(u *VehicleLocationUpdate, journeyID string) {
-	if u.IdentifyingInformation["LinkedDataset"] != "us-nyc-mta-bus-*-gtfs-schedule" {
+	// BODS already supplies national ATCO references, independent of the schedule.
+	if !strings.HasSuffix(u.IdentifyingInformation["LinkedDataset"], "-*-gtfs-schedule") {
 		return
 	}
 	for i := range u.StopUpdates {

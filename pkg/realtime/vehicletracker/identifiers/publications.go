@@ -57,6 +57,12 @@ func PublishedVersions(ctx context.Context) (map[string]string, error) {
 	return publicationKeys(versions), nil
 }
 
+func matchesRegionalDataset(pattern, dataset string) bool {
+	prefix, suffix, ok := strings.Cut(pattern, "*")
+	return ok && prefix != "" && len(dataset) > len(prefix)+len(suffix) &&
+		strings.HasPrefix(dataset, prefix) && strings.HasSuffix(dataset, suffix)
+}
+
 func publicationKeys(versions []ctdf.DatasetVersion) map[string]string {
 	keys := map[string]string{}
 	groups := map[string]uint64{}
@@ -67,9 +73,8 @@ func publicationKeys(versions []ctdf.DatasetVersion) map[string]string {
 		ver := strconv.FormatInt(v.PublishedJourneysVersion.UnixMilli(), 10)
 		keys[v.Dataset] = ver
 		// Regional wildcard feeds share one identification namespace.
-		for _, pattern := range []string{"gb-dft-bods-gtfs-schedule-*", "us-nyc-mta-bus-*-gtfs-schedule"} {
-			prefix, suffix, _ := strings.Cut(pattern, "*")
-			if strings.HasPrefix(v.Dataset, prefix) && strings.HasSuffix(v.Dataset, suffix) {
+		for _, pattern := range []string{"gb-dft-bods-gtfs-schedule-*", "us-nyc-mta-bus-*-gtfs-schedule", cyprusMotionSchedules} {
+			if matchesRegionalDataset(pattern, v.Dataset) {
 				groups[pattern] ^= xxhash.Sum64String(v.Dataset + "@" + ver)
 			}
 		}

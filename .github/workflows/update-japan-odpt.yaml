@@ -1,12 +1,13 @@
-name: Update Japan ODPT catalog
+name: Update Japanese GTFS catalogs
 
 on:
   schedule:
-    - cron: '23 5 * * 2'
+    - cron: '23 5 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: update-japan-odpt-catalog
@@ -27,18 +28,61 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Regenerate Japan ODPT catalog
-        run: go run ./scripts/generate-jp-odpt.go
+      - name: Regenerate ODPT
+        id: odpt
+        continue-on-error: true
+        run: |
+          go run ./scripts/generate-jp-odpt.go
+          git add -- data/datasources/jp-odpt.yaml
+
+      - name: Regenerate reviewed GTFS Data Repository feeds
+        id: repository
+        continue-on-error: true
+        run: |
+          go run ./scripts/generate-jp-odpt.go -gtfs-data
+          git add -- data/datasources/jp-gtfs-data.yaml
 
       - name: Commit and push catalog changes
         run: |
           set -euo pipefail
-          git add -- data/datasources/jp-odpt.yaml
           if git diff --cached --quiet; then
-            echo "Japan ODPT catalog is already up to date."
+            echo "No catalog changes to publish."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update Japan ODPT catalog"
+          git diff --cached --check
+          git commit -m "Update Japanese GTFS catalogs"
           git push origin HEAD:main
+          # Pushes with GITHUB_TOKEN do not trigger the normal push workflow.
+          gh workflow run build-and-deploy.yaml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Restore previous repository inventory
+        uses: actions/cache@v4
+        with:
+          path: japan-inventory.tsv
+          key: japan-inventory-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: japan-inventory-
+
+      - name: Report new feeds, removals and changes in review status
+        shell: bash
+        run: |
+          go run ./scripts/generate-jp-odpt.go -list > "$RUNNER_TEMP/japan.tsv"
+          export LC_ALL=C
+          cut -f1,2 "$RUNNER_TEMP/japan.tsv" | sort > "$RUNNER_TEMP/inventory.tsv"
+          if [[ -f japan-inventory.tsv ]]; then
+            if ! cmp -s japan-inventory.tsv "$RUNNER_TEMP/inventory.tsv"; then
+              {
+                echo '### Japanese GTFS feed changes'
+                comm -23 japan-inventory.tsv "$RUNNER_TEMP/inventory.tsv" | sed 's/^/    -/'
+                comm -13 japan-inventory.tsv "$RUNNER_TEMP/inventory.tsv" | sed 's/^/    +/'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          cp "$RUNNER_TEMP/inventory.tsv" japan-inventory.tsv
+
+      - name: Surface failed refreshes after publishing successful ones
+        if: steps.odpt.outcome == 'failure' || steps.repository.outcome == 'failure'
+        run: exit 1

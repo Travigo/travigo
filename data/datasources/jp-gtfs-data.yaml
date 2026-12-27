@@ -6,10 +6,108 @@ provider:
   website: "https://gtfs-data.jp/"
 datasets:
 
+# 上松町 — 上松町公共交通 (CC0 1.0)
+- identifier: schedule-agematsutown-agematu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/agematsutown/feeds/agematu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# みよし市 — みよし市さんさんバス (CC0 1.0)
+- identifier: schedule-aichi-miyoshicity-sansanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/aichi-miyoshicity/feeds/sansanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 明石市 — たこバス/たこバスミニ (CC BY 4.0)
+- identifier: schedule-akashicity-tacobustacobusmini
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/akashicity/feeds/tacobustacobusmini/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 明知鉄道 — 明知鉄道 (CC BY 4.0)
 - identifier: schedule-akechi-railway
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/aketetsu/feeds/akechirailway/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 昭島市 — Aバス (CC0 1.0)
+- identifier: schedule-akishimacity-abus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/akishimacity/feeds/Abus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 赤穂市 — ていじゅうろう (CC BY 2.1 JP)
+- identifier: schedule-akocity-teijuurou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/akocity/feeds/teijuurou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 赤穂市 — ゆらのすけ (CC BY 2.1 JP)
+- identifier: schedule-akocity-yuranosuke
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/akocity/feeds/yuranosuke/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# あま市 — あま市巡回バス (CC BY 4.0)
+- identifier: schedule-amacity-amashijunkaibasu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/amacity/feeds/amashijunkaibasu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 株式会社甘木観光バス — 株式会社甘木観光バス (CC BY 4.0)
+- identifier: schedule-amagikankobus-amagikankobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/amagikankobus/feeds/AmagiKankoBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 安城市 — あんくるバス (CC BY 4.0)
+- identifier: schedule-anjocity-ankurubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/anjocity/feeds/AnkuruBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 安中市 — 安中市路線バス（あんバス） (CC BY 4.0)
+- identifier: schedule-annakacity-annakashi-rosenbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/annakacity/feeds/annakashi-rosenbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# あおい交通 — あおい交通 (CC BY 4.0)
+- identifier: schedule-aoi-komaki-aoikotsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/aoi-komaki/feeds/aoikotsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 青木村 — 青木村営バス (CC BY 4.0)
+- identifier: schedule-aokivillage-aokisoneibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/aokivillage/feeds/aokisoneibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 荒川区 — コミュニティバスさくら (CC BY 4.0)
+- identifier: schedule-arakawacity-sakura
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/arakawacity/feeds/sakura/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 有田川町 — 有田川町コミュニティバス (CC BY 4.0)
+- identifier: schedule-aridagawatown-aridagawatownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/aridagawatown/feeds/aridagawatownbus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -20,6 +118,20 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 足利市 — 足利市路線バス (CC BY 4.0)
+- identifier: schedule-ashikagacity-ashikaga-route-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ashikagacity/feeds/Ashikaga-route-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 芦屋町 — 芦屋町コミュニティバス 芦屋タウンバス (CC BY 4.0)
+- identifier: schedule-ashiyatown-ashiyatownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ashiyatown/feeds/AshiyaTownBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 淡路市 — 淡路ジェノバライン明石岩屋航路 (CC BY 2.1 JP)
 - identifier: schedule-awaji-jenova
   format: gtfs-schedule
@@ -27,10 +139,59 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# バスネット津 — ぐるっと・つーバス (CC BY 4.0)
+- identifier: schedule-busnet-tsu-guruttotsubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/busnet-tsu/feeds/guruttotsubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊前市 — 豊前市バス (CC BY 4.0)
+- identifier: schedule-buzencity-buzencitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/buzencity/feeds/BuzenCityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 茅ヶ崎市 — コミュニティバスえぼし号 (CC BY 4.0)
+- identifier: schedule-chigasakicity-eboshigou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chigasakicity/feeds/eboshigou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 筑後市 — 羽犬塚駅周辺循環バス（はねバス） (CC BY 4.0)
+- identifier: schedule-chikugocity-hainuzukastationarealoopbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chikugocity/feeds/HainuzukaStationAreaLoopBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 築上町 — 築上町コミュニティバス (CC BY 4.0)
+- identifier: schedule-chikujotown-chikujotowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chikujotown/feeds/ChikujoTownCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 千曲バス株式会社 — 路線バス (CC BY 4.0)
 - identifier: schedule-chikuma
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/chikuma-bus/feeds/rosenbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 千曲市 — 千曲市循環バス (CC BY 4.0)
+- identifier: schedule-chikumacity-chikumajunkanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chikumacity/feeds/chikumajunkanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 知立市 — 知立市「ミニバス」（コミュニティバス） (CC BY 2.1 JP)
+- identifier: schedule-chiryucity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chiryucity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -109,6 +270,146 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 中紀バス — 中紀バス (CC BY 4.0)
+- identifier: schedule-chukibus-chukibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/chukibus/feeds/chukibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 太宰府市 — 太宰府市コミュニティバスまほろば号 (CC BY 4.0)
+- identifier: schedule-dazaifucity-dazaifucitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/dazaifucity/feeds/DazaifuCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 恵那市 — 恵那市自主運行バス（コミュニティバス） (CC BY 4.0)
+- identifier: schedule-enacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/enacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 藤枝市 — 藤枝市自主運行バス（駅南循環+アクセスバス） (CC BY 4.0)
+- identifier: schedule-fujiedacity-gtfsfjed
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fujiedacity/feeds/gtfsfjed/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 深浦町 — 深浦町コミュニティバス (CC BY 4.0)
+- identifier: schedule-fukauratown-fukaura-town-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukauratown/feeds/fukaura-town-communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 川崎町 — 川崎町ふれあいバス (CC BY 4.0)
+- identifier: schedule-fukuoka-kawasakitown-kawasakitownfureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukuoka-kawasakitown/feeds/KawasakiTownFureaiBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 古賀市 — コガバス (CC BY 4.0)
+- identifier: schedule-fukuoka-kogacity-kogabus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukuoka-kogacity/feeds/KogaBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 福岡市 — 今宿姪浜線乗合バス (CC BY 4.0)
+- identifier: schedule-fukuokacity-imajukumeinohamaline
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukuokacity/feeds/ImajukuMeinohamaLine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 福崎町 — 巡回バス/ふくひめ号/福崎町・加西市連携コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-fukusakitown-junkai-fukuhime-fukusakikasairenkei
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukusakitown/feeds/junkai-fukuhime-fukusakikasairenkei/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 福津市 — ふくつミニバス・ふくつ乗合タクシー (CC BY 4.0)
+- identifier: schedule-fukutsucity-minibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/fukutsucity/feeds/minibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 蒲郡市 — 蒲郡市コミュニティバス (CC BY 4.0)
+- identifier: schedule-gamagoricity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gamagoricity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 岩宇地域公共交通活性化協議会 — しおかぜライン (CC BY 4.0)
+- identifier: schedule-gan-wu-shiokazeline
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gan-wu/feeds/shiokazeline/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 下呂市 — 下呂市 げろバス (CC BY 4.0)
+- identifier: schedule-gerocity-gerobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gerocity/feeds/gerobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山県市 — 山県市自主運行バス (CC BY 4.0)
+- identifier: schedule-gifu-yamagatacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gifu-yamagatacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 岐阜市 — 岐阜市コミュニティバス (CC BY 4.0)
+- identifier: schedule-gifucity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gifucity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 五所川原市 — 五所川原市コミュニティバス (CC BY 4.0)
+- identifier: schedule-goshogawaracity-goshogawara-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/goshogawaracity/feeds/goshogawara-communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 郡上市 — 郡上市自主運行バス (CC BY 4.0)
+- identifier: schedule-gujocity-citybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gujocity/feeds/citybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 太田市 — 太田市営バス (CC BY 4.0)
+- identifier: schedule-gunma-otacity-ootacitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/gunma-otacity/feeds/ootacitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 八幡観光バス — 八幡バス (CC BY 4.0)
+- identifier: schedule-hachikanbus-hachimanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hachikanbus/feeds/hachimanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 八戸市 — 八戸市南郷コミュニティバス (CC BY 4.0)
+- identifier: schedule-hachinohecity-hachinohe-nango
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hachinohecity/feeds/hachinohe-nango/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # HAKUBAVALLEY事務局 — HAKUBAVALLEY Shuttlebus (CC BY 4.0)
 - identifier: schedule-hakuba-valley
   format: gtfs-schedule
@@ -135,10 +436,227 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 白山市 — 白山市コミュニティバス「めぐーる」 (CC BY 4.0)
+- identifier: schedule-hakusancity-hakusan-bus-meguru
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hakusancity/feeds/hakusan_bus_meguru/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 花巻市 — 花巻市コミュニティバス (CC BY 4.0)
+- identifier: schedule-hanamakicity-hanamaki
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hanamakicity/feeds/hanamaki/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 飯能市 — 飯能市乗合ワゴン 精明・加治 (CC0 1.0)
+- identifier: schedule-hannocity-odekakemuma-seimei-kaji
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hannocity/feeds/odekakemuma-seimei-kaji/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 階上町 — 階上町コミュニティバス (CC0 1.0)
+- identifier: schedule-hashikamitown-hashikamibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hashikamitown/feeds/hashikamibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 羽島市 — 羽島市コミュニティバス (CC BY 4.0)
+- identifier: schedule-hashimacity-hashimacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hashimacity/feeds/HashimaCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 早島町 — 早島町コミュニティバス (CC BY 4.0)
+- identifier: schedule-hayashimatown-hayashimatowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hayashimatown/feeds/hayashimatowncommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 碧南市 — くるくるバス (CC BY 4.0)
+- identifier: schedule-hekinancity-kurukuru-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hekinancity/feeds/kurukuru-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 七宗町 — 七宗町営バス (CC BY 4.0)
+- identifier: schedule-hichisotown-choeibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hichisotown/feeds/choeibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 飛騨市 — 飛騨市営バス「ひだまる」 (CC BY 4.0)
+- identifier: schedule-hidacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hidacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東みよし町 — 東みよし町営バス (CC BY 4.0)
+- identifier: schedule-higashimiyoshitown-higashimiyoshitownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/higashimiyoshitown/feeds/higashimiyoshitownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東根市 — 東根市営バス (CC BY 4.0)
+- identifier: schedule-higashinecity-higashinecity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/higashinecity/feeds/HigashineCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東近江市 — 東近江市ちょこっとバス (CC BY 4.0)
+- identifier: schedule-higashiomicity-higasiohmisicommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/higashiomicity/feeds/higasiohmisicommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東浦町 — 東浦町運行バス う・ら・ら (CC BY 4.0)
+- identifier: schedule-higashiuratown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/higashiuratown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 姫路市 — 家島コミュニティバス/坊勢コミュニティバス/コミュニティバス雪彦 (CC BY 2.1 JP)
+- identifier: schedule-himejicity-ieshima-boze-yukihiko
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/himejicity/feeds/ieshima-boze-yukihiko/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 平戸市 — ふれあいバス (CC BY 4.0)
+- identifier: schedule-hiradocity-fureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hiradocity/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 平川市 — 予約型乗り合いタクシー東部・平賀線 (CC BY 4.0)
+- identifier: schedule-hirakawacity-hirakawa-sharedtaxi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hirakawacity/feeds/hirakawa-sharedtaxi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 平川市 — 平川市碇ヶ関・平賀線バス (CC BY 4.0)
+- identifier: schedule-hirakawacity-hirakwacitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hirakawacity/feeds/hirakwacitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 平内町 — 平内町民バス (CC BY 4.0)
+- identifier: schedule-hiranaitown-hiranaitownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hiranaitown/feeds/hiranaitownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 弘前市 — 弘前市乗合タクシー（北星交通） (CC BY 4.0)
+- identifier: schedule-hirosakicity-hokusei-noriai
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/hokusei-noriai/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 弘前市 — 弘南鉄道 (CC BY 4.0)
 - identifier: schedule-konan-railway
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/hirosakicity/feeds/kounan-tetsudou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 久山町 — 久山町コミュニティバス イコバス (CC BY 4.0)
+- identifier: schedule-hisayamatown-hisayamaikobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hisayamatown/feeds/HisayamaIkoBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# ひたちなか市 — ひたちなか市スマイルあおぞらバス (CC BY 4.0)
+- identifier: schedule-hitachinakacity-hitachinaka-smileaozorabus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hitachinakacity/feeds/Hitachinaka-smileaozorabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北振バス株式会社 — 北振バス (CC0 1.0)
+- identifier: schedule-hokushin-bus-hokushinbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hokushin-bus/feeds/hokushinbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北振バス株式会社 — 井原あいあいバス (CC0 1.0)
+- identifier: schedule-hokushin-bus-ibaraaiaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hokushin-bus/feeds/ibaraaiaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小野市 — らんらんバス (CC BY 2.1 JP)
+- identifier: schedule-hyogo-ono-ranranbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/hyogo-ono/feeds/ranranbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 揖斐川町 — 揖斐川町ふれあいバス (CC BY 4.0)
+- identifier: schedule-ibigawatown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ibigawatown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 市川三郷町 — 市川三郷町コミュニティバス (CC BY 4.0)
+- identifier: schedule-ichikawamisatotown-ichikawamisatobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ichikawamisatotown/feeds/ichikawamisatobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 市川町 — コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-ichikawatown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ichikawatown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 一関市 — 一関市市営バス (CC BY 4.0)
+- identifier: schedule-ichinosekicity-ichinosekibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ichinosekicity/feeds/Ichinosekibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 伊賀市 — 伊賀市行政バス・コミュニティバス (CC BY 4.0)
+- identifier: schedule-igacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/igacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 飯山市 — 菜の花バス市街地循環線 (CC BY 4.0)
+- identifier: schedule-iiyamacity-nanohanabus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/iiyamacity/feeds/nanohanabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 伊万里市 — いまりんバス (CC0 1.0)
+- identifier: schedule-imaricity-imarinbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/imaricity/feeds/imarinbus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -161,6 +679,27 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# いなべ市 — いなべ市福祉バス (CC BY 4.0)
+- identifier: schedule-inabecity-fukushibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/inabecity/feeds/fukushibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 猪名川町 — ふれあいバス (CC BY 2.1 JP)
+- identifier: schedule-inagawatown-fureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/inagawatown/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 印西市 — 宗像路線、六合路線 (CC BY 4.0)
+- identifier: schedule-inzaicity-rosenbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/inzaicity/feeds/rosenbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 伊勢市 — 伊勢市コミュニティバス「おかげバス」 (CC BY 4.0)
 - identifier: schedule-ise-okage
@@ -188,10 +727,38 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 伊勢市 — 伊勢市沼木地区自主運行バス「沼木バス」 (CC BY 4.0)
+- identifier: schedule-isecity-numakibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/isecity/feeds/numakibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 伊勢鉄道 — 伊勢鉄道 (CC BY 4.0)
 - identifier: schedule-ise-railway
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/isetetu/feeds/iserailway/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 石狩湾新港地域公共交通サービス推進協議会 — 石狩市AIデマンド交通「いつモ」 (CC0 1.0)
+- identifier: schedule-ishikariwanshinko-on-demandtransit-itsumo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ishikariwanshinko/feeds/on-demandtransit_itsumo/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 岩出市 — 岩出市巡回バス (CC BY 4.0)
+- identifier: schedule-iwadecity-junkaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/iwadecity/feeds/junkaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上越市 — 上越市市営バス (CC BY 2.1 JP)
+- identifier: schedule-joetsucity-joetsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/joetsucity/feeds/joetsu/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -206,6 +773,13 @@ datasets:
 - identifier: schedule-jr-east-wan-taxi
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/jr-east-morioka/feeds/JReast_wandotaxi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# ジェイアール四国バス株式会社 高知支店 — 路線バス (CC BY 4.0)
+- identifier: schedule-jr-shikoku-bus-kochi-gtfs-jrbus-otochi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/jr-shikoku-bus-kochi/feeds/GTFS-JRbus_Otochi/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -249,10 +823,360 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 鏡野町 — 鏡野町営バス (CC BY 4.0)
+- identifier: schedule-kagaminotown-kagaminotownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kagaminotown/feeds/kagaminotownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 河北町 — 河北町営バス (CC BY 4.0)
+- identifier: schedule-kahokutown-kahokutown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kahokutown/feeds/KahokuTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 甲斐市 — 甲斐市民バス (CC0 1.0)
+- identifier: schedule-kaicity-kaicitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kaicity/feeds/kaicitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 海陽町 — 海陽町営バス (CC BY 4.0)
+- identifier: schedule-kaiyotown-kaiyotownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kaiyotown/feeds/kaiyotownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 海津市 — 海津市コミュニティバス (CC BY 4.0)
+- identifier: schedule-kaizucity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kaizucity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 加古川市 — かこバス/かこバスミニ (CC BY 2.1 JP)
+- identifier: schedule-kakogawacity-kakobuskakobusmini
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kakogawacity/feeds/kakobuskakobusmini/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 嘉麻市 — 嘉麻市バス (CC BY 4.0)
+- identifier: schedule-kamacity-kamacitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamacity/feeds/KamaCityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上郡町 — 愛のり号 (CC BY 2.1 JP)
+- identifier: schedule-kamigoritown-ainorigo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamigoritown/feeds/ainorigo/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上山市 — 上山市営バス (CC BY 4.0)
+- identifier: schedule-kaminoyamacity-kaminoyamacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kaminoyamacity/feeds/KaminoyamaCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上士幌町 — 上士幌町コミュニティバス (CC BY 4.0)
+- identifier: schedule-kamishihorotown-kamishihoro
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamishihorotown/feeds/kamishihoro/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 株式会社神園交通 — すーぱーばんぺいゆ (CC0 1.0)
+- identifier: schedule-kamizonokotsu-superbanpeiyu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamizonokotsu/feeds/SuperBanpeiyu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 加茂市 — 加茂市営バス かもんバス (CC BY 4.0)
+- identifier: schedule-kamocity-kamonbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamocity/feeds/kamonbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 苅田町 — 苅田町コミュニティバス (CC BY 4.0)
+- identifier: schedule-kandatown-kandatowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kandatown/feeds/KandaTownCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 可児市 — さつきバス (CC BY 4.0)
+- identifier: schedule-kanicity-satsukibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kanicity/feeds/satsukibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 観音寺市 — 観音寺市のりあいバス (CC0 1.0)
+- identifier: schedule-kanonjicity-kanonjishi-noriaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kanonjicity/feeds/kanonjishi-noriaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 刈谷市 — 刈谷市コミュニティバス「かりまる」 (CC BY 4.0)
+- identifier: schedule-kariyacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kariyacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 軽井沢町 — 軽井沢町町内循環バス (CC BY 4.0)
+- identifier: schedule-karuizawatown-junkan-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/karuizawatown/feeds/junkan-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 加西市 — KASAIねっぴー号/はっぴーバス (CC BY 2.1 JP)
+- identifier: schedule-kasaicity-kasaineppihappybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kasaicity/feeds/kasaineppihappybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 加西市 — 宇仁ふれあいバス/とみバス (CC BY 2.1 JP)
+- identifier: schedule-kasaicity-unifureaitomi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kasaicity/feeds/unifureaitomi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 笠松町 — 笠松町公共施設巡回町民バス (CC BY 4.0)
+- identifier: schedule-kasamatsutown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kasamatsutown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 春日市 — 春日市コミュニティバスやよい (CC BY 4.0)
+- identifier: schedule-kasugacity-yayoi-kasuga
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kasugacity/feeds/yayoi_kasuga/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 春日井市 — かすがいシティバス (CC0 1.0)
+- identifier: schedule-kasugaicity-kasugaicitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kasugaicity/feeds/kasugaicitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 香取市 — 香取市循環バス (CC0 1.0)
+- identifier: schedule-katoricity-katori-junkan
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/katoricity/feeds/katori-junkan/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# かつらぎ町 — かつらぎ町コミュニティバス (CC0 1.0)
+- identifier: schedule-katsuragitown-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/katsuragitown/feeds/community-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 川越町 — 川越町ふれあいバス (CC BY 4.0)
+- identifier: schedule-kawagoetown-fureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kawagoetown/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 君津市 — 君津市コミュニティバス (CC0 1.0)
+- identifier: schedule-kimitsucity-kimitsu-city-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kimitsucity/feeds/Kimitsu_City_Community_Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 君津市 — 君津市経由路線バス (CC0 1.0)
+- identifier: schedule-kimitsucity-local-buses-via-kimitsu-city
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kimitsucity/feeds/Local_buses_via_Kimitsu_City/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 紀の川市 — 紀の川市地域巡回バス・紀の川コミュニティバス (CC BY 4.0)
+- identifier: schedule-kinokawacity-kinokawa-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kinokawacity/feeds/kinokawa_bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 木曽広域連合 — きそバス (CC BY 2.1 JP)
+- identifier: schedule-kisokoikirengo-kiso-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kisokoikirengo/feeds/kiso-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 木曽岬町 — 木曽岬町自主運行バス (CC BY 4.0)
+- identifier: schedule-kisosakitown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kisosakitown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 木曽町 — 木曽町公共交通 (CC BY 2.1 JP)
+- identifier: schedule-kisotown-kisotown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kisotown/feeds/kisotown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 木祖村 — 木祖村公共交通 (CC BY 2.1 JP)
+- identifier: schedule-kisovillage-kisovill
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kisovillage/feeds/kisovill/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北恵那交通 — 北恵那交通 (CC BY 4.0)
+- identifier: schedule-kitaena-kitaena
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitaena/feeds/kitaena/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北島町 — 北島町福祉バス (CC BY 4.0)
+- identifier: schedule-kitajimatown-kitajimatownfukushibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitajimatown/feeds/kitajimatownfukushibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 八幡東区枝光地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-edamitsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/edamitsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 小倉南区東谷地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-higashitani
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/higashitani/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 八幡東区大蔵地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-okura
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/okura/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 小倉南区合馬・道原地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-oma-dobaru
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/oma-dobaru/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 八幡東区田代・河内地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-tashiro-kawachi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/tashiro-kawachi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北九州市 — 門司区恒見・喜多久地区 (CC BY 4.0)
+- identifier: schedule-kitakyushucity-tsunemi-kitaku
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitakyushucity/feeds/tsunemi-kitaku/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北名古屋市 — 北名古屋市 市内循環バス「きたバス」 (CC BY 4.0)
+- identifier: schedule-kitanagoyacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitanagoyacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 北設楽郡公共交通活性化協議会 — おでかけ北設（設楽町・東栄町・豊根村） (CC BY 4.0)
+- identifier: schedule-kitashitara-odekakehokusetsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kitashitara/feeds/odekakehokusetsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 神戸市 — 北区青葉台・柏尾台地区「さとやま」 (CC BY 4.0)
+- identifier: schedule-kobecity-kobe-satoyama
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kobecity/feeds/kobe-satoyama/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 神戸市 — 神戸市コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-kobecity-kobe-shiokaze
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kobecity/feeds/kobe-shiokaze/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 株式会社高知駅前観光 — 高速バス (CC BY 4.0)
 - identifier: schedule-kochi-ekimae-express
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/kochi-ekimae-kanko/feeds/GTFS-Ekimae_Expressbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 高知県航空利用促進協議会 — 高知県航空利用促進協議会「空港乗合タクシー」 (CC BY 4.0)
+- identifier: schedule-kochiap-gtfs-kochiap-airportshare
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kochiap/feeds/GTFS-KochIAP_AirportShare/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 甲賀市 — 甲賀市コミュニティバス (CC BY 4.0)
+- identifier: schedule-kokacity-sinaicommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kokacity/feeds/sinaicommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小松市 — 市内循環線北コース (CC0 1.0)
+- identifier: schedule-komatsucity-blue
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/komatsucity/feeds/blue/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小松市 — 木場潟線 (CC0 1.0)
+- identifier: schedule-komatsucity-kibagatasen
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/komatsucity/feeds/kibagatasen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小松市 — 市内循環線南コース (CC0 1.0)
+- identifier: schedule-komatsucity-orange
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/komatsucity/feeds/orange/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小菅村 — 小菅村営バス (CC0 1.0)
+- identifier: schedule-kosugevillage-kosugesoneibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kosugevillage/feeds/kosugesoneibus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -362,6 +1286,13 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 熊野市 — 熊野市バス、御浜町自主運行バス (CC BY 4.0)
+- identifier: schedule-kumanocity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kumanocity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 熊野御坊南海バス株式会社 — 熊野御坊南海バス 御坊エリア (CC BY 4.0)
 - identifier: schedule-kumano-gobo-gobo
   format: gtfs-schedule
@@ -376,10 +1307,73 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 鞍手町 — すまいるバスみやわか線 (CC BY 4.0)
+- identifier: schedule-kuratetown-kuratetownsmilebusmiyawakaline
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kuratetown/feeds/KurateTownSmileBusMiyawakaLine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 黒石市 — ぷらっと号 (CC BY 4.0)
+- identifier: schedule-kuroishicity-kuroishi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kuroishicity/feeds/kuroishi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 有限会社黒岩観光 — 路線バス (CC BY 4.0)
+- identifier: schedule-kuroiwa-kanko-gtfs-kuroiwakanko-localbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kuroiwa-kanko/feeds/GTFS-Kuroiwakanko_Localbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 草軽交通株式会社 — 軽井沢草津長野原草津口バス (CC BY 4.0)
 - identifier: schedule-kusakaru
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/kusakarukotsu/feeds/kusakarubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 草津市 — 草津市コミュニティバス まめバス (CC BY 4.0)
+- identifier: schedule-kusatsucity-kusatsusimamebus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kusatsucity/feeds/kusatsusimamebus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# くしもと観光周遊バス推進協議会（事務局：和歌山県立南紀熊野ジオパークセンター）） — くしもと観光周遊バス まぐトル号 (CC BY 4.0)
+- identifier: schedule-kushimoto-bus-kushimotokankoshuyu-wakayama-jp
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kushimoto/feeds/bus-kushimotokankoshuyu-wakayama-jp/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 玖珠町 — 玖珠町コミュニティバス (CC0 1.0)
+- identifier: schedule-kusutown-kusucommunity-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kusutown/feeds/kusucommunity-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 桑名市 — 桑名市コミュニティバス「Ｋ－バス」 (CC BY 4.0)
+- identifier: schedule-kuwanacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kuwanacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 真室川町 — 真室川町営バス (CC BY 4.0)
+- identifier: schedule-mamurogawatown-mamurogawatown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mamurogawatown/feeds/MamurogawaTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 真庭市 — 真庭市コミュニティバス「まにわくん」 (CC0 1.0)
+- identifier: schedule-maniwacity-maniwakun
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/maniwacity/feeds/maniwakun/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -403,6 +1397,111 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 益田市 — 益田市乗合タクシー (CC BY 4.0)
+- identifier: schedule-masudacity-noriai
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/masudacity/feeds/noriai/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松戸市 — 松戸市ゆめいろバス (CC BY 4.0)
+- identifier: schedule-matsudocity-matsudo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsudocity/feeds/matsudo/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松戸市 — 松戸市ゆめいろワゴンバス (CC BY 4.0)
+- identifier: schedule-matsudocity-matsudo-takatsuka
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsudocity/feeds/matsudo-takatsuka/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 古江コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-furue-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Furue-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 東出雲コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-higashiizumo-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Higashiizumo-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 本庄・持田コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-honjo-mochida-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Honjo-Mochida-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 鹿島コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-kashima-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Kashima-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 美保関コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-mihonoseki-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Mihonoseki-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 御津コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-mitsu-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Mitsu-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 島根コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-shimane-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Shimane-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 玉湯コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-tamayu-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Tamayu-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松江市 — 八雲コミュニティバス (CC0 1.0)
+- identifier: schedule-matsuecity-yakumo-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsuecity/feeds/Yakumo-Community-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松本市 — 松本市路線バス (CC BY 4.0)
+- identifier: schedule-matsumotocity-guruttomatsumotobus3
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsumotocity/feeds/guruttomatsumotobus3/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松阪市 — 松阪市コミュニティ交通 (CC BY 4.0)
+- identifier: schedule-matsusakacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsusakacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 松茂町 — 松茂町地域コミュニティバス (CC BY 4.0)
+- identifier: schedule-matsushigetown-matsushigetownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/matsushigetown/feeds/matsushigetownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 名鉄海上観光船株式会社 — 高速船 (CC BY 4.0)
 - identifier: schedule-meitetsu-marine
   format: gtfs-schedule
@@ -414,6 +1513,13 @@ datasets:
 - identifier: schedule-meiko
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/meikobus/feeds/meikobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 壬生町 — 壬生町コミュニティバス「みぶーぶ」 (CC BY 4.0)
+- identifier: schedule-mibutown-mibubu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mibutown/feeds/mibubu/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -625,6 +1731,209 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 明和町 — 明和町町民バス (CC BY 4.0)
+- identifier: schedule-mie-meiwatown-chominbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mie-meiwatown/feeds/chominbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南あわじ市 — らん・らんバス (CC BY 2.1 JP)
+- identifier: schedule-minamiawajicity-lanrunbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamiawajicity/feeds/lanrunbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南知多町 — 南知多町海っ子バス (CC BY 4.0)
+- identifier: schedule-minamichitatown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamichitatown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南伊勢町 — 南伊勢町営バス (CC BY 4.0)
+- identifier: schedule-minamiisetown-choeibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamiisetown/feeds/choeibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【飯田市】L1市民バス循環線/C2市民バス久堅線/C3市民バス千代線/C4市民バス三穂線/C5市民バス大休線/E2平岡線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-iidacity-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-Iidacity-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【松川町】M3まつかわフルーツバス部奈線/M6 まつかわフルーツバス 上片桐・大島通学便/M7 まつかわフルーツバス 生田線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-matsukawa-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-Matsukawa-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — S0南部公共バス阿南線/S1南部公共バス温田線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-nanbu-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-Nanbu-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【大鹿村】M1 大鹿線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-ooshika-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-Ooshika-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【信南交通㈱】W0駒場線/E0 阿島線/E1遠山郷線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-shinnan-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-Shinnan-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【阿智村】W2巡回バス伍和線/W3巡回バス春日・智里線/W4巡回バス浪合線/W5巡回バス清内路線/W6巡回バス智里東線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-achi-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-achi-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【阿智村・根羽村・平谷村】W1 西部コミュニティバス (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-seibu-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-seibu-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【高森町】K1 柿丸あったかバス山吹エリア/K2柿丸あったかバス市田エリア/K3おはようバス山吹回り/K4おはようバス市田回り (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-takamori-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-takamori-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南信州地域交通問題協議会（南信州広域連合） — 【豊丘村】T3豊丘村村営バス堀越線/T4豊丘村村営バス佐原線/T5豊丘村村営バス福島線/T6豊丘村村営バス壬生沢福島線/T7豊丘村村営バス壬生沢線/T2豊丘村村営バス滝川阿島北県道線 (CC BY 4.0)
+- identifier: schedule-minamishinshu-minamishinshu-toyooka-1
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minamishinshu/feeds/Minamishinshu-toyooka-1/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 美濃加茂市 — 美濃加茂市コミュニティバス「あい愛バス」 (CC BY 4.0)
+- identifier: schedule-minokamocity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/minokamocity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 三沢市 — 三沢市コミュニティバス「みーばす」 (CC BY 4.0)
+- identifier: schedule-misawacity-misawacity-mebus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/misawacity/feeds/misawacity-mebus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 御嵩町 — 御嵩町コミュニティバス「ふれあいバス」 (CC BY 4.0)
+- identifier: schedule-mitaketown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mitaketown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 三豊市 — 三豊市コミュニティバス (CC BY 4.0)
+- identifier: schedule-mitoyocity-mitoyocommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mitoyocity/feeds/mitoyocommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# みやま市 — みやま市コミュニティバス (CC BY 4.0)
+- identifier: schedule-miyamacity-miyamacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/miyamacity/feeds/MiyamaCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宮若市 — 宮田・百合野線 (CC BY 4.0)
+- identifier: schedule-miyawakacity-miyawakamunakataline
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/miyawakacity/feeds/MiyawakaMunakataLine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 三芳町 — MIYOバス (CC0 1.0)
+- identifier: schedule-miyoshitown-miyo-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/miyoshitown/feeds/miyo-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 水巻町 — 町内巡回バス・通勤通学バス (CC BY 4.0)
+- identifier: schedule-mizumakitown-mizumakitownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mizumakitown/feeds/MizumakiTownBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 瑞浪市 — 瑞浪市コミュニティバス (CC BY 4.0)
+- identifier: schedule-mizunamicity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mizunamicity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 最上川交通 — 最上川交通 (CC BY 4.0)
+- identifier: schedule-mogamigawakotsu-mogamigawakotsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/mogamigawakotsu/feeds/MOGAMIGAWAKOTSU/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 守山市 — 草津市、守山市、栗東市 くるっとバス (CC BY 4.0)
+- identifier: schedule-moriyamacity-kuruttobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/moriyamacity/feeds/kuruttobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 本宮市 — 本宮市コミュニティバス (CC BY 4.0)
+- identifier: schedule-motomiyacity-motomiyashibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/motomiyacity/feeds/motomiyashibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 本巣市 — 本巣市営バス (CC BY 4.0)
+- identifier: schedule-motosucity-shieibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/motosucity/feeds/shieibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宗像市 — 宮若・宗像線 (CC BY 4.0)
+- identifier: schedule-munakatacity-miyawakamunakataline
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MiyawakaMunakataLine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宗像市 — 宗像市コミュニティバス (CC BY 4.0)
+- identifier: schedule-munakatacity-munakatacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MunakataCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宗像市 — 宗像市ふれあいバス (CC BY 4.0)
+- identifier: schedule-munakatacity-munakatacityfureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MunakataCityFureaiBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 宗像市 — 宗像市営渡船地島航路 (CC BY 4.0)
 - identifier: schedule-munakata-jinoshima-ferry
   format: gtfs-schedule
@@ -636,6 +1945,27 @@ datasets:
 - identifier: schedule-munakata-oshima-ferry
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/munakatacity/feeds/MunakataCityOshimaFerry/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 村上市 — 村上市コミュニティバス (CC BY 4.0)
+- identifier: schedule-murakamicity-murakamisicommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/murakamicity/feeds/murakamisicommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 村山市 — 村山市営バス (CC BY 4.0)
+- identifier: schedule-murayamacity-murayamacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/murayamacity/feeds/MurayamaCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 名張市 — 名張市コミュニティバス (CC BY 4.0)
+- identifier: schedule-nabaricity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nabaricity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -667,6 +1997,48 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 長浜市 — 長浜市コミュニティバス 西浅井おでかけワゴン (CC BY 4.0)
+- identifier: schedule-nagahamacity-nishiazaiodekakewagon
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagahamacity/feeds/nishiazaiodekakewagon/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長井市 — 長井市営バス (CC BY 4.0)
+- identifier: schedule-nagaicity-nagaicity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagaicity/feeds/NagaiCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長久手市 — 長久手市N-バス (CC BY 4.0)
+- identifier: schedule-nagakutecity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagakutecity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 池田町 — 池田町営バス (CC BY 4.0)
+- identifier: schedule-nagano-ikedatown-ikedatownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagano-ikedatown/feeds/IkedaTownBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 川上村 — 川上村営バス (CC BY 4.0)
+- identifier: schedule-nagano-kawakamivillage-kawakamibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagano-kawakamivillage/feeds/kawakamibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長野市 — 乗合タクシー（RT非対応） (CC BY 4.0)
+- identifier: schedule-naganocity-noriai
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/naganocity/feeds/noriai/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 長野市 — 長野市営バス・循環バス（RT対応） (CC BY 4.0)
 - identifier: schedule-nagano
   format: gtfs-schedule
@@ -693,6 +2065,125 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 流山市 — 流山ぐりーんバス (CC BY 4.0)
+- identifier: schedule-nagareyamacity-nagareyamagreenbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagareyamacity/feeds/nagareyamagreenbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南木曽町 — 南木曽町地域バス (CC BY 4.0)
+- identifier: schedule-nagisotown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagisotown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 奈義町 — なぎバス (CC BY 4.0)
+- identifier: schedule-nagitown-nagibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nagitown/feeds/nagibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中泊町 — 中泊町コミュニティバス (CC BY 4.0)
+- identifier: schedule-nakadomaritown-nakadomari-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakadomaritown/feeds/nakadomari-communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中土佐町 — 中土佐町コミュニティバス (CC BY 4.0)
+- identifier: schedule-nakatosatown-gtfs-nakatosatown-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatosatown/feeds/GTFS-Nakatosatown_Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 那賀町 — 那賀町営バス (CC BY 4.0)
+- identifier: schedule-nakatown-nakatownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatown/feeds/nakatownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 豊前・中津線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-buzennakatsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/BuzenNakatsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 東谷線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-higashitani
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Higashitani/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 三保線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-miho
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Miho/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 西秣線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-nishimakusa
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Nishimakusa/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 西谷線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-nishitani
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Nishitani/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 津民線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-tsutami
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Tsutami/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 裏耶馬溪線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-urayabakei
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/UraYabakei/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津市 — 屋形線 (CC BY 4.0)
+- identifier: schedule-nakatsucity-yakata
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsucity/feeds/Yakata/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中津川市 — 中津川市コミュニティバス (CC BY 4.0)
+- identifier: schedule-nakatsugawacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakatsugawacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 中山町 — 中山町営バス (CC BY 4.0)
+- identifier: schedule-nakayamatown-nakayamatown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nakayamatown/feeds/NakayamaTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 行方市 — 行方市営路線バス (CC BY 4.0)
+- identifier: schedule-namegatacity-bus-namegata-ibaraki-jp
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/namegatacity/feeds/bus-namegata-ibaraki-jp/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 滑川市 — コミュニティバス「のるmycar」 (CC0 1.0)
 - identifier: schedule-namerikawa
   format: gtfs-schedule
@@ -712,6 +2203,20 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 南国市 — 南国市「空港乗合タクシー」 (CC BY 4.0)
+- identifier: schedule-nangokucity-gtfs-nankokucity-airportshare
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nangokucity/feeds/GTFS-Nankokucity_AirportShare/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 南国市 — 南国市コミュニティバス「NACOバス」 (CC BY 4.0)
+- identifier: schedule-nangokucity-gtfs-nankokucity-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nangokucity/feeds/GTFS-Nankokucity_Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 南砺市 — 南砺市営バス (CC0 1.0)
 - identifier: schedule-nanto
@@ -733,10 +2238,45 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 南陽市 — 南陽市営バス (CC BY 4.0)
+- identifier: schedule-nanyocity-nanyocity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nanyocity/feeds/NanyoCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 直島町 — 直島町 (CC BY 4.0)
+- identifier: schedule-naoshimatown-naoshima
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/naoshimatown/feeds/naoshima/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 鳴門市 — 鳴門市地域バス (CC BY 4.0)
+- identifier: schedule-narutocity-narutocitychiikibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/narutocity/feeds/narutocitychiikibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 鳴門市 — 鳴門市営渡船 (CC BY 4.0)
 - identifier: schedule-naruto-ferry
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/narutocity/feeds/narutocitytosen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 那須塩原市 — 那須塩原市地域バス (CC BY 4.0)
+- identifier: schedule-nasushiobaracity-chiikibasu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nasushiobaracity/feeds/chiikibasu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 那須町 — 那須町町民バス (CC BY 4.0)
+- identifier: schedule-nasutown-nasutown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nasutown/feeds/nasutown/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -747,10 +2287,101 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 新見市 — 新見市営バス (CC BY 4.0)
+- identifier: schedule-niimicity-niimishieibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/niimicity/feeds/niimishieibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 日光市 — 日光市営バス (CC BY 4.0)
+- identifier: schedule-nikkocity-nikkocity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nikkocity/feeds/nikkocity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 二宮町 — 二宮町コミュニティバス (CC BY 4.0)
+- identifier: schedule-ninomiyatown-ninomiyatowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ninomiyatown/feeds/Ninomiyatowncommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西川町 — 西川町営バス (CC BY 4.0)
+- identifier: schedule-nishikawatown-nishikawatown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishikawatown/feeds/NishikawaTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西宮市 — ぐるっと生瀬 (CC BY 2.1 JP)
+- identifier: schedule-nishinomiyacity-guruttonamaze
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishinomiyacity/feeds/guruttonamaze/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西宮市 — 甲陽地区コミュニティバス（こよたんバス） (CC BY 4.0)
+- identifier: schedule-nishinomiyacity-koyoen
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishinomiyacity/feeds/koyoen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西宮市 — 名塩・生野高原ふれあいバス (CC BY 4.0)
+- identifier: schedule-nishinomiyacity-najio-ikunokogen
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishinomiyacity/feeds/najio-ikunokogen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西宮市 — さくらやまなみバス (CC BY 2.1 JP)
+- identifier: schedule-nishinomiyacity-sakurayamanami
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishinomiyacity/feeds/sakurayamanami/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西尾市 — 名鉄東部交通バス (CC0 1.0)
+- identifier: schedule-nishiocity-meitestu-tobu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishiocity/feeds/meitestu_tobu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 西尾市 — 六万石くるりんバス (CC0 1.0)
+- identifier: schedule-nishiocity-rokumangokukururinbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nishiocity/feeds/rokumangokukururinbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 西尾市 — 佐久島渡船 (CC0 1.0)
 - identifier: schedule-sakushima-ferry
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/nishiocity/feeds/tosen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 日進市 — くるりんばす（日進市巡回バス） (CC BY 4.0)
+- identifier: schedule-nisshincity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nisshincity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 直方市 — 直方市コミュニティバス (CC BY 4.0)
+- identifier: schedule-nogatacity-nogatacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nogatacity/feeds/NogataCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 野々市市 — コミュニティバス (CC BY 4.0)
+- identifier: schedule-nonoichicity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/nonoichicity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -788,6 +2419,132 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 尾花沢市 — 尾花沢市営バス (CC BY 4.0)
+- identifier: schedule-obanazawacity-obanazawacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/obanazawacity/feeds/ObanazawaCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大台町 — 大台町営バス (CC BY 4.0)
+- identifier: schedule-odaitown-choeibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/odaitown/feeds/choeibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大江町 — 大江町営バス (CC BY 4.0)
+- identifier: schedule-oetown-oetown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/oetown/feeds/Oetown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大垣市 — 名阪近鉄バス (CC BY 4.0)
+- identifier: schedule-ogakicity-meihankintetsubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ogakicity/feeds/meihankintetsubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 小笠原村 — 小笠原村営バス (CC BY 4.0)
+- identifier: schedule-ogasawaravillage-o
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ogasawaravillage/feeds/o/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大口町 — 大口町コミュニティバス (CC BY 4.0)
+- identifier: schedule-oguchitown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/oguchitown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大蔵村 — 大蔵村営バス (CC BY 4.0)
+- identifier: schedule-ohkuravillage-ohkuravillage
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ohkuravillage/feeds/OhkuraVillage/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大泉町 — 広域公共バス「あおぞら」 (CC BY 4.0)
+- identifier: schedule-oizumitown-kouikikoukyoubasuaozora
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/oizumitown/feeds/kouikikoukyoubasuaozora/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大桑村 — くわちゃんバス (CC0 1.0)
+- identifier: schedule-okuwavillage-kuwachan-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/okuwavillage/feeds/kuwachan-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大町市 — 特急バス「雷鳥ライナー」 (CC BY 4.0)
+- identifier: schedule-omachicity-omachiraicholiner
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/omachicity/feeds/omachiraicholiner/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大町市 — 大町市民バス (CC BY 4.0)
+- identifier: schedule-omachicity-omachisiminbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/omachicity/feeds/omachisiminbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 近江八幡市 — 近江八幡市 あかこんバス (CC BY 4.0)
+- identifier: schedule-omihachimancity-akakonbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/omihachimancity/feeds/akakonbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 遠賀町 — 遠賀町コミュニティバス (CC BY 4.0)
+- identifier: schedule-ongatown-ongatowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ongatown/feeds/OngaTownCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 奥州市 — 奥州市コミュニティバス (CC BY 4.0)
+- identifier: schedule-oshucity-bus-oshucity-iwate-jp
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/oshucity/feeds/bus-oshucity-iwate-jp/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大玉村 — 大玉村通勤通学バス (CC BY 4.0)
+- identifier: schedule-otamavillage-otamavillage-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/otamavillage/feeds/otamavillage-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大田原市 — 大田原市営バス (CC BY 4.0)
+- identifier: schedule-otawaracity-ohtawaracitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/otawaracity/feeds/Ohtawaracitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大鰐町 — 大鰐町スネカラバス (CC BY 4.0)
+- identifier: schedule-owanitown-owanitown-sunekarabus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/owanitown/feeds/owanitown-sunekarabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 有限会社嶺北観光自動車 — 路線バス (CC BY 4.0)
+- identifier: schedule-reihoku-kanko-gtfs-reihokukanko-localbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/reihoku-kanko/feeds/GTFS-Reihokukanko_Localbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 南海りんかんバス株式会社 — 南海りんかんバス橋本・林間田園都市エリア (CC BY 4.0)
 - identifier: schedule-rinkan-hashimoto
   format: gtfs-schedule
@@ -802,10 +2559,157 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 龍ケ崎市 — 龍ケ崎市コミュニティバス (CC BY 4.0)
+- identifier: schedule-ryugasakicity-ryugasakishi-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/ryugasakicity/feeds/Ryugasakishi-communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 龍神自動車株式会社 — 龍神自動車 (CC BY 4.0)
 - identifier: schedule-ryujin
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/ryujinbus/feeds/ryujinbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 寒河江市 — 寒河江市営バス (CC BY 4.0)
+- identifier: schedule-sagaecity-sagaecity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sagaecity/feeds/SagaeCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 西区指扇地区乗合タクシーあじさい号 (CC BY 4.0)
+- identifier: schedule-saitamacity-ajisaigou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/ajisaigou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 岩槻区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-iwatsukikucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/iwatsukikucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 見沼区片柳西地区乗合タクシーカワセミ号 (CC BY 4.0)
+- identifier: schedule-saitamacity-kawasemigou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/kawasemigou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 北区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-kitakucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/kitakucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 南区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-minamikucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/minamikucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 見沼区大砂土東地区乗合タクシーみぬま号 (CC BY 4.0)
+- identifier: schedule-saitamacity-minumagou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/minumagou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 見沼区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-minumakucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/minumakucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 北区吉野町乗合タクシー宮原なかよし号 (CC BY 4.0)
+- identifier: schedule-saitamacity-miyaharanakayoshigou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/miyaharanakayoshigou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 桜区大久保・中央区西与野地区乗合タクシーむさし号 (CC BY 4.0)
+- identifier: schedule-saitamacity-musashigou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/musashigou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 西区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-nisikucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/nisikucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 岩槻区河合地区乗合タクシーおりづる号 (CC BY 4.0)
+- identifier: schedule-saitamacity-orizurugou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/orizurugou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 岩槻区和土地区乗合タクシーレインボー号 (CC BY 4.0)
+- identifier: schedule-saitamacity-rainbowgou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/rainbowgou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 岩槻区並木・加倉地区乗合タクシーらくらく号 (CC BY 4.0)
+- identifier: schedule-saitamacity-rakurakugou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/rakurakugou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# さいたま市 — 桜区コミュニティバス (CC BY 4.0)
+- identifier: schedule-saitamacity-sakurakucommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/saitamacity/feeds/sakurakucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 酒田市 — 酒田市営バス (CC BY 4.0)
+- identifier: schedule-sakatacity-sakatacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sakatacity/feeds/SakataCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 佐川町 — 佐川町コミュニティバス「さかわぐるぐるバス」 (CC BY 4.0)
+- identifier: schedule-sakawatown-gtfs-sakawatown-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sakawatown/feeds/GTFS-Sakawatown_Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 鮭川村 — 鮭川村営バス (CC BY 4.0)
+- identifier: schedule-sakegawavillage-sakegawavillage
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sakegawavillage/feeds/SakegawaVillage/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 寒川町 — 寒川町コミュニティバス「もくせい号」倉見大村ルート (CC BY 4.0)
+- identifier: schedule-samukawatown-mokusei-go-kuramiomuraroute
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/samukawatown/feeds/mokusei-go_kuramiomuraroute/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 寒川町 — 寒川町コミュニティバス「もくせい号」南ルート (CC BY 4.0)
+- identifier: schedule-samukawatown-mokusei-go-southroute
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/samukawatown/feeds/mokusei-go_southroute/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -835,10 +2739,80 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 佐用町 — コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-sayotown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sayotown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 生活バス四日市 — 生活バスよっかいち (CC BY 4.0)
+- identifier: schedule-seikatsubus-yokkaichi-sbusyokkaichi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/seikatsubus-yokkaichi/feeds/sbusyokkaichi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 西讃観光 — 西讃観光（高松空港リムジンバス） (CC BY 4.0)
 - identifier: schedule-takamatsu-airport-bus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/seisan-kanko/feeds/seisankanko_limousine/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 関市 — 板取ふれあいバス (CC BY 4.0)
+- identifier: schedule-sekicity-itadorifureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sekicity/feeds/itadorifureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 仙北市 — 仙北市民バス（たっこちゃんバス・スマイルバス） (CC BY 4.0)
+- identifier: schedule-sembokucity-bus-city-semboku
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sembokucity/feeds/bus-city-semboku/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 瀬戸市 — 瀬戸市コミュニティバス (CC BY 4.0)
+- identifier: schedule-setocity-setocitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/setocity/feeds/setocitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 瀬戸内市 — 瀬戸内市営バス (CC BY 4.0)
+- identifier: schedule-setouchicity-setouchicitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/setouchicity/feeds/setouchicitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 七ヶ浜町 — 七ヶ浜町民バス「ぐるりんこ」 (CC BY 4.0)
+- identifier: schedule-shichigahamatown-gururinko
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shichigahamatown/feeds/Gururinko/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 七戸町 — 七戸町コミュニティバス・シャトルバス (CC BY 4.0)
+- identifier: schedule-shichinohetown-shichinohe-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shichinohetown/feeds/shichinohe_community-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 日野町 — 日野町営バス (CC BY 4.0)
+- identifier: schedule-shiga-hinotown-choueibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shiga-hinotown/feeds/choueibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 湖南市 — 湖南市コミバスめぐるくん (CC BY 4.0)
+- identifier: schedule-shiga-konancity-konansimegurukun
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shiga-konancity/feeds/konansimegurukun/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -849,10 +2823,24 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 島田市 — 島田市コミュニティバス (CC BY 4.0)
+- identifier: schedule-shimadacity-shimada-combus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shimadacity/feeds/shimada_combus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 下北交通株式会社 — 下北交通 (CC BY 4.0)
 - identifier: schedule-shimokita
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/shimoko/feeds/shimokitakotsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 新宮町 — 新宮町コミュニティバス マリンクス (CC BY 4.0)
+- identifier: schedule-shingutown-shingutowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shingutown/feeds/ShinguTownCommunityBus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -863,10 +2851,192 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 新常磐交通株式会社 — 新常磐交通 (CC BY 4.0)
+- identifier: schedule-shinjobankotsu-shinjobankotsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shinjobankotsu/feeds/SHINJOBANKOTSU/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 新庄市 — 新庄市営バス (CC BY 4.0)
+- identifier: schedule-shinjocity-shinjocity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shinjocity/feeds/ShinjoCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 神姫観光 — LIMON かにバス (CC BY 4.0)
+- identifier: schedule-shinkikanko-kanibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shinkikanko/feeds/kanibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 神姫観光 — LIMON GOLDEN ROUTE (CC BY 4.0)
+- identifier: schedule-shinkikanko-limonbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shinkikanko/feeds/limonbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 新城市 — 新城市Ｓバス (CC BY 4.0)
+- identifier: schedule-shinshirocity-sbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shinshirocity/feeds/sbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 塩尻市 — 塩尻市地域振興バス「すてっぷくん」 (CC BY 4.0)
+- identifier: schedule-shiojiricity-suteppukunn
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shiojiricity/feeds/suteppukunn/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 白鷹町 — 白鷹町営バス (CC BY 4.0)
+- identifier: schedule-shiratakatown-shiratakatown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shiratakatown/feeds/ShiratakaTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 白鳥交通 — 白鳥交通 (CC BY 4.0)
+- identifier: schedule-shirotori-kotsu-shirotorikotsu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shirotori-kotsu/feeds/shirotorikotsu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宍粟市 — しーたんバス（蔦沢線・大谷線） (CC BY 2.1 JP)
+- identifier: schedule-shisocity-shitanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shisocity/feeds/shitanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 宍粟市 — しーたんバス（蔦沢線・大谷線以外） (CC BY 2.1 JP)
+- identifier: schedule-shisocity-shitanbus-wingshinki
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shisocity/feeds/shitanbus-wingshinki/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 静岡市 — 葵区井川地区：井川地区自主運行バス (CC BY 4.0)
+- identifier: schedule-shizuokacity-ikawa
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shizuokacity/feeds/ikawa/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 静岡市 — 清水区両河内地区：両河内線但沼系統、大平系統、板井沢系統（ココバス） (CC BY 4.0)
+- identifier: schedule-shizuokacity-ryougouchi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shizuokacity/feeds/ryougouchi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 静岡市 — 清水区由比地区：ゆいばす (CC BY 4.0)
+- identifier: schedule-shizuokacity-yui
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shizuokacity/feeds/yui/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 静岡市 — 清水区由比・蒲原地区：由比・蒲原病院線 (CC BY 4.0)
+- identifier: schedule-shizuokacity-yui-kanbara
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shizuokacity/feeds/yui-kanbara/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 庄内交通 — 庄内交通 (CC BY 4.0)
 - identifier: schedule-shonai
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/shonaikotsu/feeds/SHONAIKOTSU/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 庄内町 — 庄内町営バス (CC BY 4.0)
+- identifier: schedule-shonaitown-shonaitown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shonaitown/feeds/ShonaiTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 勝央町 — 勝央町ふれあいバス (CC0 1.0)
+- identifier: schedule-shootown-shoochofureaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/shootown/feeds/shoochofureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 添田町 — 添田町バス (CC BY 4.0)
+- identifier: schedule-soedatown-soedamachibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/soedatown/feeds/soedamachibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 曽於市 — 曽於市思いやりバス・思いやりタクシー (CC BY 4.0)
+- identifier: schedule-soocity-soo-omoiyari
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/soocity/feeds/soo_omoiyari/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 須恵町 — 須恵町コミュニティバス (CC BY 4.0)
+- identifier: schedule-suetown-suetowncommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/suetown/feeds/SueTownCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 洲本市 — コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-sumotocity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/sumotocity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 諏訪市 — かりんちゃんバス (CC BY 4.0)
+- identifier: schedule-suwacity-karinchanbas
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/suwacity/feeds/karinchanbas/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 須坂市 — すざか市民バス (CC BY 2.1 JP)
+- identifier: schedule-suzakicity-suzakashiminbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/suzakicity/feeds/suzakashiminbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 鈴鹿市 — 鈴鹿市コミュニティバスC-BUS (CC BY 4.0)
+- identifier: schedule-suzukacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/suzukacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 田川市 — 田川市コミュニティバス (CC BY 4.0)
+- identifier: schedule-tagawacity-tagawacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tagawacity/feeds/TagawaCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 太陽交通株式会社 — 太陽交通株式会社 (CC BY 4.0)
+- identifier: schedule-taiyo-koutu-taiyo-koutu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/taiyo-koutu/feeds/taiyo-koutu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 多治見市 — ききょうバス (CC BY 4.0)
+- identifier: schedule-tajimicity-kikyobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tajimicity/feeds/kikyobus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -889,6 +3059,48 @@ datasets:
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
+
+# 宝塚市 — ランランバス (CC BY 2.1 JP)
+- identifier: schedule-takarazukacity-runrunbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/takarazukacity/feeds/runrunbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 高砂市 — じょうとんバス (CC BY 2.1 JP)
+- identifier: schedule-takasagocity-jotonbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/takasagocity/feeds/jotonbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 高島市 — 高島市コミュニティバス (CC BY 4.0)
+- identifier: schedule-takashimacity-takasimasicommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/takashimacity/feeds/takasimasicommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 高山市 — のらマイカー (CC BY 4.0)
+- identifier: schedule-takayamacity-noramaicar
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/takayamacity/feeds/noramaicar/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 高山市 — たかね号 (CC BY 4.0)
+- identifier: schedule-takayamacity-takanego
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/takayamacity/feeds/takanego/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 武豊町 — 武豊町コミュニティバス「ゆめころん」 (CC BY 4.0)
+- identifier: schedule-taketoyotown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/taketoyotown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 株式会社タケヤ交通 — 株式会社タケヤ交通 (CC BY 4.0)
 - identifier: schedule-takeya
@@ -916,10 +3128,45 @@ datasets:
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
 
+# 田辺市 — 田辺市住民バス (CC BY 4.0)
+- identifier: schedule-tanabecity-jumin-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tanabecity/feeds/Jumin-Bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# たつの市 — コミュニティバス (CC BY 2.1 JP)
+- identifier: schedule-tatsunocity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tatsunocity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 天童市 — 天童市営バス (CC BY 4.0)
+- identifier: schedule-tendocity-tendocity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tendocity/feeds/TendoCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 鳥羽市 — 鳥羽市 かもめバス (CC BY 4.0)
+- identifier: schedule-tobacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tobacity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 鳥羽市 — 鳥羽市営定期船 (CC BY 4.0)
 - identifier: schedule-toba-ferry
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/tobacity/feeds/teikisen/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東北町 — 東北町町民バス (CC0 1.0)
+- identifier: schedule-tohokutown-tohoku-town-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tohokutown/feeds/tohoku-town-bus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -941,6 +3188,27 @@ datasets:
 - identifier: schedule-tohtetsu-tajimi
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/tohtetsu/feeds/tohtetsu_tajimi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東員町 — 東員町「オレンジバス」 (CC BY 4.0)
+- identifier: schedule-tointown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tointown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東海市 — 東海市らんらんバス (CC BY 4.0)
+- identifier: schedule-tokaicity-tokai-ranranbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokaicity/feeds/tokai-ranranbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 土岐市 — 土岐市民バス (CC BY 4.0)
+- identifier: schedule-tokicity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokicity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -977,10 +3245,31 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 三好市 — 三好市営バス (CC BY 4.0)
+- identifier: schedule-tokushima-miyoshicity-miyoshicitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokushima-miyoshicity/feeds/miyoshicitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 徳島市交通局 — 徳島市営バス (CC BY 4.0)
 - identifier: schedule-tokushima-city-bus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/tokushima-shiei/feeds/tokushimacitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 徳島市 — 上八万コミュニティバス (CC BY 4.0)
+- identifier: schedule-tokushimacity-kamihachimanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tokushimacity/feeds/kamihachimanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 東信観光バス株式会社 — 路線バス (CC0 1.0)
+- identifier: schedule-toshinkanko-bus-rosenbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toshinkanko-bus/feeds/rosenbus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -1011,6 +3300,55 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 豊明市 — 豊明市ひまわりバス (CC0 1.0)
+- identifier: schedule-toyoakecity-himawaribus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyoakecity/feeds/himawaribus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊岡市 — イナカー (CC BY 2.1 JP)
+- identifier: schedule-toyookacity-inacar
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyookacity/feeds/inacar/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊岡市 — コバス (CC BY 2.1 JP)
+- identifier: schedule-toyookacity-kobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyookacity/feeds/kobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊田市 — 豊田市 地域バス (CC BY 4.0)
+- identifier: schedule-toyotacity-chiikibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyotacity/feeds/chiikibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊田市 — とよたおいでんバス (CC BY 4.0)
+- identifier: schedule-toyotacity-kikanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyotacity/feeds/kikanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 豊山町 — とよやまタウンバス (CC BY 4.0)
+- identifier: schedule-toyoyamatown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyoyamatown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 戸沢村 — 戸沢村営バス (CC BY 4.0)
+- identifier: schedule-tozawavillage-tozawavillagebus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tozawavillage/feeds/tozawavillagebus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 津エアポートライン — 津ベルライン・津エアポートライン (CC BY 4.0)
 - identifier: schedule-tsu-airport-line
   format: gtfs-schedule
@@ -1018,10 +3356,52 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 燕市 — 燕市コミュニティバス (CC BY 4.0)
+- identifier: schedule-tsubamecity-tsubame-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsubamecity/feeds/tsubame_bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 津市 — 津市コミュニティバス (CC BY 4.0)
+- identifier: schedule-tsucity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsucity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# つがる市 — つがる市地域内交通 (CC BY 4.0)
+- identifier: schedule-tsugarucity-tsugarucity-localtransportation
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsugarucity/feeds/tsugarucity_localtransportation/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# つるぎ町 — つるぎ町コミュニティーバス (CC BY 4.0)
+- identifier: schedule-tsurugitown-tsurugitownbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsurugitown/feeds/tsurugitownbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 鶴岡市 — 鶴岡市営バス (CC BY 4.0)
+- identifier: schedule-tsuruokacity-tsuruokacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsuruokacity/feeds/TsuruokaCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 上田バス株式会社 — 路線バス (CC BY 4.0)
 - identifier: schedule-ueda
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/uedabus/feeds/noriai_bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上田市 — 上田市街地循環バス・オレンジバス (CC BY 4.0)
+- identifier: schedule-uedacity-uedashigaitizyunkanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/uedacity/feeds/uedashigaitizyunkanbus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -1059,6 +3439,55 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 度会町 — 度会町営バス (CC BY 4.0)
+- identifier: schedule-wataraitown-choeibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/wataraitown/feeds/choeibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 八重瀬町 — 八重瀬町バス (CC BY 4.0)
+- identifier: schedule-yaesetown-yaese-town-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yaesetown/feeds/yaese-town-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 矢板市 — 中央部循環路線 (CC BY 4.0)
+- identifier: schedule-yaitacity-chuuou-junkan
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yaitacity/feeds/chuuou-junkan/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 朝日町 — 朝日町営バス (CC BY 4.0)
+- identifier: schedule-yamagata-asahitown-asahitown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamagata-asahitown/feeds/AsahiTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山形県金山町 — 金山町営バス (CC BY 4.0)
+- identifier: schedule-yamagata-kaneyamatown-kaneyamatown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamagata-kaneyamatown/feeds/KaneyamaTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山形県小国町 — 小国町営バス (CC BY 4.0)
+- identifier: schedule-yamagata-ogunitown-ogunitown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamagata-ogunitown/feeds/OguniTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山形市 — 山形市営バス (CC BY 4.0)
+- identifier: schedule-yamagata-yamagatacity-yamagatacity
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamagata-yamagatacity/feeds/YamagataCity/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 山形鉄道株式会社 — 山形鉄道 (CC BY 4.0)
 - identifier: schedule-yamagata-railway
   format: gtfs-schedule
@@ -1070,5 +3499,103 @@ datasets:
 - identifier: schedule-yamako
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/yamakobus/feeds/YAMAKOBUS/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 山辺町 — 山辺町営バス (CC BY 4.0)
+- identifier: schedule-yamanobetown-yamanobetown
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamanobetown/feeds/YamanobeTown/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大和郡山市 — 大和郡山市コミュニティバス (CC BY 4.0)
+- identifier: schedule-yamatokoriyamacity-kingyobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamatokoriyamacity/feeds/kingyobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 大和高田市 — コミュニティバスきぼう号 (CC BY 4.0)
+- identifier: schedule-yamatotakadacity-communitybuskibougou
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yamatotakadacity/feeds/communitybuskibougou/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 柳川市 — 柳川市コミュニティバス (CC BY 4.0)
+- identifier: schedule-yanagawacity-yanagawacitycommunitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yanagawacity/feeds/YanagawaCityCommunityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 八百津町 — 八百津町コミュニティバス (CC BY 4.0)
+- identifier: schedule-yaotsutown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yaotsutown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 八百津町 — YAOバス (CC BY 4.0)
+- identifier: schedule-yaotsutown-yaobus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yaotsutown/feeds/yaobus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 野洲市 — 野洲市コミバスおのりやす (CC BY 4.0)
+- identifier: schedule-yasucity-onoriyasu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yasucity/feeds/onoriyasu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 四日市市 — 四日市市自主運行バス (CC BY 4.0)
+- identifier: schedule-yokkaichicity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yokkaichicity/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 横須賀市 — ハマちゃんバス (CC BY 4.0)
+- identifier: schedule-yokosukacity-hamachanbus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yokosukacity/feeds/hamachanbus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 蓬田村 — 蓬田村コミュニティバス (CC BY 4.0)
+- identifier: schedule-yomogitavillage-yomogita-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yomogitavillage/feeds/yomogita-communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 米沢市 — 米沢市営バス (CC BY 4.0)
+- identifier: schedule-yonezawacity-yonezawa
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yonezawacity/feeds/Yonezawa/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 吉野川市 — 吉野川市代替バス (CC BY 4.0)
+- identifier: schedule-yoshinogawacity-yoshinogawacitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yoshinogawacity/feeds/yoshinogawacitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 四街道市 — 市内循環バス「ヨッピィ」 (CC0 1.0)
+- identifier: schedule-yotsukaidocity-yoppii
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yotsukaidocity/feeds/yoppii/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 結城市 — 結城市巡回バス (CC0 1.0)
+- identifier: schedule-yukicity-junkaibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/yukicity/feeds/junkaibus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}

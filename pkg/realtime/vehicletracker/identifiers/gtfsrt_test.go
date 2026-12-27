@@ -189,6 +189,8 @@ func TestPublicationInvalidatesRegionalMappings(t *testing.T) {
 	versions := []ctdf.DatasetVersion{
 		{Dataset: "gb-dft-bods-gtfs-schedule-east", PublishedJourneysVersion: now},
 		{Dataset: "gb-dft-bods-gtfs-schedule-west", PublishedJourneysVersion: now.Add(-time.Hour)},
+		{Dataset: "cy-motion-npt-gtfs-schedule", PublishedJourneysVersion: now},
+		{Dataset: "cy-motion-emel-gtfs-schedule", PublishedJourneysVersion: now.Add(-time.Hour)},
 	}
 	before := publicationKeys(versions)
 	versions[1].PublishedJourneysVersion = now.Add(-time.Minute)
@@ -196,5 +198,13 @@ func TestPublicationInvalidatesRegionalMappings(t *testing.T) {
 	const linked = "gb-dft-bods-gtfs-schedule-*"
 	if before[linked] == after[linked] || before[versions[0].Dataset] != after[versions[0].Dataset] {
 		t.Fatal(before, after)
+	}
+	const cyprus = "cy-motion-*-gtfs-schedule"
+	if before[cyprus] == "" || before[cyprus] != after[cyprus] {
+		t.Fatal("unrelated publication changed the Cyprus mapping")
+	}
+	versions[3].PublishedJourneysVersion = now
+	if publicationKeys(versions)[cyprus] == after[cyprus] {
+		t.Fatal("a new Limassol timetable must invalidate the shared Cyprus mapping")
 	}
 }

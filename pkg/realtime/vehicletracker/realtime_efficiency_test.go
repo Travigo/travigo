@@ -72,6 +72,26 @@ func TestSiriAdmissionOwnershipAndMissExpiry(t *testing.T) {
 	}
 }
 
+func TestCyprusRegionalStopBinding(t *testing.T) {
+	const linked = "cy-motion-*-gtfs-schedule"
+	const stop = linked + "-stop-5859"
+	for _, dataset := range []string{"cy-motion-npt-gtfs-schedule", "cy-motion-intercity-gtfs-schedule", "cy-motion-npt-other", "us-nyc-mta-bus-bronx-gtfs-schedule"} {
+		u := &VehicleLocationUpdate{
+			IdentifyingInformation: map[string]string{"LinkedDataset": linked},
+			StopUpdates:            []VehicleLocationEventStopUpdate{{StopID: stop}, {StopID: "external-stop-5859"}},
+			AtStop:                 &VehicleLocationEventStopUpdate{StopID: stop},
+		}
+		bindGTFSStops(u, dataset+"-journey-19514384")
+		want := stop
+		if dataset == "cy-motion-npt-gtfs-schedule" || dataset == "cy-motion-intercity-gtfs-schedule" {
+			want = dataset + "-stop-5859"
+		}
+		if u.StopUpdates[0].StopID != want || u.AtStop.StopID != want || u.StopUpdates[1].StopID != "external-stop-5859" {
+			t.Fatalf("dataset %s bound stops incorrectly: %+v", dataset, u)
+		}
+	}
+}
+
 func TestDatedGTFSChangesAndRegionalStopBinding(t *testing.T) {
 	setupIdentificationTestRedis(t)
 	now := time.Now().UTC().Truncate(time.Second)
