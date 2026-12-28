@@ -181,11 +181,12 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 		if len(rows) > maxTrips {
 			return "", ErrAmbiguousTrip
 		}
-		// Motion reports the civil departure date and clock for overnight
+		// Motion and EMT Málaga report the civil date and clock for overnight
 		// runs, e.g. Monday 00:25 for Sunday's 24:25. Require a unique trip
 		// and an exact clock match before checking the prior service day.
 		serviceDate := date
-		if linkedDataset == cyprusMotionSchedules && !date.IsZero() && len(rows) == 1 {
+		civilDeparture := linkedDataset == cyprusMotionSchedules || linkedDataset == "es-emt-malaga-gtfs-schedule"
+		if civilDeparture && !date.IsZero() && len(rows) == 1 {
 			start := rows[0].DepartureTime
 			if start.Year() == 0 && start.YearDay() == 2 && start.Format(time.TimeOnly) == r.IdentifyingInformation["TripStartTime"] {
 				serviceDate = date.AddDate(0, 0, -1)

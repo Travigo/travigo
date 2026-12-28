@@ -1,0 +1,39 @@
+identifier: es-emt-malaga
+region: es
+# EMT reports the civil departure date for trips starting after midnight.
+provider:
+  name: EMT Málaga
+  website: "https://datosabiertos.malaga.eu/es/dataset/ubicaciones-de-autobuses-emt-en-tiempo-real"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.emtmalaga.es/GTFS/google_transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://gtfs.emtmalaga.es/GTFSRTapi/api/tripupdate"
+  linkeddataset: es-emt-malaga-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://gtfs.emtmalaga.es/GTFSRTapi/api/vehicleposition"
+  linkeddataset: es-emt-malaga-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://gtfs.emtmalaga.es/GTFSRTapi/api/alert"
+  linkeddataset: es-emt-malaga-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

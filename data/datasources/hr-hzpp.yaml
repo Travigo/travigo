@@ -1,0 +1,19 @@
+identifier: hr-hzpp
+region: hr
+provider:
+  name: HŽ Putnički prijevoz
+  website: "https://hzpp.hr/en/timetable"
+  attributiontext: |-
+    Travigo combines the [HŽ Passenger Transport Ltd. timetable](https://hzpp.hr/en/timetable) with other transport data under Croatia’s [Open Licence](https://www.data.gov.hr/hr/open-license). We check for updates daily. The latest import date appears in the dataset report below.
+
+    Travigo is independent of HŽ Passenger Transport Ltd. Contact Travigo about this app. For official travel information or complaints about train services, contact [HŽ Passenger Transport](https://www.hzpp.hr/en).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.hzpp.hr/GTFS_files.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

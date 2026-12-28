@@ -783,6 +783,26 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 加越能バス — 加越能バス（氷見市街地周遊バス） (CC0 1.0)
+- identifier: schedule-kaetsuno-himi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kaetsunou/feeds/kaetsunouhimi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-kaetsuno-himi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kaetsuno_himi/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-kaetsuno-himi
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-kaetsuno-himi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kaetsuno_himi/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-kaetsuno-himi
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # 加越能バス — 加越能バス（一般路線） (CC0 1.0)
 - identifier: schedule-kaetsuno-local
   format: gtfs-schedule
@@ -878,6 +898,26 @@ datasets:
   source: "https://api.gtfs-data.jp/v2/organizations/kamigoritown/feeds/ainorigo/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 上市町 — 上市町営バス (CC0 1.0)
+- identifier: schedule-kamiichi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kamiichitown/feeds/kamiichi/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-kamiichi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kamiichi-town/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-kamiichi
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-kamiichi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kamiichi-town/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-kamiichi
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
 
 # 上山市 — 上山市営バス (CC BY 4.0)
 - identifier: schedule-kaminoyamacity-kaminoyamacity
@@ -1313,6 +1353,26 @@ datasets:
   source: "https://api.gtfs-data.jp/v2/organizations/kuratetown/feeds/KurateTownSmileBusMiyawakaLine/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 黒部市 — 新幹線生地、石田三日市、愛本、電動ミニバス (CC0 1.0)
+- identifier: schedule-kurobe-minibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kurobecity/feeds/shinkansenikuji-ishida-aimoto-minibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-kurobe-minibus
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kurobe_city_bus/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-kurobe-minibus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-kurobe-minibus
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/kurobe_city_bus/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-kurobe-minibus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
 
 # 黒石市 — ぷらっと号 (CC BY 4.0)
 - identifier: schedule-kuroishicity-kuroishi
@@ -2538,6 +2598,26 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 小矢部市 — 小矢部市営バス (CC0 1.0)
+- identifier: schedule-oyabe
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/oyabecity/feeds/oyabecitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-oyabe
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/oyabe-city/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-oyabe
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-oyabe
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/oyabe-city/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-oyabe
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # 有限会社嶺北観光自動車 — 路線バス (CC BY 4.0)
 - identifier: schedule-reihoku-kanko-gtfs-reihokukanko-localbus
   format: gtfs-schedule
@@ -3135,6 +3215,26 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 立山町 — 立山町営バス (CC0 1.0)
+- identifier: schedule-tateyama
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tateyamatown/feeds/tateyama/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-tateyama
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/tateyama-town/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-tateyama
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-tateyama
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/tateyama-town/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-tateyama
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # たつの市 — コミュニティバス (CC BY 2.1 JP)
 - identifier: schedule-tatsunocity-communitybus
   format: gtfs-schedule
@@ -3266,6 +3366,26 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 砺波市 — 砺波市営バス (CC0 1.0)
+- identifier: schedule-tonami
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tonamicity/feeds/tonamishieibasu/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-tonami
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/tonami-city/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-tonami
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-tonami
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/tonami-city/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-tonami
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # 東信観光バス株式会社 — 路線バス (CC0 1.0)
 - identifier: schedule-toshinkanko-bus-rosenbus
   format: gtfs-schedule
@@ -3279,6 +3399,66 @@ datasets:
   source: "https://api.gtfs-data.jp/v2/organizations/towadakankodentetsu/feeds/toutetsu/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 富山県朝日町 — あさひまちバス (CC0 1.0)
+- identifier: schedule-toyama-asahi
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyama-asahitown/feeds/asahimachibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-asahi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/asahimachi/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-asahi
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-asahi
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/asahimachi/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-asahi
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 富山市 — 婦中コミュニティバス (CC0 1.0)
+- identifier: schedule-toyama-fuchu
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/fuchucommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-fuchu
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-fuchu/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-fuchu
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-fuchu
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-fuchu/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-fuchu
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 富山市 — 堀川南地域コミュニティバス (CC0 1.0)
+- identifier: schedule-toyama-horikawaminami
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/horikawaminamicommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-horikawaminami
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-horikawaminami/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-horikawaminami
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-horikawaminami
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-horikawaminami/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-horikawaminami
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
 
 # 富山市 — まいどはやバス (CC0 1.0)
 - identifier: schedule-toyama-maidohaya
@@ -3296,6 +3476,66 @@ datasets:
   format: gtfs-realtime
   source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-maidohaya/VehiclePositions.pb"
   linkeddataset: jp-gtfs-data-schedule-toyama-maidohaya
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 富山市 — 大山コミュニティバス (CC0 1.0)
+- identifier: schedule-toyama-oyama
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/oyamacommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-oyama
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-oyama/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-oyama
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-oyama
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-oyama/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-oyama
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 富山市 — 山田コミュニティバス (CC0 1.0)
+- identifier: schedule-toyama-yamada
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/yamadacommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-yamada
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-yamada/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-yamada
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-yamada
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-yamada/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-yamada
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
+# 富山市 — 八尾コミュニティバス (CC0 1.0)
+- identifier: schedule-toyama-yatsuo
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/yatsuocommunitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-yatsuo
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-yatsuo/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-yatsuo
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-yatsuo
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-yatsuo/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-yatsuo
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}

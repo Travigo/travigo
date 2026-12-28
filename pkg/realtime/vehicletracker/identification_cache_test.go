@@ -154,14 +154,16 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 	})
 }
 
-func TestCyprusOvernightServiceDate(t *testing.T) {
+func TestCivilDepartureOvernightServiceDate(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	const motion = "cy-motion-*-gtfs-schedule"
 	for _, tc := range []struct {
 		name, linked, start string
 		match               bool
 	}{
-		{"civil date and clock", motion, "00:25:00", true},
+		{"Cyprus civil date and clock", motion, "00:25:00", true},
+		{"Málaga civil date and clock", "es-emt-malaga-gtfs-schedule", "00:25:00", true},
+		{"Málaga service day clock", "es-emt-malaga-gtfs-schedule", "24:25:00", false},
 		{"different departure", motion, "00:15:00", false},
 		{"ordinary GTFS service date", "other", "00:25:00", false},
 	} {

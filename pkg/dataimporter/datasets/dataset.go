@@ -80,8 +80,9 @@ const (
 )
 
 type Provider struct {
-	Name    string `groups:"web-datasource"`
-	Website string `groups:"web-datasource"`
+	Name            string `groups:"web-datasource"`
+	Website         string `groups:"web-datasource"`
+	AttributionText string `yaml:"attributiontext,omitempty" json:",omitempty" groups:"web-datasource"`
 }
 
 type BundleFormat string

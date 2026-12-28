@@ -188,3 +188,27 @@ datasets:
   importdestination: realtime-queue
   supportedobjects:
     realtimejourneys: true
+- identifier: mybas-kangar-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kangar"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-mybas-kangar-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: mybas-kuala-terengganu-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kuala-terengganu"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-mybas-kuala-terengganu-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: mybas-kuching-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kuching"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-mybas-kuching-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true

@@ -1,0 +1,15 @@
+identifier: nz-metlink
+region: nz
+provider:
+  name: Metlink (Greater Wellington Regional Council)
+  website: "https://www.metlink.org.nz/legal/general-transit-feed-specification"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://static.opendata.metlink.org.nz/v1/gtfs/full.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,15 @@
+identifier: hu-bkk
+region: hu
+provider:
+  name: BKK (Budapest)
+  website: "https://bkk.hu/bkk-partnerek/egyeb/gtfs-menetrendi-adatok-programozoknak/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://go.bkk.hu/api/static/v1/public-gtfs/budapest_gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

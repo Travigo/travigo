@@ -8,6 +8,22 @@ The currently supported data sources are:
 * [Traveline](traveline.md) (Operators & OperatorGroups)
 * [Bus Open Data Service](busopendata.md)
 
+## Provider attribution
+
+Use the optional `provider.attributiontext` field for a credit, licence or
+independence notice that should appear on the provider page. The datasource
+API exposes it as `Provider.AttributionText`. The WebUI preserves line breaks
+and renders HTTPS links written as `[label](https://example.org/)`.
+Other text, including HTML, is displayed literally.
+
+```yaml
+provider:
+  name: Strætó
+  website: "https://www.straeto.is/en/about-straeto/open-data"
+  attributiontext: >-
+    Based on data from ASHB. [Strætó open data licence](https://www.straeto.is/en/about-straeto/open-data)
+```
+
 ## Batch import sizes
 
 Set `datasetsize` using the sum of stops, stop groups, services, journeys,

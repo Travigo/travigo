@@ -1,0 +1,16 @@
+identifier: lv-atd
+region: lv
+# Includes the Gulbene–Alūksne narrow-gauge line. Vivi publishes the other domestic trains.
+provider:
+  name: Autotransporta direkcija
+  website: "https://data.gov.lv/dati/lv/dataset/atd-gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.atd.lv/sites/default/files/GTFS/gtfs-latvia-lv.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

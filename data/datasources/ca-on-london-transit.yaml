@@ -1,0 +1,39 @@
+identifier: ca-on-london-transit
+region: ca
+# London Transit publishes its three realtime feeds over HTTP.
+provider:
+  name: London Transit Commission (Ontario)
+  website: "https://www.londontransit.ca/open-data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.londontransit.ca/gtfsfeed/google_transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "http://gtfs.ltconline.ca/TripUpdate/TripUpdates.pb"
+  linkeddataset: ca-on-london-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "http://gtfs.ltconline.ca/Vehicle/VehiclePositions.pb"
+  linkeddataset: ca-on-london-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "http://gtfs.ltconline.ca/Alert/Alerts.pb"
+  linkeddataset: ca-on-london-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

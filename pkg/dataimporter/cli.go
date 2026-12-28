@@ -16,6 +16,7 @@ import (
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/redis_client"
 	"github.com/urfave/cli/v2"
+	"golang.org/x/time/rate"
 
 	"github.com/rs/zerolog/log"
 
@@ -174,6 +175,9 @@ func RegisterCLI() *cli.Command {
 
 					allDatasets := manager.GetRegisteredDataSets()
 
+					// Malaysia limits GTFS realtime to four requests per minute
+					// across all operators, including simultaneous startup polls.
+					malaysiaRealtime := rate.NewLimiter(rate.Every(16*time.Second), 1)
 					for _, dataset := range allDatasets {
 						if dataset.ImportDestination != datasets.ImportDestinationRealtimeQueue {
 							continue
@@ -193,6 +197,11 @@ func RegisterCLI() *cli.Command {
 							log.Info().Str("interval", repeatDuration.String()).Str("id", dataset.Identifier).Msg("Loaded realtime dataset")
 
 							for {
+								if dataset.DataSourceRef == "my-data-gov" {
+									if err := malaysiaRealtime.Wait(c.Context); err != nil {
+										return
+									}
+								}
 								startTime := time.Now()
 
 								err := manager.ImportDataset(&dataset, false, true)

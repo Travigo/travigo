@@ -1,0 +1,17 @@
+identifier: is-straeto
+region: is
+provider:
+  name: Strætó
+  website: "https://www.straeto.is/en/about-straeto/open-data"
+  attributiontext: >-
+    Based on data from ASHB. [Strætó open data licence](https://www.straeto.is/en/about-straeto/open-data)
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata.straeto.is/data/gtfs/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

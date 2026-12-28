@@ -1,0 +1,38 @@
+identifier: it-roma-mobilita
+region: it
+provider:
+  name: Roma Servizi per la Mobilità
+  website: "https://romamobilita.it/sistemi-e-tecnologie/open-data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://romamobilita.it/sites/default/files/rome_static_gtfs.zip"
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://romamobilita.it/sites/default/files/rome_rtgtfs_trip_updates_feed.pb"
+  linkeddataset: it-roma-mobilita-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://romamobilita.it/sites/default/files/rome_rtgtfs_vehicle_positions_feed.pb"
+  linkeddataset: it-roma-mobilita-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://romamobilita.it/sites/default/files/rome_rtgtfs_service_alerts_feed.pb"
+  linkeddataset: it-roma-mobilita-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

@@ -510,6 +510,11 @@ func (g *Schedule) hasCalendar() bool {
 }
 
 func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
+	if dataset.Identifier == "lv-atd-gtfs-schedule" {
+		if err := repairATDQuotes(g.fileMap); err != nil {
+			return datasets.DataImportReport{}, err
+		}
+	}
 	// Correct single-mode feeds with mislabelled route_type before service
 	// identifiers and merge groups are derived from the transport type.
 	var routeTypeOverride ctdf.TransportType
@@ -989,6 +994,10 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			return nil
 		}
 		journey := buildJourney(trip)
+		switch dataset.Identifier {
+		case "my-data-gov-mybas-kangar-gtfs-schedule", "my-data-gov-mybas-kuching-gtfs-schedule":
+			adjustMyBasDwell(stopTimes)
+		}
 		journey.Calls = make([]ctdf.JourneyCall, len(stopTimes))
 		for index, stopTime := range stopTimes {
 			arrivalTime, err := parseOptionalGTFSTime(stopTime.ArrivalTime)
@@ -1286,9 +1295,10 @@ var routeTypeMapping = map[int]ctdf.TransportType{
 	5:    ctdf.TransportTypeTram,
 	6:    ctdf.TransportTypeCableCar,
 	7:    ctdf.TransportTypeFunicular,
-	11:   ctdf.TransportTypeTram,
+	11:   ctdf.TransportTypeBus,  // Trolleybus
 	12:   ctdf.TransportTypeRail, // Monorail
 	200:  ctdf.TransportTypeCoach,
+	800:  ctdf.TransportTypeBus, // Extended trolleybus
 	1000: ctdf.TransportTypeFerry,
 	// 1100: ctdf.TransportTypeAir,
 	1200: ctdf.TransportTypeFerry,
@@ -1339,6 +1349,21 @@ func gtfsStopTimeActivity(stopTime StopTime) []ctdf.JourneyPathItemActivity {
 		activity = append(activity, ctdf.JourneyPathItemActivityPass)
 	}
 	return activity
+}
+
+// BAS.MY assigns some adjacent stops the same estimated :00 arrival and
+// :10 departure. Preserve departures and trim only the overlapping dwell.
+// Work backwards so a run of three or more still compares the original times.
+func adjustMyBasDwell(calls []StopTime) {
+	for i := len(calls) - 1; i > 0; i-- {
+		prev, call := &calls[i-1], &calls[i]
+		if call.StopID == prev.StopID || call.ArrivalTime != prev.ArrivalTime || call.DepartureTime != prev.DepartureTime {
+			continue
+		}
+		if minute, ok := strings.CutSuffix(call.ArrivalTime, ":00"); ok && call.DepartureTime == minute+":10" {
+			call.ArrivalTime = call.DepartureTime
+		}
+	}
 }
 
 func parseOptionalGTFSTime(timestamp string) (time.Time, error) {

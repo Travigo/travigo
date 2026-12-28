@@ -1,0 +1,38 @@
+identifier: lt-judu-vilnius
+region: lt
+provider:
+  name: JUDU (Vilnius)
+  website: "https://judu.lt/atviri-duomenys/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.stops.lt/vilnius/vilnius/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://www.stops.lt/vilnius/trip_updates.pb"
+  linkeddataset: lt-judu-vilnius-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://www.stops.lt/vilnius/vehicle_positions.pb"
+  linkeddataset: lt-judu-vilnius-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://www.stops.lt/vilnius/service_alerts.pb"
+  linkeddataset: lt-judu-vilnius-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

@@ -6,6 +6,14 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
+func TestConvertTransportTypeTrolleybus(t *testing.T) {
+	for _, code := range []int{11, 800} {
+		if got := convertTransportType(code); got != ctdf.TransportTypeBus {
+			t.Errorf("convertTransportType(%d) = %q, want bus", code, got)
+		}
+	}
+}
+
 func TestConvertTransportTypeExtendedWaterTransport(t *testing.T) {
 	tests := []struct {
 		routeType int

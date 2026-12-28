@@ -1,0 +1,15 @@
+identifier: lv-vivi
+region: lv
+provider:
+  name: Vivi (Pasažieru vilciens)
+  website: "https://data.gov.lv/dati/lv/dataset/iekszemes-dzelzcela-vilcienu-kustibas-saraksts-gtfs-formata"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://vivi.lv/uploads/GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

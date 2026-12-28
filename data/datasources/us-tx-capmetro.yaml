@@ -1,0 +1,23 @@
+identifier: us-tx-capmetro
+region: us
+# Use trip updates only. The positions feed includes unmatched trips and alerts are JSON.
+provider:
+  name: CapMetro (Austin)
+  website: "https://data.texas.gov/dataset/CapMetro-GTFS/r4v4-vz24"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.texas.gov/download/r4v4-vz24/application/zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://data.texas.gov/download/rmk2-acnw/application%2Foctet-stream"
+  linkeddataset: us-tx-capmetro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true

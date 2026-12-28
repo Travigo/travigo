@@ -210,3 +210,23 @@ func assertIntsEqual(t *testing.T, got []int, want []int) {
 		}
 	}
 }
+
+func TestAdjustMyBasDwell(t *testing.T) {
+	calls := []StopTime{
+		{StopID: "A", ArrivalTime: "06:38:00", DepartureTime: "06:38:10"},
+		{StopID: "B", ArrivalTime: "06:38:00", DepartureTime: "06:38:10"},
+		{StopID: "C", ArrivalTime: "06:38:00", DepartureTime: "06:38:10"},
+		{StopID: "D", ArrivalTime: "06:37:00", DepartureTime: "06:37:10"},
+		{StopID: "E", ArrivalTime: "06:37:00", DepartureTime: "06:38:10"},
+	}
+	original := append([]StopTime(nil), calls...)
+	adjustMyBasDwell(calls)
+	for i, want := range original {
+		if i == 1 || i == 2 {
+			want.ArrivalTime = "06:38:10"
+		}
+		if calls[i] != want {
+			t.Errorf("call %d = %+v, want %+v", i, calls[i], want)
+		}
+	}
+}

@@ -1,0 +1,15 @@
+identifier: br-grande-recife
+region: br
+provider:
+  name: Grande Recife Consórcio de Transporte
+  website: "https://www.granderecife.pe.gov.br/transporte/gtfs/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.granderecife.pe.gov.br/gtfs/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

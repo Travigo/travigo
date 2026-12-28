@@ -1,0 +1,15 @@
+identifier: nz-orbus
+region: nz
+provider:
+  name: Otago Regional Council (Orbus)
+  website: "https://www.orc.govt.nz/orbus/dunedin-bus-timetables"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.orc.govt.nz/transit/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

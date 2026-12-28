@@ -12,6 +12,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 	"go.mongodb.org/mongo-driver/bson"
+	"gopkg.in/yaml.v3"
 )
 
 func marshalSheriffMap(t *testing.T, groups []string, value interface{}) map[string]interface{} {
@@ -204,6 +205,19 @@ func TestWebPlannerSheriffViewUsesSummaries(t *testing.T) {
 	journey := item["Journey"].(map[string]interface{})
 	requireKeys(t, journey, "PrimaryIdentifier", "Service")
 	forbidKeys(t, journey, "Path", "Track", "DetailedRailInformation", "DataSource")
+}
+
+func TestWebDatasourceProviderAttribution(t *testing.T) {
+	const credit = "Based on data from ASHB. [Licence](https://example.org/)"
+	var source datasets.DataSource
+	if err := yaml.Unmarshal([]byte("provider:\n  attributiontext: >-\n    "+credit), &source); err != nil {
+		t.Fatal(err)
+	}
+	result := marshalSheriffMap(t, []string{"web-datasource"}, source)
+	provider := result["Provider"].(map[string]interface{})
+	if got := provider["AttributionText"]; got != credit {
+		t.Errorf("attribution = %q, want %q", got, credit)
+	}
 }
 
 func TestWebDatasourceSheriffViewExcludesAuthenticationConfiguration(t *testing.T) {

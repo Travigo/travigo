@@ -1,0 +1,15 @@
+identifier: nz-auckland-transport
+region: nz
+provider:
+  name: Auckland Transport
+  website: "https://at.govt.nz/about-us/at-data-sources/general-transit-feed-specification"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.at.govt.nz/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
