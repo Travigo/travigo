@@ -27,10 +27,11 @@ func RetainOvernightJourneys(ctx context.Context, source *ctdf.DataSourceReferen
 		"calls.arrival": bson.M{"$gte": time.Date(0, 1, 1, 23, 0, 0, 0, time.UTC)},
 	}
 	cursor, err := raw.Find(ctx, filter, options.Find().SetProjection(bson.M{
-		// GTFS calls already encode hours beyond 24. Only the final leg
-		// is needed to resolve the arrival on the local service date.
+		// GTFS calls already encode hours beyond 24. Keep the final leg
+		// for arrival and the stored origin departure for an in-progress run.
 		"calls":                     bson.M{"$slice": -2},
 		"departuretimezone":         1,
+		"departuretime":             1,
 		"availability":              1,
 		"datasource.timestamp":      1,
 		"datasource.originalformat": 1,
@@ -79,14 +80,33 @@ func overnightRun(j *ctdf.Journey, now time.Time) (time.Time, time.Time) {
 		return time.Time{}, time.Time{}
 	}
 	local := now.In(loc)
-	day := time.Date(local.Year(), local.Month(), local.Day()-1, 0, 0, 0, 0, loc)
-	if !j.Availability.MatchDate(day) {
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	// The previous service date can include departures encoded after 24:00,
+	// even when those departures have not happened yet. Preserve that case.
+	yesterday := today.AddDate(0, 0, -1)
+	if expiry := overnightExpiry(j, yesterday); expiry.After(now) {
+		return yesterday, expiry
+	}
+	// When a refresh arrives before local midnight, retain an overnight run
+	// on today's service date only if it has already started. Do not keep
+	// removed future departures or daytime runs whose grace ends today.
+	start := ctdf.ScheduledDepartureOnServiceDate(j, today)
+	if start.IsZero() || start.After(now) {
 		return time.Time{}, time.Time{}
+	}
+	if expiry := overnightExpiry(j, today); expiry.After(now) && expiry.After(today.AddDate(0, 0, 1)) {
+		return today, expiry
+	}
+	return time.Time{}, time.Time{}
+}
+
+func overnightExpiry(j *ctdf.Journey, day time.Time) time.Time {
+	if !j.Availability.MatchDate(day) {
+		return time.Time{}
 	}
 	end := ctdf.ScheduledTimeOnServiceDate(j, j.LegCount()-1, day, ctdf.BoardTypeArrival)
-	expiry := end.Add(time.Hour)
-	if !expiry.After(now) {
-		return time.Time{}, time.Time{}
+	if end.IsZero() {
+		return time.Time{}
 	}
-	return day, expiry
+	return end.Add(time.Hour)
 }
