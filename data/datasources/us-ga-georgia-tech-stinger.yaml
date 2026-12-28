@@ -1,0 +1,11 @@
+identifier: us-ga-georgia-tech-stinger
+region: us
+provider:
+  name: "Georgia Tech Stinger Bus"
+  website: "https://bus.gatech.edu/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://bus.gatech.edu/Secure/Admin/Reports/GTFSDownload.aspx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: ca-qc-laval-transit
+region: ca
+provider:
+  name: "Société de transport de Laval"
+  website: "https://stlaval.ca/a-propos/diffusion/donnees-ouvertes"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.stlaval.ca/datas/opendata/GTF_STL.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

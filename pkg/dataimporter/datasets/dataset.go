@@ -16,7 +16,9 @@ type DataSet struct {
 	Source               string                `groups:"web-datasource"`
 	SourceAuthentication *SourceAuthentication `json:"-"`
 
-	DatasetSize                string
+	DatasetSize string
+	// CommercialRestricted indicates a documented restriction on commercial use.
+	CommercialRestricted       bool `yaml:"commercialrestricted,omitempty" json:",omitempty" groups:"web-datasource"`
 	RefreshInterval            time.Duration
 	ExcludeFromAutomatedImport bool `yaml:"excludeautomatedimport,omitempty"`
 	// IgnorePublisherVersion relies on the downloaded file hash instead of

@@ -1,0 +1,11 @@
+identifier: us-oh-akron-metro
+region: us
+provider:
+  name: "Akron METRO RTA"
+  website: "https://www.yourmetrobus.org/gtfs-and-shapefiles.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.yourmetrobus.org/Data/Sites/2/gtfs-data/metro_rta_gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

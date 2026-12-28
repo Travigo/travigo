@@ -1,0 +1,11 @@
+identifier: us-fl-dry-tortugas-ferry
+region: us
+provider:
+  name: "Dry Tortugas National Park Ferry"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/drto/drto-ferry-service.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

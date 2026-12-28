@@ -1,0 +1,11 @@
+identifier: cz-bean-shuttle
+region: cz
+provider:
+  name: "Bean Shuttle and CK Shuttle"
+  website: "https://www.beanshuttle.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.beanshuttle.com/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

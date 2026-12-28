@@ -1,0 +1,11 @@
+identifier: us-sc-fort-sumter-ferry
+region: us
+provider:
+  name: "Fort Sumter Ferry"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/fosu/fosu-ferry-service.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,18 @@
+identifier: es-amb-barcelona
+region: es
+provider:
+  name: "Àrea Metropolitana de Barcelona"
+  website: "https://www.amb.cat/"
+  attributiontext: "Source [Àrea Metropolitana de Barcelona](https://www.amb.cat/web/area-metropolitana/dades-obertes/avis-legal)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.ambmobilitat.cat/OpenData/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: "https://www.ambmobilitat.cat/transit/trips-updates/trips.bin"
+  linkeddataset: es-amb-barcelona-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

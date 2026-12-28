@@ -1,0 +1,11 @@
+identifier: us-ca-alcatraz-ferry
+region: us
+provider:
+  name: "Alcatraz Cruises Ferry"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/alca/alcatraz-cruises-ferry.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

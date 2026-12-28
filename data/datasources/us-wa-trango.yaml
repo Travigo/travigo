@@ -1,0 +1,11 @@
+identifier: us-wa-trango
+region: us
+provider:
+  name: "Okanogan County Transit Authority"
+  website: "https://www.okanogantransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/5806/trango_gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

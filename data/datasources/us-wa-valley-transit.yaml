@@ -1,0 +1,11 @@
+identifier: us-wa-valley-transit
+region: us
+provider:
+  name: "Valley Transit"
+  website: "https://www.valleytransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://itransitnw.connexionz.net/rtt/public/resource/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

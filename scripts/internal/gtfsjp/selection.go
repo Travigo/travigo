@@ -21,6 +21,9 @@ type selection struct {
 }
 
 var reviewed = map[string]selection{
+	"komonotown/communitybus":                          {pairedWithoutAlerts, "菰野町", "komonotown-communitybus", "www2.town.komono.mie.jp"},
+	"owariasahicity/communitybus":                      {scheduleOnlyWithUnverifiedRealtime, "尾張旭市", "owariasahicity-communitybus", "city.owariasahi.lg.jp"},
+	"naritacity/narita-community-bus":                  {scheduleOnly, "成田市", "naritacity-narita-community-bus", "city.narita.chiba.jp"},
 	"kagoshimacity/aibus":                              {scheduleOnly, "鹿児島市", "kagoshimacity-aibus", "city.kagoshima.lg.jp"},
 	"kameyamacity/communitybus":                        {scheduleOnly, "亀山市", "kameyamacity-communitybus", "city.kameyama.mie.jp"},
 	"kumagayacity/yuuyuubus":                           {scheduleOnlyWithUnverifiedRealtime, "熊谷市", "kumagayacity-yuuyuubus", "city.kumagaya.lg.jp"},

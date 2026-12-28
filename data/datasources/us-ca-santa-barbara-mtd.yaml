@@ -1,0 +1,17 @@
+identifier: us-ca-santa-barbara-mtd
+region: us
+provider:
+  name: "Santa Barbara Metropolitan Transit District (MTD)"
+  website: "https://sbmtd.gov/gtfs/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.sbmtd.gov/google_transit/feed.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: https://bustracker.sbmtd.gov/gtfsrt/trips
+  linkeddataset: us-ca-santa-barbara-mtd-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

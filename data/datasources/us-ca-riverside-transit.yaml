@@ -1,0 +1,11 @@
+identifier: us-ca-riverside-transit
+region: us
+provider:
+  name: "Riverside Transit Agency"
+  website: "https://www.riversidetransit.com/index.php/riding-the-bus/buswatch-transit-apps"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.riversidetransit.com/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

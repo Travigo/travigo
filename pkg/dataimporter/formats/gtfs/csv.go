@@ -26,7 +26,7 @@ type gtfsCSVColumn struct {
 }
 
 func newGTFSCSVDecoder[T any](source io.Reader) (*gtfsCSVDecoder[T], error) {
-	reader := stdcsv.NewReader(source)
+	reader := stdcsv.NewReader(newGTFSTextQuoteReader(source))
 	reader.Comment = '#'
 	reader.TrimLeadingSpace = true
 
@@ -94,6 +94,20 @@ func (decoder *gtfsCSVDecoder[T]) Read() (T, error) {
 
 func (decoder *gtfsCSVDecoder[T]) decode(values []string, fieldPos func(int) (int, int)) (T, error) {
 	var record T
+	// Some stop_times exports repeat the final drop_off_type column. Accept
+	// only an identical valid enum when the header identifies a stop time.
+	if n := len(decoder.header); n >= 3 && len(values) == n+1 &&
+		decoder.header[n-1] == "drop_off_type" && values[n-1] == values[n] &&
+		(values[n] == "0" || values[n] == "1" || values[n] == "2" || values[n] == "3") {
+		var trip, sequence bool
+		for _, name := range decoder.header {
+			trip = trip || name == "trip_id"
+			sequence = sequence || name == "stop_sequence"
+		}
+		if trip && sequence {
+			values = values[:n]
+		}
+	}
 	if len(values) > len(decoder.fields) {
 		if fieldPos != nil {
 			line, _ := fieldPos(len(values) - 1)

@@ -1,0 +1,30 @@
+identifier: us-ca-monterey-salinas-transit
+region: us
+provider:
+  name: "Monterey-Salinas Transit"
+  website: https://mst.org/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://mst.org/google/google_transit.zip
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: https://gtfs.mst.org/TMGTFSRealTimeWebService/TripUpdate/TripUpdates.pb
+  linkeddataset: us-ca-monterey-salinas-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-vehicle-positions
+  format: gtfs-realtime
+  source: https://gtfs.mst.org/TMGTFSRealTimeWebService/Vehicle/VehiclePositions.pb
+  linkeddataset: us-ca-monterey-salinas-transit-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://gtfs.mst.org/TMGTFSRealTimeWebService/Alert/Alerts.pb
+  linkeddataset: us-ca-monterey-salinas-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

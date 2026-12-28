@@ -1,0 +1,12 @@
+identifier: us-ma-southeastern-rta
+region: us
+provider:
+  name: "Southeastern Regional Transit Authority (SRTA)"
+  website: "https://www.mass.gov/lists/mbta-and-transit-data-for-developers"
+  attributiontext: "Data provided by [MassDOT](https://www.mass.gov/massdot-developers-data-sources)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/srta-ma-us/srta-ma-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

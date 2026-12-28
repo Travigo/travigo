@@ -1,0 +1,11 @@
+identifier: us-wa-selah-transit
+region: us
+provider:
+  name: "Selah Transit"
+  website: "https://selahwa.gov/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/selah-wa-us/selah-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

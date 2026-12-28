@@ -1,0 +1,11 @@
+identifier: us-ct-southeast-area-transit
+region: us
+provider:
+  name: "Southeast Area Transit District"
+  website: "https://www.southeastareatransitdistrict.com/gtfs-feed/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/seat_preston_ct_us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

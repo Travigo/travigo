@@ -1,0 +1,24 @@
+identifier: us-md-marc
+region: us
+provider:
+  name: "MARC Train"
+  website: "https://www.mta.maryland.gov/developer-resources"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feeds.mta.maryland.gov/gtfs/marc"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: "https://mdotmta-gtfs-rt.s3.amazonaws.com/MARC%20RT/marc-tu.pb"
+  linkeddataset: us-md-marc-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-vehicle-positions
+  format: gtfs-realtime
+  source: "https://mdotmta-gtfs-rt.s3.amazonaws.com/MARC%20RT/marc-vp.pb"
+  linkeddataset: us-md-marc-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}

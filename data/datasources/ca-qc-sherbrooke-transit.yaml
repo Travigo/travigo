@@ -1,0 +1,18 @@
+identifier: ca-qc-sherbrooke-transit
+region: ca
+provider:
+  name: "Société de Transport de Sherbrooke"
+  website: "https://www.donneesquebec.ca/recherche/dataset/transport-sts"
+  attributiontext: "Société de transport de Sherbrooke, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.sts.qc.ca:8443/gtfs/client/GTFS_clients.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://gtfs.sts.qc.ca:8443/gtfsrt/Alerts.pb
+  linkeddataset: ca-qc-sherbrooke-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

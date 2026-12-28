@@ -62,7 +62,10 @@ provider:
     [Tsuchiura City](https://www.city.tsuchiura.lg.jp/) and
     [Kumagaya City](https://www.city.kumagaya.lg.jp/),
     [Kagoshima City](https://www.city.kagoshima.lg.jp/) and
-    [Kameyama City](https://www.city.kameyama.mie.jp/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    [Kameyama City](https://www.city.kameyama.mie.jp/),
+    [Owariasahi City](https://www.city.owariasahi.lg.jp/) and
+    [Narita City](https://www.city.narita.chiba.jp/) and
+    [Komono Town](https://www2.town.komono.mie.jp/site/koukyoukoutsuu/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 datasets:
 `)
 	seen, urls := map[string]bool{}, map[string]string{}

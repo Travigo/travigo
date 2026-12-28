@@ -1,0 +1,12 @@
+identifier: ca-on-brampton-transit
+region: ca
+provider:
+  name: "Brampton Transit"
+  website: "https://www.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb"
+  attributiontext: "City of Brampton, CC BY."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arcgis.com/sharing/rest/content/items/a355aabd5a8c490186bdce559c9c75fb/data"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

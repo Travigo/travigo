@@ -1,0 +1,12 @@
+identifier: ca-on-oakville-transit
+region: ca
+provider:
+  name: "Oakville Transit"
+  website: "https://www.arcgis.com/home/item.html?id=d78a1c1ad6a940009de8b68839a8f606"
+  attributiontext: "Contains information licensed under the Open Government Licence — Town of Oakville."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arcgis.com/sharing/rest/content/items/d78a1c1ad6a940009de8b68839a8f606/data"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

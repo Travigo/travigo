@@ -16,6 +16,16 @@ API exposes it as `Provider.AttributionText`. The WebUI preserves line breaks
 and renders HTTPS links written as `[label](https://example.org/)`.
 Other text, including HTML, is displayed literally.
 
+## Commercial restrictions
+
+Set `commercialrestricted: true` on a dataset when its publisher requires
+permission for commercial use or otherwise restricts it. The web datasource
+API exposes this as `CommercialRestricted`. An omitted or false value means
+no restriction has been recorded and does not establish commercial permission.
+Keep the applicable terms linked in the provider website or attribution when
+the publisher requires attribution. This field records the restriction and does
+not enforce access or obtain permission.
+
 ```yaml
 provider:
   name: Strætó

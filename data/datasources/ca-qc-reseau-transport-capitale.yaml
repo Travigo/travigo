@@ -1,0 +1,12 @@
+identifier: ca-qc-reseau-transport-capitale
+region: ca
+provider:
+  name: "Réseau de transport de la Capitale"
+  website: "https://www.donneesquebec.ca/recherche/dataset/rtc-gtfs-arrets-et-les-parcours"
+  attributiontext: "Réseau de transport de la Capitale, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://cdn.rtcquebec.ca/Site_Internet/DonneesOuvertes/googletransit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

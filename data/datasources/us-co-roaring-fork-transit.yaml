@@ -1,0 +1,11 @@
+identifier: us-co-roaring-fork-transit
+region: us
+provider:
+  name: "Roaring Fork Transportation Authority"
+  website: "https://www.rfta.com/public-documents/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.rfta.com/RFTAGTFSExport.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

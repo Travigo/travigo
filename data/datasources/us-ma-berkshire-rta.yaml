@@ -1,0 +1,12 @@
+identifier: us-ma-berkshire-rta
+region: us
+provider:
+  name: "Berkshire Regional Transit Authority (BRTA)"
+  website: "https://www.mass.gov/lists/mbta-and-transit-data-for-developers"
+  attributiontext: "Data provided by [MassDOT](https://www.mass.gov/massdot-developers-data-sources)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/berkshire-ma-us/berkshire-ma-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

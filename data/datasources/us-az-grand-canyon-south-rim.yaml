@@ -1,0 +1,11 @@
+identifier: us-az-grand-canyon-south-rim
+region: us
+provider:
+  name: "Grand Canyon National Park South Rim Shuttle"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/grca/south-rim-shuttle-service.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

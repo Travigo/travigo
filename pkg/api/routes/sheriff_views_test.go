@@ -220,6 +220,17 @@ func TestWebDatasourceProviderAttribution(t *testing.T) {
 	}
 }
 
+func TestWebDatasourceCommercialRestriction(t *testing.T) {
+	var dataset datasets.DataSet
+	if err := yaml.Unmarshal([]byte("commercialrestricted: true\n"), &dataset); err != nil {
+		t.Fatal(err)
+	}
+	result := marshalSheriffMap(t, []string{"web-datasource"}, dataset)
+	if got := result["CommercialRestricted"]; got != true {
+		t.Errorf("commercial restriction = %v, want true", got)
+	}
+}
+
 func TestWebDatasourceSheriffViewExcludesAuthenticationConfiguration(t *testing.T) {
 	source := datasets.DataSource{
 		Identifier:           "provider",

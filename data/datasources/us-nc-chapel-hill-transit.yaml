@@ -1,0 +1,18 @@
+identifier: us-nc-chapel-hill-transit
+region: us
+provider:
+  name: "Chapel Hill Transit"
+  website: "https://gotriangle.org/developer-resources/"
+  attributiontext: "[Chapel Hill Transit](https://gotriangle.org/developer-resources/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mychtransit.org/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://mychtransit.org/gtfs-rt/alerts
+  linkeddataset: us-nc-chapel-hill-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

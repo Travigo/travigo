@@ -1,0 +1,11 @@
+identifier: us-wa-sauk-suiattle-transit
+region: us
+provider:
+  name: "Sauk-Suiattle Indian Tribe Transit"
+  website: "https://www.sauk-suiattle.com/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/sauksuiattle-wa-us/sauksuiattle-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

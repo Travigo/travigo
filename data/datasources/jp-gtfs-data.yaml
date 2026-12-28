@@ -11,7 +11,10 @@ provider:
     [Tsuchiura City](https://www.city.tsuchiura.lg.jp/) and
     [Kumagaya City](https://www.city.kumagaya.lg.jp/),
     [Kagoshima City](https://www.city.kagoshima.lg.jp/) and
-    [Kameyama City](https://www.city.kameyama.mie.jp/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    [Kameyama City](https://www.city.kameyama.mie.jp/),
+    [Owariasahi City](https://www.city.owariasahi.lg.jp/) and
+    [Narita City](https://www.city.narita.chiba.jp/) and
+    [Komono Town](https://www2.town.komono.mie.jp/site/koukyoukoutsuu/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 datasets:
 
 # 上松町 — 上松町公共交通 (CC0 1.0)
@@ -1242,6 +1245,26 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 菰野町 — 菰野町「かもしか号」 (CC BY 4.0)
+- identifier: schedule-komonotown-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/komonotown/feeds/communitybus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-komonotown-communitybus
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/komono_trip_update_v2.bin"
+  linkeddataset: jp-gtfs-data-schedule-komonotown-communitybus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-komonotown-communitybus
+  format: gtfs-realtime
+  source: "https://bus-vision.jp/realtime/komono_vpos_update_v2.bin"
+  linkeddataset: jp-gtfs-data-schedule-komonotown-communitybus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # 小菅村 — 小菅村営バス (CC0 1.0)
 - identifier: schedule-kosugevillage-kosugesoneibus
   format: gtfs-schedule
@@ -2348,6 +2371,13 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 成田市 — 成田市コミュニティバス (CC BY 4.0)
+- identifier: schedule-naritacity-narita-community-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/naritacity/feeds/narita-community-bus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 鳴門市 — 鳴門市地域バス (CC BY 4.0)
 - identifier: schedule-narutocity-narutocitychiikibus
   format: gtfs-schedule
@@ -2631,6 +2661,13 @@ datasets:
 - identifier: schedule-owanitown-owanitown-sunekarabus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/owanitown/feeds/owanitown-sunekarabus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 尾張旭市 — 尾張旭市あさぴー号 (CC BY 4.0)
+- identifier: schedule-owariasahicity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/owariasahicity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 

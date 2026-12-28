@@ -1,0 +1,23 @@
+identifier: us-ny-nyc-ferry
+region: us
+provider:
+  name: "NYC Ferry"
+  website: https://www.ferry.nyc/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://nycferry.connexionz.net/rtt/public/resource/gtfs.zip
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: https://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/tripupdate
+  linkeddataset: us-ny-nyc-ferry-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://nycferry.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/alert
+  linkeddataset: us-ny-nyc-ferry-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

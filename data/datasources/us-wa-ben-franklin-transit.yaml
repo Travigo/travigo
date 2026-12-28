@@ -1,0 +1,11 @@
+identifier: us-wa-ben-franklin-transit
+region: us
+provider:
+  name: "Ben Franklin Transit"
+  website: "https://www.bft.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://myride.bft.org/Static/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

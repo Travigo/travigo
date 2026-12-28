@@ -1,0 +1,11 @@
+identifier: us-ca-mariposa-grove-shuttle
+region: us
+provider:
+  name: "Mariposa Grove Shuttle"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/yose/mariposa-grove-shuttle-service.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ca-giant-forest-shuttle
+region: us
+provider:
+  name: "Giant Forest Shuttle"
+  website: https://www.nps.gov/subjects/developer/gtfs.htm
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/seki/giant-forest-shuttle.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ny-nfta-metro-rail
+region: us
+provider:
+  name: "NFTA Metro Rail"
+  website: "https://metro.nfta.com/developer-tools"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metro.nfta.com/__googletransit/rail/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-nc-nc-state-university
+region: us
+provider:
+  name: "North Carolina State University (NCSU)"
+  website: "https://gotriangle.org/developer-resources/"
+  attributiontext: "[NC State University](https://gotriangle.org/developer-resources/), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/ncstateuni/passioTransit/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

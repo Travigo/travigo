@@ -1,0 +1,12 @@
+identifier: ca-nb-saint-john-transit
+region: ca
+provider:
+  name: "Saint John Transit"
+  website: "https://www.arcgis.com/home/item.html?id=d6f4783521364429a2e51a64c60ae234"
+  attributiontext: "Contains information licensed under the Open Government Licence – City of Saint John"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arcgis.com/sharing/rest/content/items/d6f4783521364429a2e51a64c60ae234/data"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

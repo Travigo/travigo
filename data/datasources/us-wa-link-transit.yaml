@@ -1,0 +1,11 @@
+identifier: us-wa-link-transit
+region: us
+provider:
+  name: "Link Transit"
+  website: "https://linktransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://link.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

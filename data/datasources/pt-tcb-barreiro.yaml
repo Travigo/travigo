@@ -1,0 +1,12 @@
+identifier: pt-tcb-barreiro
+region: pt
+provider:
+  name: "Transportes Colectivos do Barreiro"
+  website: https://tcbarreiro.pt/
+  attributiontext: "Transportes Colectivos do Barreiro, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://backend.tcbarreiro.pt/download-gtfs
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
