@@ -651,7 +651,7 @@ datasets:
 # ODPT resource key: schedule:nagaitransportation:alllines
 - identifier: "schedule-nagaitransportation-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/NagaiTransportation/AllLines.zip?date=20261001"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/NagaiTransportation/AllLines.zip?date=20261228"
   datasetsize: "medium"
   supportedobjects:
     stops: true
