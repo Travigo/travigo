@@ -1,0 +1,15 @@
+identifier: us-or-tillamook-county-transportation
+region: us
+provider:
+  name: "Tillamook County Transportation District"
+  website: "https://nwconnector.org/agencies/tillamook-county-transportation-district/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/tillamookcounty-or-us/tillamookcounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

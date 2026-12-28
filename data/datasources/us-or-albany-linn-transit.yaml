@@ -1,0 +1,15 @@
+identifier: us-or-albany-linn-transit
+region: us
+provider:
+  name: "Albany Transit, Linn-Benton Loop and LINX"
+  website: "https://oregon-gtfs.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/albanytransit-or-us/albanytransit-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

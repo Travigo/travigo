@@ -1,0 +1,15 @@
+identifier: us-or-c-tran
+region: us
+provider:
+  name: "C-TRAN"
+  website: "https://c-tran.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.c-tran.com/images/Google/GoogleTransitUpload.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

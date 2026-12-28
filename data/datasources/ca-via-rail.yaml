@@ -1,0 +1,18 @@
+identifier: ca-via-rail
+region: ca
+provider:
+  name: VIA Rail Canada
+  website: "https://www.viarail.ca/"
+  attributiontext: >-
+    Contains information licensed under the [Open Government Licence – Canada v2.0](https://open.canada.ca/en/open-government-licence-canada).
+    Source: [VIA Rail Canada](https://www.viarail.ca/en/developer-resources).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.viarail.ca/sites/all/files/gtfs/viarail.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

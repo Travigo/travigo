@@ -1,0 +1,28 @@
+identifier: us-va-fairfax-connector
+region: us
+provider:
+  name: "Fairfax Connector"
+  website: https://www.fairfaxcounty.gov/connector/
+  attributiontext: "Visit [fairfaxconnector.com](https://www.fairfaxconnector.com) for more information"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.fairfaxcounty.gov/connector/sites/connector/files/Assets/connector_gtfs.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://www.fairfaxcounty.gov/gtfsrt/trips"
+  linkeddataset: us-va-fairfax-connector-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://www.fairfaxcounty.gov/gtfsrt/vehicles"
+  linkeddataset: us-va-fairfax-connector-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true

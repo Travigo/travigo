@@ -1,0 +1,15 @@
+identifier: us-or-harney-hub-transit
+region: us
+provider:
+  name: "Harney Hub Transit"
+  website: "https://harneycountyor.gov/harney-hub-transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/harneycounty-or-us/harneycounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

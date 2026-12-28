@@ -1,0 +1,15 @@
+identifier: us-or-lincoln-county-transit
+region: us
+provider:
+  name: "Lincoln County Transit"
+  website: "https://www.co.lincoln.or.us/361/Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/lincolncounty-or-us/lincolncounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

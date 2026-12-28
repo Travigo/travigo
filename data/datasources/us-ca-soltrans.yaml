@@ -1,0 +1,22 @@
+identifier: us-ca-soltrans
+region: us
+provider:
+  name: SolTrans
+  website: "https://www.soltrans.org/resources/developer-resources"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://soltrans.connexionz.net/rtt/public/resource/gtfs.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://soltrans.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/alert"
+  linkeddataset: us-ca-soltrans-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

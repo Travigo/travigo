@@ -1,0 +1,12 @@
+identifier: cz-olomouc-dpmo
+region: cz
+provider:
+  name: "Dopravn\u00ed podnik m\u011bsta Olomouce, a.s."
+  website: https://www.dpmo.cz/
+  attributiontext: "Transport data source: [Dopravn\u00ed podnik m\u011bsta Olomouce, a.s.](https://www.dpmo.cz/)"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.dpmo.cz/doc/dpmo-olomouc-cz.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

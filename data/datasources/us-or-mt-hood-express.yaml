@@ -1,0 +1,15 @@
+identifier: us-or-mt-hood-express
+region: us
+provider:
+  name: "Sandy Area Metro and Mt. Hood Express"
+  website: "https://oregon-gtfs.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/sandy-or-us/sandy-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,15 @@
+identifier: us-or-washington-park-shuttle
+region: us
+provider:
+  name: "Washington Park Shuttle"
+  website: "https://explorewashingtonpark.org/free-shuttle/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/washingtonparkshuttle-or-us/washingtonparkshuttle-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

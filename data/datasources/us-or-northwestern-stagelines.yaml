@@ -1,0 +1,15 @@
+identifier: us-or-northwestern-stagelines
+region: us
+provider:
+  name: "Northwestern Stagelines"
+  website: "https://northwesternstagelines.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://maps.tds.ai/download-feed/gtfs-northwestern"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

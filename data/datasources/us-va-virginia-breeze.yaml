@@ -1,0 +1,15 @@
+identifier: us-va-virginia-breeze
+region: us
+provider:
+  name: Virginia Breeze
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://maps.tds.ai/download-feed/virginia-breeze-gtfs"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,18 @@
+identifier: es-eu-kbus
+region: es
+provider:
+  name: KBus (Barakaldo)
+  website: "https://www.barakaldo.eus/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia / Barakaldo, [KBus](https://data.ctb.eus/en/dataset/kbus),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.ctb.eus/saeopendata/kbus/GTFS/kbus.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

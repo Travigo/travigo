@@ -1,0 +1,15 @@
+identifier: us-or-quail-trail-public-transit
+region: us
+provider:
+  name: "Quail Trail Public Transit"
+  website: "https://klamathtribes.org/quail-trail-bus-schedule/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/quailtrail-or-us/quailtrail-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

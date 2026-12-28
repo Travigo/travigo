@@ -1,0 +1,15 @@
+identifier: us-or-lane-transit-district
+region: us
+provider:
+  name: "Lane Transit District"
+  website: "https://www.ltd.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feed.ltd.org/TMGTFSRealTimeWebService/GTFS/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

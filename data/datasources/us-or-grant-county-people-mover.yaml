@@ -1,0 +1,15 @@
+identifier: us-or-grant-county-people-mover
+region: us
+provider:
+  name: "Grant County People Mover"
+  website: "https://grantcountypeoplemover.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/peoplemover-or-us/peoplemover-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,15 @@
+identifier: us-or-clackamas-connects-shuttle
+region: us
+provider:
+  name: "Clackamas Connects Shuttle"
+  website: "https://rideclackamas.org/provider/clackco/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/clackamascounty-or-us/clackamascounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

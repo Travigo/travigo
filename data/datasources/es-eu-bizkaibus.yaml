@@ -1,0 +1,18 @@
+identifier: es-eu-bizkaibus
+region: es
+provider:
+  name: Bizkaibus
+  website: "https://www.bizkaia.eus/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [Bizkaibus](https://data.ctb.eus/en/dataset/horarios-lineas-bizkaibus),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/bizkaibus.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

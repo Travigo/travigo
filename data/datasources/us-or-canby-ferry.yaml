@@ -1,0 +1,15 @@
+identifier: us-or-canby-ferry
+region: us
+provider:
+  name: "Canby Ferry"
+  website: "https://www.clackamas.us/roads/ferry"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/canbyferry-or-us/canbyferry-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

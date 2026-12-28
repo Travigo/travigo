@@ -1,0 +1,15 @@
+identifier: us-or-rhody-express
+region: us
+provider:
+  name: "Rhody Express"
+  website: "https://www.ltd.org/system-map/route_901/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/rhodyexpress-or-us/rhodyexpress-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,15 @@
+identifier: us-or-sunset-empire-transportation
+region: us
+provider:
+  name: "Sunset Empire Transportation District"
+  website: "https://nwconnector.org/agencies/sunset-empire-transportation-district/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/clatsopcounty-or-us/clatsopcounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

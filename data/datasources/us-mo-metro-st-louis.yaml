@@ -1,0 +1,38 @@
+identifier: us-mo-metro-st-louis
+region: us
+provider:
+  name: Metro Transit St. Louis
+  website: "https://www.metrostlouis.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.metrostlouis.org/Transit/google_transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://www.metrostlouis.org/RealTimeData/StlRealTimeTrips.pb"
+  linkeddataset: us-mo-metro-st-louis-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://www.metrostlouis.org/RealTimeData/StlRealTimeVehicles.pb"
+  linkeddataset: us-mo-metro-st-louis-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://www.metrostlouis.org/RealTimeData/StlRealTimeAlerts.pb"
+  linkeddataset: us-mo-metro-st-louis-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

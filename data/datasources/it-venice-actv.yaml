@@ -1,0 +1,28 @@
+identifier: it-venice-actv
+region: it
+provider:
+  name: ACTV
+  website: "https://actv.avmspa.it/"
+  attributiontext: >-
+    Data from ACTV S.p.A. [ACTV open data](https://actv.avmspa.it/it/content/catalogo-dei-dati-metadati-e-banche-dati-actv).
+    The [City of Venice catalogue](https://www.dati.venezia.it/?q=content%2Factv-general-transit-feed-specification-gtfs)
+    lists the GTFS data under CC BY.
+datasets:
+- identifier: gtfs-schedule-land
+  format: gtfs-schedule
+  source: "https://actv.avmspa.it/sites/default/files/attachments/opendata/automobilistico/actv_aut.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-water
+  format: gtfs-schedule
+  source: "https://actv.avmspa.it/sites/default/files/attachments/opendata/navigazione/actv_nav.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

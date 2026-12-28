@@ -1,0 +1,15 @@
+identifier: us-or-link-lane
+region: us
+provider:
+  name: "Link Lane"
+  website: "https://link-lane.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/lcog-or-us/lcog-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

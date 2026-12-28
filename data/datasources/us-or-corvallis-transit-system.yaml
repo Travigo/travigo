@@ -1,0 +1,15 @@
+identifier: us-or-corvallis-transit-system
+region: us
+provider:
+  name: "Corvallis Transit System"
+  website: "https://www.corvallisoregon.gov/cts"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://corvallis.connexionz.net/rtt/public/resource/gtfs.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

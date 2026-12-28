@@ -1,0 +1,23 @@
+identifier: us-oh-greater-cleveland-rta
+region: us
+provider:
+  name: Greater Cleveland Regional Transit Authority
+  website: "https://www.riderta.com/"
+  attributiontext: "[Greater Cleveland Regional Transit Authority](https://www.riderta.com/developers)"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.riderta.com/sites/default/files/gtfs/latest/google_transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://gtfs-rt.gcrta.vontascloud.com/TMGTFSRealTimeWebService/Alert/Alerts.pb"
+  linkeddataset: us-oh-greater-cleveland-rta-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

@@ -1,0 +1,15 @@
+identifier: us-or-woodburn-transit
+region: us
+provider:
+  name: "Woodburn Transit System"
+  website: "https://www.woodburn-or.gov/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/woodburn-or-us/woodburn-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

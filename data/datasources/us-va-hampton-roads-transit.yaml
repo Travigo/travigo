@@ -1,0 +1,25 @@
+identifier: us-va-hampton-roads-transit
+region: us
+provider:
+  name: "Hampton Roads Transit"
+  website: https://gohrt.com/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://gtfs.gohrt.com/gtfs/google_transit.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://gtfs.gohrt.com/gtfs-rt/TripUpdates.pb"
+  linkeddataset: us-va-hampton-roads-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://gtfs.gohrt.com/gtfs-rt/Alerts.pb"
+  linkeddataset: us-va-hampton-roads-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

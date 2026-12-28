@@ -1,0 +1,15 @@
+identifier: us-or-columbia-county-rider
+region: us
+provider:
+  name: "Columbia County Rider"
+  website: "https://nwconnector.org/agencies/columbia-county-rider/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/columbiacounty-or-us/columbiacounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

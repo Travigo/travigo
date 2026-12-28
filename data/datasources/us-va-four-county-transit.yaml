@@ -1,0 +1,15 @@
+identifier: us-va-four-county-transit
+region: us
+provider:
+  name: Four County Transit
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/fourcounty-va-us/fourcounty-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

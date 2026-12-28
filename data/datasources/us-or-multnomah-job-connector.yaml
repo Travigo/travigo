@@ -1,0 +1,15 @@
+identifier: us-or-multnomah-job-connector
+region: us
+provider:
+  name: "Multnomah County Job Connector Shuttles"
+  website: "https://www.multco.us/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/multnomahcounty-or-us/multnomahcounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

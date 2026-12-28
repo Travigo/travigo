@@ -1,0 +1,32 @@
+identifier: us-ca-santa-cruz-metro
+region: us
+provider:
+  name: Santa Cruz METRO
+  website: "https://www.scmtd.com/"
+  attributiontext: >-
+    Santa Cruz METRO [Developer data](https://developer.scmetro.org/),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://developer.scmetro.org/gtfs.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://rt.scmetro.org/gtfsrt/trips"
+  linkeddataset: us-ca-santa-cruz-metro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://rt.scmetro.org/gtfsrt/alerts"
+  linkeddataset: us-ca-santa-cruz-metro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

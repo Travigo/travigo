@@ -1,0 +1,18 @@
+identifier: es-eu-la-union
+region: es
+provider:
+  name: La Unión (Bilbao–Vitoria)
+  website: "https://www.autobuseslaunion.com/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [La Unión](https://data.ctb.eus/en/dataset/horarios-la-union-bilbao-vitoria-por-autopista),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/launion.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

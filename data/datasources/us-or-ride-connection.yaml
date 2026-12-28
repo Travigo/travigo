@@ -1,0 +1,15 @@
+identifier: us-or-ride-connection
+region: us
+provider:
+  name: "Ride Connection"
+  website: "https://rideconnection.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/rideconnection-or-us/rideconnection-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

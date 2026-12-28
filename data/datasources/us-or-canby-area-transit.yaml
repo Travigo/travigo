@@ -1,0 +1,15 @@
+identifier: us-or-canby-area-transit
+region: us
+provider:
+  name: "Canby Area Transit"
+  website: "https://www.canbyoregon.gov/area-transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/canbytransit-or-us/canbytransit-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

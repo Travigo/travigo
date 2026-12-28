@@ -1,0 +1,15 @@
+identifier: us-va-farmville-area-bus
+region: us
+provider:
+  name: Farmville Area Bus
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/farmville-va-us/farmville-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

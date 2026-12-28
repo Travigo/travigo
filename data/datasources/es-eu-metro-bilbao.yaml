@@ -1,0 +1,18 @@
+identifier: es-eu-metro-bilbao
+region: es
+provider:
+  name: Metro Bilbao
+  website: "https://www.metrobilbao.eus/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [Metro Bilbao](https://data.ctb.eus/en/dataset/horario-metro-bilbao),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/metrobilbao.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

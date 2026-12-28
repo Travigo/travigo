@@ -1,0 +1,15 @@
+identifier: us-or-curry-public-transit
+region: us
+provider:
+  name: "Curry Public Transit"
+  website: "https://currypublictransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/currypublictransit-or-us/currypublictransit-brookings-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

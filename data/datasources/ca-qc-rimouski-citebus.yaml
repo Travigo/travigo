@@ -1,0 +1,18 @@
+identifier: ca-qc-rimouski-citebus
+region: ca
+provider:
+  name: Société de transport de Rimouski
+  website: "https://www.rimouskibus.com/"
+  attributiontext: >-
+    Ville de Rimouski, [Transport collectif](https://www.donneesquebec.ca/recherche/dataset/transport-collectif),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.donneesquebec.ca/recherche/dataset/d2d92b84-4361-42f0-81eb-3c395bc54597/resource/bd4021ba-d3ae-4d3b-b8fd-016405166761/download/gtfsrimouskibus.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

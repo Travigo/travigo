@@ -55,6 +55,14 @@ region: jp
 provider:
   name: GTFSデータリポジトリ
   website: "https://gtfs-data.jp/"
+  attributiontext: >-
+    [GTFS Data Repository](https://gtfs-data.jp/).
+    [Kiho Town](https://www.town.kiho.lg.jp/) and
+    [Owase City](https://www.city.owase.lg.jp/),
+    [Tsuchiura City](https://www.city.tsuchiura.lg.jp/) and
+    [Kumagaya City](https://www.city.kumagaya.lg.jp/),
+    [Kagoshima City](https://www.city.kagoshima.lg.jp/) and
+    [Kameyama City](https://www.city.kameyama.mie.jp/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 datasets:
 `)
 	seen, urls := map[string]bool{}, map[string]string{}
@@ -70,6 +78,10 @@ datasets:
 			conflict = "ODPT " + names[name]
 		} else if sites[domain] != "" {
 			conflict = "ODPT " + sites[domain]
+		}
+		// The city publishes bus schedules separately from its maritime bureau's ferry.
+		if key == "kagoshimacity/aibus" && conflict == "ODPT 鹿児島市船舶局" {
+			conflict = ""
 		}
 		if list {
 			status := "candidate"
@@ -116,12 +128,16 @@ datasets:
 			out.WriteString("  # Chitetsu city trams are published as buses.\n  customconfig: {routetypeoverride: \"0\"}\n")
 		}
 		rt := f.Realtime
-		wantPair := item.coverage != scheduleOnly
-		if (strings.TrimSpace(rt.Trips) != "") != wantPair || (strings.TrimSpace(rt.Positions) != "") != wantPair ||
-			(strings.TrimSpace(rt.Alerts) != "") != (item.coverage == pairedWithAlerts) {
+		wantPair := item.coverage == paired || item.coverage == pairedWithAlerts || item.coverage == pairedWithoutAlerts
+		if item.coverage != scheduleOnlyWithUnverifiedRealtime && ((strings.TrimSpace(rt.Trips) != "") != wantPair || (strings.TrimSpace(rt.Positions) != "") != wantPair ||
+			(item.coverage != pairedWithoutAlerts && (strings.TrimSpace(rt.Alerts) != "") != (item.coverage == pairedWithAlerts))) {
 			return nil, fmt.Errorf("review changed realtime coverage for %s", key)
 		}
 		for _, part := range []struct{ kind, source string }{{"trip-updates", rt.Trips}, {"vehicle-positions", rt.Positions}, {"alerts", rt.Alerts}} {
+			// Unreviewed realtime components must never be emitted automatically.
+			if item.coverage == scheduleOnlyWithUnverifiedRealtime || (item.coverage == pairedWithoutAlerts && part.kind == "alerts") {
+				continue
+			}
 			source := strings.TrimSpace(part.source)
 			if source == "" {
 				continue

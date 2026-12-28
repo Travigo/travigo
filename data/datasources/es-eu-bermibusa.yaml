@@ -1,0 +1,18 @@
+identifier: es-eu-bermibusa
+region: es
+provider:
+  name: Bermibusa (Bermeo)
+  website: "https://www.bermeo.eus/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [Bermibusa](https://data.ctb.eus/en/dataset/horario-bermibusa),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/bermibusa.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

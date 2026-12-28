@@ -1,0 +1,15 @@
+identifier: us-or-central-oregon-breeze
+region: us
+provider:
+  name: "Central Oregon Breeze"
+  website: "https://cobreeze.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/cobreeze-or-us/cobreeze-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

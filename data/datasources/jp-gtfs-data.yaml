@@ -4,6 +4,14 @@ region: jp
 provider:
   name: GTFSデータリポジトリ
   website: "https://gtfs-data.jp/"
+  attributiontext: >-
+    [GTFS Data Repository](https://gtfs-data.jp/).
+    [Kiho Town](https://www.town.kiho.lg.jp/) and
+    [Owase City](https://www.city.owase.lg.jp/),
+    [Tsuchiura City](https://www.city.tsuchiura.lg.jp/) and
+    [Kumagaya City](https://www.city.kumagaya.lg.jp/),
+    [Kagoshima City](https://www.city.kagoshima.lg.jp/) and
+    [Kameyama City](https://www.city.kameyama.mie.jp/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 datasets:
 
 # 上松町 — 上松町公共交通 (CC0 1.0)
@@ -850,6 +858,13 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 鹿児島市 — 鹿児島市コミュニティバス「あいばす」 (CC BY 4.0)
+- identifier: schedule-kagoshimacity-aibus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kagoshimacity/feeds/aibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 河北町 — 河北町営バス (CC BY 4.0)
 - identifier: schedule-kahokutown-kahokutown
   format: gtfs-schedule
@@ -889,6 +904,13 @@ datasets:
 - identifier: schedule-kamacity-kamacitybus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/kamacity/feeds/KamaCityBus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 亀山市 — 亀山市コミュニティバス (CC BY 4.0)
+- identifier: schedule-kameyamacity-communitybus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kameyamacity/feeds/communitybus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -1035,6 +1057,13 @@ datasets:
 - identifier: schedule-kawagoetown-fureaibus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/kawagoetown/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 紀宝町 — 紀宝町民バス (CC BY 4.0)
+- identifier: schedule-kiho-town-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kihotown/feeds/chominbus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -1259,6 +1288,13 @@ datasets:
   linkeddataset: jp-gtfs-data-schedule-kumamoto-bus
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
+
+# 熊谷市 — 熊谷市ゆうゆうバス (CC BY 4.0)
+- identifier: schedule-kumagayacity-yuuyuubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kumagayacity/feeds/yuuyuubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
 # 熊本市交通局 — 熊本市電 (CC BY 2.1 JP)
 - identifier: schedule-kumamoto-tram
@@ -2598,6 +2634,13 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 尾鷲市 — 尾鷲市ふれあいバス (CC BY 4.0)
+- identifier: schedule-owase-fureai-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/owasecity/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 小矢部市 — 小矢部市営バス (CC0 1.0)
 - identifier: schedule-oyabe
   format: gtfs-schedule
@@ -3460,6 +3503,26 @@ datasets:
   customconfig: {locationonly: "true"}
   supportedobjects: {realtimejourneys: true}
 
+# 富山市 — 呉羽いきいきバス (CC0 1.0)
+- identifier: schedule-toyama-kureha-ikiiki
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/toyamacity/feeds/kurehaikiikibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-toyama-kureha-ikiiki
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-kureha/TripUpdates.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-kureha-ikiiki
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-toyama-kureha-ikiiki
+  format: gtfs-realtime
+  source: "https://gtfs-rt-files.buscatch.jp/toyama/toyama-city-kureha/VehiclePositions.pb"
+  linkeddataset: jp-gtfs-data-schedule-toyama-kureha-ikiiki
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+
 # 富山市 — まいどはやバス (CC0 1.0)
 - identifier: schedule-toyama-maidohaya
   format: gtfs-schedule
@@ -3602,6 +3665,26 @@ datasets:
   source: "https://api.gtfs-data.jp/v2/organizations/tsubamecity/feeds/tsubame_bus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 土浦市 — つちまるバス (CC BY 4.0)
+- identifier: schedule-tsuchiuracity-tsuchimarubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsuchiuracity/feeds/tsuchimarubus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trip-updates-tsuchiuracity-tsuchimarubus
+  format: gtfs-realtime
+  source: "https://realtime.gtfs.info/tsuchiura/trip_update.pb"
+  linkeddataset: jp-gtfs-data-schedule-tsuchiuracity-tsuchimarubus
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: vehicle-positions-tsuchiuracity-tsuchimarubus
+  format: gtfs-realtime
+  source: "https://realtime.gtfs.info/tsuchiura/vehicle.pb"
+  linkeddataset: jp-gtfs-data-schedule-tsuchiuracity-tsuchimarubus
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
 
 # 津市 — 津市コミュニティバス (CC BY 4.0)
 - identifier: schedule-tsucity-communitybus

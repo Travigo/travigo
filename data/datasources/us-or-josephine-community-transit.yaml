@@ -1,0 +1,15 @@
+identifier: us-or-josephine-community-transit
+region: us
+provider:
+  name: "Josephine Community Transit"
+  website: "https://www.josephinecounty.gov/departments/transit/index.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/josephinecounty-or-us/josephinecounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

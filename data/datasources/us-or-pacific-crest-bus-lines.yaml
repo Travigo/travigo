@@ -1,0 +1,15 @@
+identifier: us-or-pacific-crest-bus-lines
+region: us
+provider:
+  name: "Pacific Crest Bus Lines"
+  website: "https://pacificcrestbuslines.net/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/pacificcrest-or-us/pacificcrest-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

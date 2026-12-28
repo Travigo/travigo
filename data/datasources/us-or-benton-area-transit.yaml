@@ -1,0 +1,15 @@
+identifier: us-or-benton-area-transit
+region: us
+provider:
+  name: "Benton Area Transit"
+  website: "https://bat.bentoncountyor.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/benton-or-us/benton-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

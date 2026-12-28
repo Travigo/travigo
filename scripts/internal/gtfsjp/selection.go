@@ -9,6 +9,8 @@ const (
 	scheduleOnly coverage = iota
 	paired
 	pairedWithAlerts
+	pairedWithoutAlerts
+	scheduleOnlyWithUnverifiedRealtime
 )
 
 // Use the directory's organization/feed pair, never the mutable display name,
@@ -19,6 +21,10 @@ type selection struct {
 }
 
 var reviewed = map[string]selection{
+	"kagoshimacity/aibus":                              {scheduleOnly, "鹿児島市", "kagoshimacity-aibus", "city.kagoshima.lg.jp"},
+	"kameyamacity/communitybus":                        {scheduleOnly, "亀山市", "kameyamacity-communitybus", "city.kameyama.mie.jp"},
+	"kumagayacity/yuuyuubus":                           {scheduleOnlyWithUnverifiedRealtime, "熊谷市", "kumagayacity-yuuyuubus", "city.kumagaya.lg.jp"},
+	"tsuchiuracity/tsuchimarubus":                      {pairedWithoutAlerts, "土浦市", "tsuchiuracity-tsuchimarubus", "city.tsuchiura.lg.jp"},
 	"agematsutown/agematu":                             {scheduleOnly, "上松町", "agematsutown-agematu", "town.agematsu.nagano.jp"},
 	"aichi-miyoshicity/sansanbus":                      {scheduleOnly, "みよし市", "aichi-miyoshicity-sansanbus", "city.aichi-miyoshi.lg.jp"},
 	"akashicity/tacobustacobusmini":                    {scheduleOnly, "明石市", "akashicity-tacobustacobusmini", "city.akashi.lg.jp"},
@@ -145,6 +151,7 @@ var reviewed = map[string]selection{
 	"katoricity/katori-junkan":                         {scheduleOnly, "香取市", "katoricity-katori-junkan", "city.katori.lg.jp"},
 	"katsuragitown/community-bus":                      {scheduleOnly, "かつらぎ町", "katsuragitown-community-bus", "town.katsuragi.wakayama.jp"},
 	"kawagoetown/fureaibus":                            {scheduleOnly, "川越町", "kawagoetown-fureaibus", "town.kawagoe.mie.jp"},
+	"kihotown/chominbus":                               {scheduleOnly, "紀宝町", "kiho-town-bus", "town.kiho.lg.jp"},
 	"kimitsucity/Kimitsu_City_Community_Bus":           {scheduleOnly, "君津市", "kimitsucity-kimitsu-city-community-bus", "city.kimitsu.lg.jp"},
 	"kimitsucity/Local_buses_via_Kimitsu_City":         {scheduleOnly, "君津市", "kimitsucity-local-buses-via-kimitsu-city", "city.kimitsu.lg.jp"},
 	"kinokawacity/kinokawa_bus":                        {scheduleOnly, "紀の川市", "kinokawacity-kinokawa-bus", "city.kinokawa.lg.jp"},
@@ -325,6 +332,7 @@ var reviewed = map[string]selection{
 	"oshucity/bus-oshucity-iwate-jp":                   {scheduleOnly, "奥州市", "oshucity-bus-oshucity-iwate-jp", "city.oshu.iwate.jp"},
 	"otamavillage/otamavillage-bus":                    {scheduleOnly, "大玉村", "otamavillage-otamavillage-bus", "vill.otama.fukushima.jp"},
 	"otawaracity/Ohtawaracitybus":                      {scheduleOnly, "大田原市", "otawaracity-ohtawaracitybus", "city.ohtawara.tochigi.jp"},
+	"owasecity/fureaibus":                              {scheduleOnly, "尾鷲市", "owase-fureai-bus", "city.owase.lg.jp"},
 	"owanitown/owanitown-sunekarabus":                  {scheduleOnly, "大鰐町", "owanitown-owanitown-sunekarabus", "town.owani.lg.jp"},
 	"oyabecity/oyabecitybus":                           {paired, "小矢部市", "oyabe", "city.oyabe.toyama.jp"},
 	"reihoku-kanko/GTFS-Reihokukanko_Localbus":         {scheduleOnly, "有限会社嶺北観光自動車", "reihoku-kanko-gtfs-reihokukanko-localbus", "reihoku-kanko.net"},
@@ -426,6 +434,7 @@ var reviewed = map[string]selection{
 	"toshinkanko-bus/rosenbus":                         {scheduleOnly, "東信観光バス株式会社", "toshinkanko-bus-rosenbus", "t-k-bus.com"},
 	"towadakankodentetsu/toutetsu":                     {scheduleOnly, "十和田観光電鉄株式会社", "towada", "toutetsu.co.jp"},
 	"toyama-asahitown/asahimachibus":                   {paired, "富山県朝日町", "toyama-asahi", "town.asahi.toyama.jp"},
+	"toyamacity/kurehaikiikibus":                       {paired, "富山市", "toyama-kureha-ikiiki", "city.toyama.toyama.jp"},
 	"toyamacity/fuchucommunitybus":                     {paired, "富山市", "toyama-fuchu", "city.toyama.toyama.jp"},
 	"toyamacity/horikawaminamicommunitybus":            {paired, "富山市", "toyama-horikawaminami", "city.toyama.toyama.jp"},
 	"toyamacity/maidohayabus":                          {paired, "富山市", "toyama-maidohaya", "city.toyama.toyama.jp"},

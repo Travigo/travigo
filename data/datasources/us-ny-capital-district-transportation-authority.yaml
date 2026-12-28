@@ -1,0 +1,11 @@
+identifier: us-ny-capital-district-transportation-authority
+region: us
+provider:
+  name: "Capital District Transportation Authority"
+  website: https://www.cdta.org/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.cdta.org/schedules/google_transit.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

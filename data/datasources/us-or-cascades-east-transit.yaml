@@ -1,0 +1,15 @@
+identifier: us-or-cascades-east-transit
+region: us
+provider:
+  name: "Cascades East Transit (CET)"
+  website: "https://cascadeseasttransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/cet/passioTransit/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

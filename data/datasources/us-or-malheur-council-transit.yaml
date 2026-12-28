@@ -1,0 +1,15 @@
+identifier: us-or-malheur-council-transit
+region: us
+provider:
+  name: "Malheur Council on Aging & Community Services"
+  website: "https://www.mcoacs.org/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/mcacs-or-us/mcacs-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -43,6 +43,35 @@ func TestReviewedFeeds(t *testing.T) {
 	}
 }
 
+func TestUnverifiedRealtimeIsNotGenerated(t *testing.T) {
+	c := reviewedCatalog()
+	for i, f := range c.Body {
+		key := f.key()
+		if reviewed[key].coverage == pairedWithoutAlerts || reviewed[key].coverage == scheduleOnlyWithUnverifiedRealtime {
+			c.Body[i].Realtime.Alerts = "https://example.org/" + key + "/alerts"
+		}
+	}
+	b, err := c.Generate(map[string]string{"other": ""}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for key, item := range reviewed {
+		switch item.coverage {
+		case pairedWithoutAlerts:
+			if !strings.Contains(s, "https://example.org/"+key+"/trips") ||
+				!strings.Contains(s, "https://example.org/"+key+"/positions") ||
+				strings.Contains(s, "https://example.org/"+key+"/alerts") {
+				t.Errorf("unexpected realtime coverage for %s", key)
+			}
+		case scheduleOnlyWithUnverifiedRealtime:
+			if strings.Contains(s, "https://example.org/"+key+"/") {
+				t.Errorf("unverified realtime emitted for %s", key)
+			}
+		}
+	}
+}
+
 func TestRegionalOperatorOverlap(t *testing.T) {
 	if !HasPublisher("豊橋鉄道株式会社", "") || !HasPublisher("other", "https://www.toyotetsu.jp/") {
 		t.Fatal("Toyohashi operators must be recognised by name and website")

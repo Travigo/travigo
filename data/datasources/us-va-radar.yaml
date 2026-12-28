@@ -1,0 +1,15 @@
+identifier: us-va-radar
+region: us
+provider:
+  name: RADAR
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/radar-va-us/radar-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

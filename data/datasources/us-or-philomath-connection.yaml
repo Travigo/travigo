@@ -1,0 +1,15 @@
+identifier: us-or-philomath-connection
+region: us
+provider:
+  name: "Philomath Connection"
+  website: "https://www.corvallisoregon.gov/cts/page/cts-route-philomath-connection"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://corvallis.connexionz.net/rtt/public/resource/gtfs_PC.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

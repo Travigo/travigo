@@ -1,0 +1,15 @@
+identifier: us-or-buena-vista-ferry
+region: us
+provider:
+  name: "Buena Vista Ferry"
+  website: "https://www.co.marion.or.us/PW/ferries/Pages/buenavista.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/buenavistaferry-or-us/buenavistaferry-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

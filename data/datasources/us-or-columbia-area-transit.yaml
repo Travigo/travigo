@@ -1,0 +1,15 @@
+identifier: us-or-columbia-area-transit
+region: us
+provider:
+  name: "Columbia Area Transit (CAT)"
+  website: "https://www.ridecatbus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/hoodriver-or-us/hoodriver-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

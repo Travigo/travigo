@@ -1,0 +1,22 @@
+identifier: us-or-south-metro-area-regional-transit
+region: us
+provider:
+  name: "South Metro Area Regional Transit (SMART)"
+  website: "https://www.ridesmart.com/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mysmartbus.com/gtfs"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://mysmartbus.com/gtfs-rt/alerts"
+  linkeddataset: us-or-south-metro-area-regional-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

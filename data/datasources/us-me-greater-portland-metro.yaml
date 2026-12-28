@@ -1,0 +1,15 @@
+identifier: us-me-greater-portland-metro
+region: us
+provider:
+  name: Greater Portland Metro
+  website: "https://www.gpmetro.org/about-us/projects-initiatives/developers/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.gptd.cadavl.com/GPTD/GTFS/GTFS_GPTD.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

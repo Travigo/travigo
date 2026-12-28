@@ -1,0 +1,15 @@
+identifier: us-or-linn-shuttle
+region: us
+provider:
+  name: "Linn Shuttle"
+  website: "https://www.linnshuttle.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/linnshuttle-or-us/linnshuttle-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

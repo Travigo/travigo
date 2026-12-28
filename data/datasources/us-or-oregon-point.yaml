@@ -1,0 +1,15 @@
+identifier: us-or-oregon-point
+region: us
+provider:
+  name: "POINT"
+  website: "https://www.oregon-point.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/point-or-us/point-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,18 @@
+identifier: us-wa-community-transit
+region: us
+provider:
+  name: "Community Transit"
+  website: https://www.communitytransit.org/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.communitytransit.org/docs/default-source/open-data/gtfs/current.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://s3.amazonaws.com/commtrans-realtime-prod/alerts.pb"
+  linkeddataset: us-wa-community-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

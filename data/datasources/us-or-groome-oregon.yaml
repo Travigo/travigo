@@ -1,0 +1,15 @@
+identifier: us-or-groome-oregon
+region: us
+provider:
+  name: "Groome Transportation - Oregon"
+  website: "https://groometransportation.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/oregonexpressshuttle-or-us/oregonexpressshuttle-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

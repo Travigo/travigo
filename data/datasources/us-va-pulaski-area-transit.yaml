@@ -1,0 +1,15 @@
+identifier: us-va-pulaski-area-transit
+region: us
+provider:
+  name: Pulaski Area Transit
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/pulaski-va-us/pulaski-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

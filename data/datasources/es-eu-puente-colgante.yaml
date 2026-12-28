@@ -1,0 +1,18 @@
+identifier: es-eu-puente-colgante
+region: es
+provider:
+  name: Puente Colgante Bizkaia
+  website: "https://puente-colgante.com/"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [Puente Colgante](https://data.ctb.eus/en/dataset/horarios-puente-colgante),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/puentebizkaia.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

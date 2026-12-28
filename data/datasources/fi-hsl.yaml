@@ -1,0 +1,12 @@
+identifier: fi-hsl
+region: fi
+provider:
+  name: "Helsinki Region Transport (HSL)"
+  website: https://www.hsl.fi/
+  attributiontext: "\u00a9 HSL 2026, [Helsinki Region Transport](https://www.hsl.fi/en/hsl/open-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://dev.hsl.fi/gtfs/hsl.zip
+  datasetsize: large
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

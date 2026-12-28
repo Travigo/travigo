@@ -1,0 +1,15 @@
+identifier: us-va-graham-transit
+region: us
+provider:
+  name: Graham Transit
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/grahamtransit-va-us/grahamtransit-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

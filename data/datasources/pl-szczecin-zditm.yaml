@@ -1,0 +1,22 @@
+identifier: pl-szczecin-zditm
+region: pl
+provider:
+  name: Zarząd Dróg i Transportu Miejskiego w Szczecinie
+  website: "https://www.zditm.szczecin.pl/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.zditm.szczecin.pl/storage/gtfs/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://www.zditm.szczecin.pl/storage/gtfs/gtfs-rt-alerts.pb"
+  linkeddataset: pl-szczecin-zditm-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true

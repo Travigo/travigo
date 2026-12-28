@@ -1,0 +1,11 @@
+identifier: us-or-yamhill-county-transit
+region: us
+provider:
+  name: "Yamhill County Transit"
+  website: https://ycbus.org/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://ycta.connexionz.net/rtt/public/utility/gtfs.aspx
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,16 @@
+identifier: it-milan-amat
+region: it
+provider:
+  name: Comune di Milano / AMAT
+  website: https://dati.comune.milano.it/
+  attributiontext: "[Comune di Milano / AMAT](https://dati.comune.milano.it/), Creative Commons Attribution"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://dati.comune.milano.it/gtfs.zip
+  datasetsize: large
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

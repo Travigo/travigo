@@ -1,0 +1,15 @@
+identifier: us-wa-pierce-transit
+region: us
+provider:
+  name: Pierce Transit
+  website: "https://www.piercetransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://prod.piercetransit.org/GTFS/gtfs.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

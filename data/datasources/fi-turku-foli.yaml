@@ -1,0 +1,12 @@
+identifier: fi-turku-foli
+region: fi
+provider:
+  name: "F\u00f6li / Turun kaupungin joukkoliikennetoimisto"
+  website: https://www.foli.fi/
+  attributiontext: "L\u00e4hde: Turun seudun joukkoliikenteen liikenn\u00f6inti- ja aikatauludata. Aineiston yll\u00e4pit\u00e4j\u00e4 on Turun kaupungin joukkoliikennetoimisto. Aineisto on ladattu palvelusta [data.foli.fi](https://data.foli.fi/) lisenssill\u00e4 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://data.foli.fi/gtfs/gtfs.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

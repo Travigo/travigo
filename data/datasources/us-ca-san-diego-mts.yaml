@@ -1,0 +1,11 @@
+identifier: us-ca-san-diego-mts
+region: us
+provider:
+  name: San Diego Metropolitan Transit System
+  website: https://www.sdmts.com/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.sdmts.com/google_transit_files/google_transit.zip
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

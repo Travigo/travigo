@@ -1,0 +1,18 @@
+identifier: it-cerignola-stc
+region: it
+provider:
+  name: Comune di Cerignola / Società Trasporti Cerignola
+  website: "https://comune.cerignola.fg.it/"
+  attributiontext: >-
+    [Comune di Cerignola / STC Cerignola](https://github.com/Comune-di-Cerignola/trasporti-gtfs),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://raw.githubusercontent.com/Comune-di-Cerignola/trasporti-gtfs/main/Cerignola_static_gtfs.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

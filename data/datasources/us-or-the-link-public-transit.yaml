@@ -1,0 +1,15 @@
+identifier: us-or-the-link-public-transit
+region: us
+provider:
+  name: "The LINK Public Transit"
+  website: "https://mcedd.org/link/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/mcedd-or-us/mcedd-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

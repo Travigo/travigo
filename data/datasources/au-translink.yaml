@@ -4,6 +4,7 @@ region: au
 provider:
   name: Translink Queensland
   website: "https://translink.com.au/"
+  attributiontext: "Queensland Department of Transport and Main Roads [Translink](https://translink.com.au/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
 datasets:
 - identifier: gtfs-schedule-south-east-queensland
   format: gtfs-schedule
@@ -66,6 +67,173 @@ datasets:
   format: gtfs-realtime
   source: "https://gtfsrt.api.translink.com.au/api/realtime/CNS/alerts"
   linkeddataset: au-translink-gtfs-schedule-cairns
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-schedule-bowen
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/BOW_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-bundaberg
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/BUN_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-gladstone
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/GLT_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-gympie
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/GYM_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-innisfail
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/INN_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-kilcoy
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/KIL_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-mackay
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/MKY_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-maryborough-hervey-bay
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/MHB_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-townsville
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/TSV_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-warwick
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/WAR_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-magnetic-island
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/MAG_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-north-stradbroke-island
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/NSI_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-maleny-landsborough
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/MAL_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-whitsundays
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/WHT_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-magnetic-island-ferry
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/MIF_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts-north-stradbroke-island
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/NSI/alerts"
+  linkeddataset: au-translink-gtfs-schedule-north-stradbroke-island
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: gtfs-schedule-rockhampton-yeppoon
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/RKY_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-schedule-toowoomba
+  format: gtfs-schedule
+  source: "https://gtfsrt.api.translink.com.au/GTFS/TWB_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
+- identifier: gtfs-realtime-alerts-maryborough-hervey-bay
+  format: gtfs-realtime
+  source: "https://gtfsrt.api.translink.com.au/api/realtime/MHB/alerts"
+  linkeddataset: au-translink-gtfs-schedule-maryborough-hervey-bay
   importdestination: realtime-queue
   supportedobjects:
     servicealerts: true

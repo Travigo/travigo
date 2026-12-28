@@ -1,0 +1,15 @@
+identifier: us-va-blackstone-area-bus
+region: us
+provider:
+  name: Blackstone Area Bus Service
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/blackstone-va-us/blackstone-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

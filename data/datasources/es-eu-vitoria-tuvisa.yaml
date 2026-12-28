@@ -1,0 +1,18 @@
+identifier: es-eu-vitoria-tuvisa
+region: es
+provider:
+  name: TUVISA
+  website: "https://www.vitoria-gasteiz.org/"
+  attributiontext: >-
+    Ayuntamiento de Vitoria-Gasteiz / TUVISA. [Open data](https://www.vitoria-gasteiz.org/wb021/was/contenidoAction.do?idioma=es&uid=app_j34_0021),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.vitoria-gasteiz.org/we001/http/vgTransit/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

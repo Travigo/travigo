@@ -1,0 +1,11 @@
+identifier: us-co-slv-freedom
+region: us
+provider:
+  name: "The SLV Freedom Company"
+  website: https://www.tslvfc.org/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.tslvfc.org/gtfs.zip
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -2951,7 +2951,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/83427
   - identifier: gtfs-schedule-83427
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/horaires-des-traversees-brittany-ferries/2b1461b3-da9c-42ad-92b9-ea78b198ff0c/20261216-223115/gtfs-brittanyferries.zip"
+    source: "https://static.data.gouv.fr/resources/horaires-des-traversees-brittany-ferries/2b1461b3-da9c-42ad-92b9-ea78b198ff0c/20261223-223106/gtfs-brittanyferries.zip"
     datasetsize: small
     supportedobjects:
       stops: true
@@ -10611,7 +10611,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/84342
   - identifier: gtfs-schedule-84342
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/donnees-du-reseau-evad-1/20261117-090501/20261113-gtfs-evad-hiver-2026-2027.zip"
+    source: "https://static.data.gouv.fr/resources/donnees-du-reseau-evad-1/429c8587-676a-4ed3-8279-e67403bc36f4/20261222-124232/20261218-gtfs-evad-hiver-2026-2027.zip"
     datasetsize: small
     supportedobjects:
       stops: true
@@ -13461,7 +13461,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/83989
   - identifier: gtfs-schedule-83989
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/gtfs-les-2alpes-saison-hiver-2025-2026/20261201-133923/gtfs.zip"
+    source: "https://static.data.gouv.fr/resources/gtfs-les-2alpes-saison-hiver-2026-2027/3556663d-8bec-4adb-83e4-bd6bbe5d6e0b/20261223-082559/gtfs-2alpes-hiver-hs-datagouv.zip"
     datasetsize: small
     supportedobjects:
       stops: true
@@ -13677,7 +13677,7 @@ datasets:
   # Official resource: https://transport.data.gouv.fr/resources/84341
   - identifier: gtfs-schedule-84341
     format: gtfs-schedule
-    source: "https://static.data.gouv.fr/resources/horaires-des-lignes-dautocar-paco-gtfs/21c129a2-3bc5-4376-a89f-aca8c36bd872/20261221-041029/paco-gtfs.zip"
+    source: "https://static.data.gouv.fr/resources/horaires-des-lignes-dautocar-paco-gtfs/21c129a2-3bc5-4376-a89f-aca8c36bd872/20261227-161034/paco-gtfs.zip"
     datasetsize: small
     supportedobjects:
       stops: true

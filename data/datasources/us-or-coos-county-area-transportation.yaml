@@ -1,0 +1,15 @@
+identifier: us-or-coos-county-area-transportation
+region: us
+provider:
+  name: "Coos County Area Transportation District"
+  website: "https://coostransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/cooscounty-or-us/cooscounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

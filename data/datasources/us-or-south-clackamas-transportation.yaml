@@ -1,0 +1,15 @@
+identifier: us-or-south-clackamas-transportation
+region: us
+provider:
+  name: "South Clackamas Transportation District (SCTD)"
+  website: "https://www.sctd.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/sctd-or-us/sctd-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

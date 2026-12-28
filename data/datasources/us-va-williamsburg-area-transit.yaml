@@ -1,0 +1,15 @@
+identifier: us-va-williamsburg-area-transit
+region: us
+provider:
+  name: Williamsburg Area Transit Authority
+  website: "https://drpt.virginia.gov/data/gtfs-feed-clearinghouse/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.wata.cadavl.com/WATA/GTFS/GTFS_WATA.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

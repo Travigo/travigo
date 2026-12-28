@@ -1,0 +1,15 @@
+identifier: us-or-morrow-county-public-transit
+region: us
+provider:
+  name: "Morrow County Public Transit"
+  website: "https://www.co.morrow.or.us/theloop"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/morrowcounty-or-us/morrowcounty-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

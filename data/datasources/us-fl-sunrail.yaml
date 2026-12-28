@@ -1,0 +1,15 @@
+identifier: us-fl-sunrail
+region: us
+provider:
+  name: SunRail
+  website: "https://corporate.sunrail.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://corporate.sunrail.com/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

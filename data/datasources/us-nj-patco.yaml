@@ -1,0 +1,15 @@
+identifier: us-nj-patco
+region: us
+provider:
+  name: Port Authority Transit Corporation (PATCO)
+  website: "https://www.ridepatco.org/developers/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/13562/PATCO_GTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

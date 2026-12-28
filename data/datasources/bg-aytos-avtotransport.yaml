@@ -1,0 +1,18 @@
+identifier: bg-aytos-avtotransport
+region: bg
+provider:
+  name: Aytos Avtotransport EOOD
+  website: "https://transport.aytos.bg/"
+  attributiontext: >-
+    [Aytos Avtotransport EOOD](https://transport.aytos.bg/),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://transport.aytos.bg/gtfs/AytosGTFS.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

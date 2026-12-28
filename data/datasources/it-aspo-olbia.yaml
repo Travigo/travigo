@@ -1,0 +1,12 @@
+identifier: it-aspo-olbia
+region: it
+provider:
+  name: "ASPO Olbia"
+  website: https://www.aspo.it/
+  attributiontext: "ASPO Olbia, [Sardegna Mobilit\u00e0](https://www.sardegnamobilita.it/open-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.aspo.it/wp-content/uploads/open_data.zip
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

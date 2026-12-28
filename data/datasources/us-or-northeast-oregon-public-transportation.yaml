@@ -1,0 +1,15 @@
+identifier: us-or-northeast-oregon-public-transportation
+region: us
+provider:
+  name: "Northeast Oregon Public Transportation"
+  website: "https://ccno.org/publictransit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/northeast-or-us/northeast-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,15 @@
+identifier: us-or-diamond-express
+region: us
+provider:
+  name: "Diamond Express"
+  website: "https://www.ltd.org/system-map/route_900/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/diamondexpress-or-us/diamondexpress-or-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
