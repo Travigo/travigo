@@ -105,3 +105,65 @@ func TestFareNestedBODSImportToQuote(t *testing.T) {
 		}
 	}
 }
+
+func TestLineOfferRevisionsAndMergedReferences(t *testing.T) {
+	ctx, db := fareTestDatabase(t)
+	feed := netex.Fares{SourceNamespace: "bods-feed-5364", SourceOperators: []string{"SCCM"}}
+	// Each publication reuses its local IDs. A future revision comes first,
+	// and a card-only ticket declares the same adult profile.
+	for _, doc := range []struct{ tariff, from, amount, terms string }{
+		{"adult", "2027-01-01", "2", ""},
+		{"adult", "2026-09-01", "3", ""},
+		{"discount", "2026-09-01", "1.50", "Available to Jobcentre Plus Travel Discount Card holders."},
+	} {
+		input := fmt.Sprintf(`<PublicationDelivery><CompositeFrame id="line1">
+<TypeOfFrameRef ref="fxc:UK:DFT:TypeOfFrame_UK_PI_LINE_FARE_OFFER:FXCP"/>
+<FareFrame><FrameDefaults><DefaultCurrency>GBP</DefaultCurrency></FrameDefaults>
+<FareZone id="a"><ScheduledStopPointRef ref="atco:0500STEVE012"/></FareZone>
+<FareZone id="b"><ScheduledStopPointRef ref="atco:0500CCITY528"/></FareZone>
+<Tariff id="%s"><validityConditions><ValidBetween><FromDate>%s</FromDate></ValidBetween></validityConditions>
+<LineRef ref="1"/><UserProfile id="adult"><UserType>adult</UserType></UserProfile>
+<DistanceMatrixElement id="od"><StartTariffZoneRef ref="a"/><EndTariffZoneRef ref="b"/></DistanceMatrixElement></Tariff>
+<PreassignedFareProduct id="single"><Name>Single</Name><ProductType>singleTrip</ProductType><Description>%s</Description></PreassignedFareProduct>
+<SalesOfferPackage id="paper"><Name>Paper</Name><PreassignedFareProductRef ref="single"/></SalesOfferPackage>
+<SalesOfferPackage id="app"><Name>Mobile</Name><PreassignedFareProductRef ref="single"/></SalesOfferPackage>
+<FareTable id="table"><UserProfileRef ref="adult"/><PreassignedFareProductRef ref="single"/>
+<SalesOfferPackageRef ref="paper"/><SalesOfferPackageRef ref="app"/>
+<prices><DistanceMatrixElementPrice id="price"><Amount>%s</Amount><DistanceMatrixElementRef ref="od"/></DistanceMatrixElementPrice></prices>
+</FareTable></FareFrame></CompositeFrame></PublicationDelivery>`, doc.tariff, doc.from, doc.terms, doc.amount)
+		if err := feed.ParseFile(strings.NewReader(input)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := feed.Import(datasets.DataSet{Identifier: "fares"}, &ctdf.DataSourceReference{DatasetID: "fares", FareVersionID: "v", ImportContext: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for collection, record := range map[string]any{
+		"services":      bson.M{"primaryidentifier": "merged", "otheridentifiers": []string{"service"}, "servicename": "1"},
+		"fare_versions": ctdf.FareVersionHead{DatasetID: "fares", ActiveVersionID: "v", LinkedScheduleDatasetID: "schedule"},
+		"stops":         bson.M{"primaryidentifier": "tmr-stop-current", "otheridentifiers": []string{"tmr-stop-old"}},
+	} {
+		if _, err := db.Collection(collection).InsertOne(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Simulate a fare snapshot built before the destination stop was re-linked.
+	if _, err := db.Collection("fare_locations").UpdateMany(ctx, bson.M{"stoprefs": "gb-atco-0500CCITY528"}, bson.M{"$set": bson.M{"stoprefs": []string{"tmr-stop-old"}}}); err != nil {
+		t.Fatal(err)
+	}
+	plan, _ := pricingTrip("gb-atco-0500STEVE012", "tmr-stop-current")
+	item := &plan.RouteItems[0]
+	item.Journey.OperatorRef = "gb-noc-SCCM"
+	for date, want := range map[string]int64{"2026-12-30": 300, "2027-01-01": 200} {
+		item.StartTime, _ = time.Parse(time.DateOnly, date)
+		item.ArrivalTime = item.StartTime.Add(20 * time.Minute)
+		plans := []ctdf.JourneyPlan{plan}
+		addFareQuotes(ctx, plans, "", "", nil, nil)
+		q := plans[0].Fare
+		pricingExpectTotal(t, q, want)
+		if len(q.Alternatives) != 2 {
+			t.Fatalf("%s: expected only paper and mobile singles, got %+v", date, q)
+		}
+	}
+}

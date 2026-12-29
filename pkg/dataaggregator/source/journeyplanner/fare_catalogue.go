@@ -79,8 +79,14 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 			}
 		}
 	}
-	catalogue.stopTimezones, catalogue.stopCodes = readFareStopIdentifiers(ctx, sortedFareRefs(stopRefs))
-	locationFilter := fareLocationLookupFilter(versionFilter, sortedFareRefs(locationRefs), sortedFareRefs(stopRefs), sortedFareRefs(stageNumbers))
+	// Fare snapshots can outlive the merged stop IDs they were built with.
+	aliases := map[string]string{}
+	lookupStops := sortedFareRefs(stopRefs)
+	catalogue.stopTimezones, catalogue.stopCodes = readFareStopIdentifiers(ctx, lookupStops, aliases)
+	for alias := range aliases {
+		lookupStops = append(lookupStops, alias)
+	}
+	locationFilter := fareLocationLookupFilter(versionFilter, sortedFareRefs(locationRefs), lookupStops, sortedFareRefs(stageNumbers))
 	catalogue.locations = readFareLocations(ctx, locationFilter)
 	if catalogue.locations == nil {
 		catalogue.reason = "The active fare locations could not be read."
@@ -91,6 +97,13 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 		return catalogue
 	}
 
+	for _, location := range catalogue.locations {
+		for i, ref := range location.StopRefs {
+			if current := aliases[ref]; current != "" {
+				location.StopRefs[i] = current
+			}
+		}
+	}
 	originRefs, destinationRefs := fareRuleEndpointRefs(items, catalogue.locations)
 	rulesFilter := bson.M{
 		"datasetid":      head.DatasetID,
@@ -118,7 +131,10 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 	if len(serviceIDs) > 0 {
 		var services []ctdf.Service
 		cursor, err := database.GetCollection("services").Find(ctx,
-			bson.M{"primaryidentifier": bson.M{"$in": serviceIDs}},
+			bson.M{"$or": bson.A{
+				bson.M{"primaryidentifier": bson.M{"$in": serviceIDs}},
+				bson.M{"otheridentifiers": bson.M{"$in": serviceIDs}},
+			}},
 			options.Find().SetProjection(bson.M{"primaryidentifier": 1, "networkref": 1, "servicename": 1, "otheridentifiers": 1}),
 		)
 		if err != nil {
@@ -132,9 +148,16 @@ func loadFareCatalogueForHead(ctx context.Context, head *ctdf.FareVersionHead, i
 		}
 		_ = cursor.Close(ctx)
 		for _, service := range services {
-			catalogue.services[service.PrimaryIdentifier] = service
+			for _, ref := range append(service.OtherIdentifiers, service.PrimaryIdentifier) {
+				if !serviceRefs[ref] || (ref != service.PrimaryIdentifier && catalogue.services[ref].PrimaryIdentifier == ref) {
+					continue
+				}
+				catalogue.services[ref] = service
+			}
+		}
+		for ref, service := range catalogue.services {
 			if service.NetworkRef != "" {
-				catalogue.serviceNetworks[service.PrimaryIdentifier] = []string{service.NetworkRef}
+				catalogue.serviceNetworks[ref] = []string{service.NetworkRef}
 			}
 		}
 		routeNetworks = readFareRouteNetworks(ctx, fareFilterAnd(versionFilter,

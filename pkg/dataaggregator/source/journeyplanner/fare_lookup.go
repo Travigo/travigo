@@ -423,7 +423,7 @@ func readFareTimeframes(ctx context.Context, filter bson.M) []ctdf.FareTimeframe
 
 type fareStopCodes struct{ crs, nlc []string }
 
-func readFareStopIdentifiers(ctx context.Context, stopRefs []string) (map[string]string, map[string]fareStopCodes) {
+func readFareStopIdentifiers(ctx context.Context, stopRefs []string, aliases map[string]string) (map[string]string, map[string]fareStopCodes) {
 	timezones := make(map[string]string, len(stopRefs))
 	codes := make(map[string]fareStopCodes, len(stopRefs))
 	if len(stopRefs) == 0 {
@@ -448,6 +448,11 @@ func readFareStopIdentifiers(ctx context.Context, stopRefs []string) (map[string
 			timezones[stop.PrimaryIdentifier] = stop.Timezone
 		}
 		codes[stop.PrimaryIdentifier] = parseFareStopCodes(stop.OtherIdentifiers)
+		for _, id := range stop.OtherIdentifiers {
+			if id != stop.PrimaryIdentifier && strings.HasPrefix(id, "tmr-stop-") {
+				aliases[id] = stop.PrimaryIdentifier
+			}
+		}
 		for _, association := range stop.Associations {
 			if association != nil && (association.Type == "" || association.Type == "stop_group") {
 				addFareRef(groupIDs, association.AssociatedIdentifier)

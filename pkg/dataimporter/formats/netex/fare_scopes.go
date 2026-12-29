@@ -12,6 +12,8 @@ type farePriceScope struct {
 // intersected after resolving references. Stream large matrices one row at a time.
 type fareTableScope struct {
 	table                *xmlNode
+	packageID            string
+	packageIDs           []string
 	layers               []*xmlNode
 	riders               []string
 	conflict, restricted bool
@@ -50,6 +52,9 @@ func scopedFareTables(frame *xmlNode) iter.Seq[fareTableScope] {
 			}
 			local := prune(node)
 			scope := parent
+			if ids := nodeRefValues(&local, "SalesOfferPackageRef"); len(ids) > 0 {
+				scope.packageIDs = ids
+			}
 			scope.layers = append(parent.layers[:len(parent.layers):len(parent.layers)], &local)
 			scope.restricted = parent.restricted || hasUnsupportedFareCondition(&local) || ambiguousFareTargets(&local)
 			var ok bool
@@ -73,8 +78,15 @@ func scopedFareTables(frame *xmlNode) iter.Seq[fareTableScope] {
 			}
 			scope.table = &table
 			if len(children) == 0 || len(farePriceIDs(&local)) > 0 {
-				if !yield(scope) {
-					return false
+				packages := scope.packageIDs
+				if len(packages) == 0 {
+					packages = []string{""}
+				}
+				for _, id := range packages {
+					scope.packageID = id
+					if !yield(scope) {
+						return false
+					}
 				}
 			}
 			for _, child := range children {
@@ -95,7 +107,11 @@ func scopedFareTables(frame *xmlNode) iter.Seq[fareTableScope] {
 // Preserve the distinction between a general fare and one whose declared
 // travel conditions have no evaluator. Never infer restrictions from names.
 func hasUnsupportedFareCondition(node *xmlNode) bool {
-	if node == nil {
+	return unsupportedFareConditionExcept(node, nil)
+}
+
+func unsupportedFareConditionExcept(node, evaluated *xmlNode) bool {
+	if node == nil || node == evaluated {
 		return false
 	}
 	switch node.Name {
@@ -103,15 +119,15 @@ func hasUnsupportedFareCondition(node *xmlNode) bool {
 		return true
 	}
 	for i := range node.Children {
-		if hasUnsupportedFareCondition(&node.Children[i]) {
+		if unsupportedFareConditionExcept(&node.Children[i], evaluated) {
 			return true
 		}
 	}
 	return false
 }
 
-// A single scope with several package or product declarations does not
-// establish which price belongs to which offer.
+// Sales packages can be separate ways to buy one product. Multiple
+// products or tariffs still leave the price target ambiguous.
 func ambiguousFareTargets(n *xmlNode) bool {
-	return len(salesOfferProductRefs(n)) > 1 || len(nodeRefValues(n, "SalesOfferPackageRef")) > 1 || len(nodeRefValues(n, "TariffRef")) > 1
+	return len(salesOfferProductRefs(n)) > 1 || len(nodeRefValues(n, "TariffRef")) > 1
 }

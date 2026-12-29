@@ -24,6 +24,7 @@ import (
 // are not represented by a published NeTEx price.
 type Fares struct {
 	documents       []*zip.File
+	lineTariffEnd   time.Time
 	root            *xmlNode
 	xmlNames        map[string]string
 	fareFrameCount  int
@@ -196,16 +197,16 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 	var report datasets.DataImportReport
 	if len(format.documents) == 0 {
 		var err error
-		report, err = format.importFrames(dataset, datasource, writers)
+		report, err = format.importPublications(dataset, datasource, writers)
 		if err != nil {
 			return report, err
 		}
 	} else {
-		for _, entry := range format.documents {
+		for i, entry := range format.documents {
 			if err := datasource.GetImportContext().Err(); err != nil {
 				return report, err
 			}
-			doc := Fares{SourceNamespace: format.SourceNamespace, SourceOperators: format.SourceOperators}
+			doc := Fares{SourceNamespace: fmt.Sprintf("%s:doc%d", format.SourceNamespace, i), SourceOperators: format.SourceOperators}
 			if err := doc.parseMember(entry); err != nil {
 				return report, err
 			}
@@ -221,6 +222,84 @@ func (format *Fares) Import(dataset datasets.DataSet, datasource *ctdf.DataSourc
 		}
 	}
 	return report, writers.Flush()
+}
+
+func isLineFareOffer(root *xmlNode) bool {
+	return root.Name == "PublicationDelivery" && strings.Contains(nodeAttr(firstRef(root, "TypeOfFrameRef"), "ref"), "UK_PI_LINE_FARE_OFFER:")
+}
+
+// UK line offers are standalone publications. Even within one archive the
+// same zone and price IDs can describe different lines, directions and dates.
+// Keep modular documents together so their cross-file references still work.
+func (format *Fares) importPublications(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer) (datasets.DataImportReport, error) {
+	if format.root == nil {
+		return format.importFrames(dataset, datasource, writers)
+	}
+	var report datasets.DataImportReport
+	shared := xmlNode{Name: "NeTExDocuments"}
+	// Group successive publications of the same directional fare table.
+	// Stagecoach supplies a new FromDate without closing the previous one.
+	type series struct{ frame, tariff, table, firstZone string }
+	type revision struct {
+		index int
+		from  time.Time
+	}
+	revisions := map[series][]revision{}
+	var lines []int
+	for i := range format.root.Children {
+		root := &format.root.Children[i]
+		if !isLineFareOffer(root) {
+			shared.Children = append(shared.Children, *root)
+			continue
+		}
+		lines = append(lines, i)
+		tariffs := findNodes(root, "Tariff")
+		tables := findNodes(root, "FareTable")
+		frames := findNodes(root, "CompositeFrame")
+		zones := findNodes(root, "FareZone")
+		if len(tariffs) != 1 || len(tables) != 1 || len(frames) == 0 || len(zones) == 0 {
+			continue
+		}
+		key := series{nodeAttr(frames[0], "id"), nodeAttr(tariffs[0], "id"), nodeAttr(tables[0], "id"), nodeAttr(zones[0], "id")}
+		from, _, err := nodeDate(tariffs[0], "FromDate")
+		if err == nil && !from.IsZero() && key.frame != "" && key.table != "" {
+			revisions[key] = append(revisions[key], revision{i, from})
+		}
+	}
+	ends := map[int]time.Time{}
+	for _, versions := range revisions {
+		slices.SortFunc(versions, func(a, b revision) int { return b.from.Compare(a.from) })
+		var next, latest time.Time
+		for _, v := range versions {
+			if !v.from.Equal(latest) {
+				next, latest = latest, v.from
+			}
+			ends[v.index] = next
+		}
+	}
+	for _, i := range lines {
+		doc := Fares{
+			root:            &format.root.Children[i],
+			SourceNamespace: fmt.Sprintf("%s:doc%d", format.SourceNamespace, i),
+			SourceOperators: format.SourceOperators,
+			lineTariffEnd:   ends[i],
+		}
+		part, err := doc.importFrames(dataset, datasource, writers)
+		if err != nil {
+			return report, fmt.Errorf("line offer %d: %w", i, err)
+		}
+		mergeFareReport(&report, part)
+	}
+	if len(shared.Children) > 0 {
+		doc := *format
+		doc.root = &shared
+		part, err := doc.importFrames(dataset, datasource, writers)
+		if err != nil {
+			return report, err
+		}
+		mergeFareReport(&report, part)
+	}
+	return report, nil
 }
 
 func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.DataSourceReference, writers *fareversion.Writer) (datasets.DataImportReport, error) {
@@ -534,7 +613,13 @@ func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.Dat
 				continue
 			}
 			productType := productTypeFromNode(productNode)
-			productScopes[productSourceID] = resolveScope(productNode)
+			scope := resolveScope(productNode)
+			// Some BODS products declare an ordinary adult profile but explicitly
+			// require a discount card in the terms of travel.
+			if strings.Contains(strings.ToLower(nodeText(productNode, "Description")), "available to jobcentre plus travel discount card holders") {
+				scope.restricted = true
+			}
+			productScopes[productSourceID] = scope
 			productRiders[productSourceID] = nodeRefValues(productNode, "UserProfileRef")
 			productRef := netexID(dataset.Identifier, "product", productSourceID)
 			product := &ctdf.FareProduct{
@@ -580,9 +665,20 @@ func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.Dat
 				Timezone:              "Europe/London",
 			}
 			scopedSourceID := format.scopeSourceID(sourceID)
+			if to.IsZero() {
+				tariff.UsageValidToExclusive = format.lineTariffEnd
+			}
 			tariff.PrimaryIdentifier = netexID(dataset.Identifier, "tariff", scopedSourceID)
 			tariffs[scopedSourceID] = tariff
-			tariffScopes[scopedSourceID] = resolveScope(tariffNode)
+			// Simple tariff dates are enforced by the offer usage window.
+			scope := resolveScope(tariffNode)
+			if conditions := firstNode(tariffNode, "validityConditions"); conditions != nil && len(conditions.Children) == 1 {
+				window := &conditions.Children[0]
+				if window.Name == "ValidBetween" && simpleTariffWindow(window, from, to) {
+					scope.restricted = unsupportedFareConditionExcept(tariffNode, window)
+				}
+			}
+			tariffScopes[scopedSourceID] = scope
 			if err := writers.Add("fare_tariffs", tariff.PrimaryIdentifier, tariff); err != nil {
 				return report, err
 			}
@@ -640,17 +736,21 @@ func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.Dat
 			table := scope.table
 			tableCount++
 			tableSourceID := format.scopeSourceID(nodeAttr(table, "id"))
-			salesPackageID := nodeAttr(firstRef(table, "SalesOfferPackageRef"), "ref")
-			scopedPackageID := format.scopeSourceID(salesPackageID)
+			scopedPackageID := format.scopeSourceID(scope.packageID)
 			if filteredPackages[scopedPackageID] || slices.ContainsFunc(scope.layers, policy.excludes) {
 				filteredTables++
 				continue
 			}
-			productSourceID, err := fareTableProductSourceID(table, salesPackageProducts[format.scopeSourceID(salesPackageID)])
+			packageProducts := salesPackageProducts[scopedPackageID]
+			productSourceID, err := fareTableProductSourceID(table, packageProducts)
 			if err != nil {
 				return report, fmt.Errorf("NeTEx fare table %q: %w", nodeAttr(table, "id"), err)
 			}
 			scopedProductID := format.scopeSourceID(productSourceID)
+			// Only split purchase options that resolve to the same ticket.
+			if len(scope.packageIDs) > 1 && (len(packageProducts) != 1 || packageProducts[0] != productSourceID) {
+				scope.restricted = true
+			}
 			if filteredProducts[scopedProductID] {
 				filteredTables++
 				continue
@@ -668,6 +768,11 @@ func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.Dat
 			tariffSourceID := nodeAttr(firstRef(table, "TariffRef"), "ref")
 			var tariff *ctdf.FareTariff
 			var restrictions fareScope
+			if tariffSourceID == "" && len(tariffs) == 1 && len(matrix) > 0 && isLineFareOffer(format.root) {
+				for id, candidate := range tariffs {
+					tariff, restrictions = candidate, tariffScopes[id]
+				}
+			}
 			if tariffSourceID != "" {
 				tariff = tariffs[format.scopeSourceID(tariffSourceID)]
 				restrictions = tariffScopes[format.scopeSourceID(tariffSourceID)]
@@ -677,7 +782,7 @@ func (format *Fares) importFrames(dataset datasets.DataSet, datasource *ctdf.Dat
 			}
 			userProfileIDs, eligible := combineFareProfiles(
 				scope.riders, productRiders[scopedProductID],
-				packageRiders[format.scopeSourceID(salesPackageID)],
+				packageRiders[scopedPackageID],
 			)
 			if !eligible || scope.conflict {
 				filteredTables++
@@ -1273,6 +1378,30 @@ func nodeOptionalInt(root *xmlNode, name string) (*int, error) {
 		return nil, fmt.Errorf("invalid integer %q", value)
 	}
 	return &parsed, nil
+}
+
+func simpleTariffWindow(window *xmlNode, from, to time.Time) bool {
+	if from.IsZero() && to.IsZero() {
+		return false
+	}
+	var start, end bool
+	for _, child := range window.Children {
+		switch child.Name {
+		case "FromDate":
+			if start || from.IsZero() || child.Text == "" || len(child.Children) > 0 {
+				return false
+			}
+			start = true
+		case "ToDate":
+			if end || to.IsZero() || child.Text == "" || len(child.Children) > 0 {
+				return false
+			}
+			end = true
+		default:
+			return false
+		}
+	}
+	return start || end
 }
 
 func nodeDate(root *xmlNode, name string) (time.Time, bool, error) {
