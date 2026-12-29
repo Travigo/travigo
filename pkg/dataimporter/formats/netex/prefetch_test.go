@@ -38,6 +38,7 @@ func TestFarePrefetchBoundsAndOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		entries := fareEntries(2*bodsDownloadWindow + 1)
 		var started, active, peak atomic.Int32
+		firstStarted := make(chan struct{})
 		release := make(chan struct{})
 		client := &http.Client{Transport: fareRoundTrip(func(r *http.Request) (*http.Response, error) {
 			n := active.Add(1)
@@ -50,10 +51,14 @@ func TestFarePrefetchBoundsAndOrder(t *testing.T) {
 			if started.Add(1) == bodsDownloadWindow {
 				close(release)
 			}
-			// The second worker must finish the rest of the window despite a
-			// blocked first response. No later slot can start until consumption.
-			if r.URL.Path == "/0" {
+			// Either worker can reach the transport first. Hold slot 1 until
+			// slot 0 is active so it cannot drain the window on its own.
+			switch r.URL.Path {
+			case "/0":
+				close(firstStarted)
 				<-release
+			case "/1":
+				<-firstStarted
 			}
 			return fareMetadataResponse(r.URL.Path).RoundTrip(r)
 		})}
