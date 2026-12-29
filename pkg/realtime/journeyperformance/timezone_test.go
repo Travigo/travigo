@@ -131,7 +131,8 @@ func TestPerformanceStoreWritesServiceZoneExpiryAcrossDST(t *testing.T) {
 			if !ok {
 				mt.Fatal("invalid observation fixture")
 			}
-			if err := storeObservation(mt.Context(), obs); err != nil {
+			writes := appendObservationWrites(nil, obs)
+			if _, err := storeObservations(mt.Context(), writes, []observationAck{{end: len(writes)}}); err != nil {
 				mt.Fatal(err)
 			}
 			event := mt.GetStartedEvent()

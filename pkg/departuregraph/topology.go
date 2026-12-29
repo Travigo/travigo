@@ -107,6 +107,12 @@ func (d *graphData) validTopologyLocked() bool {
 }
 
 func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) error {
+	return d.buildTopology(ctx, loader, 0, false)
+}
+
+// A private refresh only needs the packed topology and string table for
+// installTopologyLocked. Build request indexes once, on the serving graph.
+func (d *graphData) buildTopology(ctx context.Context, loader TopologyLoader, previousTransfers int, staged bool) error {
 	started := time.Now()
 	d.checkpointMu.Lock()
 	defer d.checkpointMu.Unlock()
@@ -132,6 +138,10 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	d.TopologyReady = false
 	d.mu.Unlock()
 
+	internStop := d.internStop
+	if staged {
+		internStop = d.intern
+	}
 	identifierToStop := map[string]uint32{}
 	const stopBatchSize = 1000
 	pendingStops := make([]*ctdf.Stop, 0, stopBatchSize)
@@ -142,7 +152,7 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		d.mu.Lock()
 		for _, stop := range pendingStops {
 			index := uint32(len(d.Stops))
-			record := stopRecord{PrimaryRef: d.internStop(stop.PrimaryIdentifier)}
+			record := stopRecord{PrimaryRef: internStop(stop.PrimaryIdentifier)}
 			if stop.Location != nil && len(stop.Location.Coordinates) == 2 {
 				record.Longitude = float32(stop.Location.Coordinates[0])
 				record.Latitude = float32(stop.Location.Coordinates[1])
@@ -159,7 +169,7 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 				if _, exists := identifierToStop[identifier]; !exists || identifier == stop.PrimaryIdentifier {
 					identifierToStop[identifier] = index
 				}
-				d.StopAliases = append(d.StopAliases, d.internStop(identifier))
+				d.StopAliases = append(d.StopAliases, internStop(identifier))
 			}
 		}
 		d.mu.Unlock()
@@ -182,7 +192,10 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 		return fmt.Errorf("load journey graph stops: no valid stops found; topology will be retried")
 	}
 
-	transfers := make([]topologyTransfer, 0, len(d.Stops)*4)
+	// A growing slice temporarily retains both copies of millions of edges.
+	// Bound the estimate if a refresh drops a large part of the network.
+	capacity := max(len(d.Stops)*4, min(previousTransfers, len(d.Stops)*10))
+	transfers := make([]topologyTransfer, 0, capacity)
 	pendingRestrictions := make([]pendingTransferRestriction, 0)
 	forbidden := map[[2]uint32]bool{}
 	if err := loader.ScanTransfers(ctx, func(transfer *ctdf.StopTransfer) error {
@@ -277,10 +290,12 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	defer d.mu.Unlock()
 	d.StopIdentifiers = make([]stopIdentifierRecord, 0, len(identifierToStop))
 	for identifier, stop := range identifierToStop {
-		d.StopIdentifiers = append(d.StopIdentifiers, stopIdentifierRecord{Identifier: d.StopIDs[identifier], Stop: stop})
+		d.StopIdentifiers = append(d.StopIdentifiers, stopIdentifierRecord{Identifier: d.StringIDs[identifier], Stop: stop})
 	}
 	sort.Slice(d.StopIdentifiers, func(i, j int) bool { return d.StopIdentifiers[i].Identifier < d.StopIdentifiers[j].Identifier })
-	d.buildStopIndexByStringIDLocked()
+	if !staged {
+		d.buildStopIndexByStringIDLocked()
+	}
 	d.TransferOffsets = make([]uint32, len(d.Stops)+1)
 	d.StopAliasOffsets = append(d.StopAliasOffsets, uint32(len(d.StopAliases)))
 	type transferIdentity struct {
@@ -290,6 +305,7 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	}
 	var previous transferIdentity
 	previousSet := false
+	d.Transfers = make([]transferRecord, 0, len(transfers))
 	transferIndex := 0
 	for stopIndex := range d.Stops {
 		d.TransferOffsets[stopIndex] = uint32(len(d.Transfers))
@@ -319,7 +335,11 @@ func (d *graphData) loadTopology(ctx context.Context, loader TopologyLoader) err
 	}
 	d.TransferOffsets[len(d.Stops)] = uint32(len(d.Transfers))
 	d.Transfers = clipExact(d.Transfers)
-	d.rebuildIncomingJourneyStateStopsLocked()
+	if staged {
+		d.StringIDs = nil
+	} else {
+		d.rebuildIncomingJourneyStateStopsLocked()
+	}
 	d.TopologyReady = true
 	if len(d.CompleteDays) > 0 {
 		d.buildStaticRoutingIndexesLocked()

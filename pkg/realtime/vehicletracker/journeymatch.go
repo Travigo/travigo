@@ -21,13 +21,14 @@ type journeyPositionMatch struct {
 // progress without projecting scheduled stops onto the global track. It is for
 // callers that score candidates from distance and progress but do not need the
 // corresponding leg and leg progress.
-func matchJourneyProgress(journey *ctdf.Journey, vehicle ctdf.Location) (journeyPositionMatch, bool) {
+func (v journeyView) matchJourneyProgress(vehicle ctdf.Location) (journeyPositionMatch, bool) {
 	start := time.Now()
 	defer func() { telemetry.Observe(telemetry.Geometry, time.Since(start)) }()
-	return matchJourneyTrack(journey, vehicle, false)
+	return v.matchJourneyTrack(vehicle, false)
 }
 
-func matchJourneyTrack(journey *ctdf.Journey, vehicle ctdf.Location, mapGlobalProgressToPath bool) (journeyPositionMatch, bool) {
+func (v journeyView) matchJourneyTrack(vehicle ctdf.Location, mapGlobalProgressToPath bool) (journeyPositionMatch, bool) {
+	journey := v.journey
 	if journey == nil || vehicle.Type != "Point" || len(vehicle.Coordinates) < 2 {
 		return journeyPositionMatch{}, false
 	}
@@ -38,14 +39,18 @@ func matchJourneyTrack(journey *ctdf.Journey, vehicle ctdf.Location, mapGlobalPr
 	for origin := range journey.LegCalls() {
 		pathIndex++
 		path := origin.Outgoing
-		if path == nil || len(path.Track) < 2 {
+		if path == nil {
+			continue
+		}
+		track := v.track(path.TrackRef, path.Track)
+		if track.len() < 2 {
 			continue
 		}
 		limit := math.Inf(1)
 		if found {
 			limit = best.DistanceMetres
 		}
-		distance, progress, ok := closestTrackPositionBelow(vehicle, path.Track, limit)
+		distance, progress, ok := closestTrackPositionBelow(vehicle, track, limit)
 		if !ok || (found && distance >= best.DistanceMetres) {
 			continue
 		}
@@ -58,16 +63,17 @@ func matchJourneyTrack(journey *ctdf.Journey, vehicle ctdf.Location, mapGlobalPr
 		return best, true
 	}
 
-	if len(journey.Track) < 2 || legCount == 0 {
+	track := v.track(journey.TrackRef, journey.Track)
+	if track.len() < 2 || legCount == 0 {
 		return journeyPositionMatch{}, false
 	}
-	distance, globalProgress, ok := closestTrackPosition(vehicle, journey.Track)
+	distance, globalProgress, ok := closestTrackPosition(vehicle, track)
 	if !ok {
 		return journeyPositionMatch{}, false
 	}
 	match := journeyPositionMatch{PathIndex: -1, JourneyProgress: globalProgress, DistanceMetres: distance, UsedGlobalTrack: true, HasTrackMatch: true}
 	if mapGlobalProgressToPath {
-		match.PathIndex, match.LegProgress = pathForGlobalProgress(journey, globalProgress)
+		match.PathIndex, match.LegProgress = v.pathForGlobalProgress(globalProgress)
 	}
 	return match, true
 }
@@ -76,10 +82,11 @@ func matchJourneyTrack(journey *ctdf.Journey, vehicle ctdf.Location, mapGlobalPr
 // their source feed has no shape geometry. Candidate discovery deliberately uses
 // matchJourneyProgress only: nearest stops are too weak a signal to identify an
 // otherwise unknown trip.
-func matchJourneyPositionWithStopFallback(journey *ctdf.Journey, vehicle ctdf.Location) (journeyPositionMatch, bool) {
+func (v journeyView) matchJourneyPositionWithStopFallback(vehicle ctdf.Location) (journeyPositionMatch, bool) {
+	journey := v.journey
 	start := time.Now()
 	defer func() { telemetry.Observe(telemetry.Geometry, time.Since(start)) }()
-	if match, ok := matchJourneyTrack(journey, vehicle, true); ok {
+	if match, ok := v.matchJourneyTrack(vehicle, true); ok {
 		return match, true
 	}
 	if journey == nil || vehicle.Type != "Point" || len(vehicle.Coordinates) < 2 {
@@ -92,10 +99,11 @@ func matchJourneyPositionWithStopFallback(journey *ctdf.Journey, vehicle ctdf.Lo
 	for _, destination := range journey.LegCalls() {
 		index := legCount
 		legCount++
-		if destination.Stop == nil || destination.Stop.Location == nil {
+		location := v.location(destination)
+		if location == nil || len(location.Coordinates) < 2 {
 			continue
 		}
-		distance := vehicle.Distance(destination.Stop.Location)
+		distance := vehicle.Distance(location)
 		if distance < closestDistance {
 			closestPathIndex = index
 			closestDistance = distance
@@ -109,9 +117,10 @@ func matchJourneyPositionWithStopFallback(journey *ctdf.Journey, vehicle ctdf.Lo
 	if closestPathIndex > 0 {
 		_, previous := journey.LegEndpoints(closestPathIndex - 1)
 		_, current := journey.LegEndpoints(closestPathIndex)
-		if previous != nil && previous.Stop != nil && previous.Stop.Location != nil && current != nil && current.Stop != nil && current.Stop.Location != nil {
-			previousDistance := vehicle.Distance(previous.Stop.Location)
-			currentDistance := vehicle.Distance(current.Stop.Location)
+		prev, cur := v.location(previous), v.location(current)
+		if prev != nil && len(prev.Coordinates) >= 2 && cur != nil && len(cur.Coordinates) >= 2 {
+			previousDistance := vehicle.Distance(prev)
+			currentDistance := vehicle.Distance(cur)
 			if total := previousDistance + currentDistance; total > 0 {
 				progress = previousDistance / total
 			}
@@ -120,18 +129,20 @@ func matchJourneyPositionWithStopFallback(journey *ctdf.Journey, vehicle ctdf.Lo
 	return journeyPositionMatch{PathIndex: closestPathIndex, LegProgress: progress, JourneyProgress: (float64(closestPathIndex) + progress) / float64(legCount), DistanceMetres: closestDistance, UsedGlobalTrack: true}, true
 }
 
-func pathForGlobalProgress(journey *ctdf.Journey, globalProgress float64) (int, float64) {
-	track := journey.Track
+func (v journeyView) pathForGlobalProgress(globalProgress float64) (int, float64) {
+	journey := v.journey
+	track := v.track(journey.TrackRef, journey.Track)
 	shape := newStopProjectionShape(journey.TrackRef, track)
 	previous := 0.0
 	lastIndex := journey.LegCount() - 1
 	index := -1
 	for _, destination := range journey.LegCalls() {
 		index++
-		if destination.Stop == nil || destination.Stop.Location == nil || len(destination.Stop.Location.Coordinates) < 2 {
+		location := v.location(destination)
+		if location == nil || len(location.Coordinates) < 2 {
 			continue
 		}
-		destinationProgress, ok := cachedStopProgress(shape, *destination.Stop.Location, track)
+		destinationProgress, ok := cachedStopProgress(shape, *location, track)
 		if !ok {
 			continue
 		}
@@ -147,11 +158,11 @@ func pathForGlobalProgress(journey *ctdf.Journey, globalProgress float64) (int, 
 	return lastIndex, 1
 }
 
-func closestTrackPosition(location ctdf.Location, track []ctdf.Location) (float64, float64, bool) {
+func closestTrackPosition(location ctdf.Location, track trackPoints) (float64, float64, bool) {
 	return closestTrackPositionBelow(location, track, math.Inf(1))
 }
 
-func closestTrackPositionBelow(location ctdf.Location, track []ctdf.Location, limit float64) (float64, float64, bool) {
+func closestTrackPositionBelow(location ctdf.Location, track trackPoints, limit float64) (float64, float64, bool) {
 	if len(location.Coordinates) < 2 {
 		return 0, 0, false
 	}
@@ -160,8 +171,8 @@ func closestTrackPositionBelow(location ctdf.Location, track []ctdf.Location, li
 	closestAlong := 0.0
 	along := 0.0
 	lengths := cachedTrackLengths(track)
-	for index := 0; index < len(track)-1; index++ {
-		start, end := track[index], track[index+1]
+	for index := 0; index < track.len()-1; index++ {
+		start, end := track.at(index), track.at(index+1)
 		if len(start.Coordinates) < 2 || len(end.Coordinates) < 2 {
 			continue
 		}

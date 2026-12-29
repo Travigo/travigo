@@ -29,7 +29,7 @@ const (
 
 type journeyTrackCacheEntry struct {
 	reference string
-	ctdf.JourneyTrack
+	trackedShape
 	expiresAt time.Time
 	bytes     int64
 	missing   bool
@@ -51,7 +51,7 @@ var (
 	journeyTrackFetches      singleflight.Group
 )
 
-func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) ([]*journeyTrackCacheEntry, bool, bool) {
+func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) (map[string]*journeyTrackCacheEntry, bool, bool) {
 	var refs []string
 	seen := make(map[string]struct{})
 	add := func(ref string) {
@@ -112,39 +112,10 @@ func hydrateJourneyTracksWithCache(journeys ...*ctdf.Journey) ([]*journeyTrackCa
 	if queryErr != nil {
 		log.Warn().Err(queryErr).Int("journeys", len(journeys)).Int("track_references", len(missingRefs)).Msg("Failed to hydrate journey tracks")
 	}
-	for _, journey := range journeys {
-		applyCachedJourneyTracks(journey, tracks)
-	}
-	var retained []*journeyTrackCacheEntry
-	if len(journeys) == 1 {
-		retained = make([]*journeyTrackCacheEntry, 0, len(tracks))
-		for _, entry := range tracks {
-			retained = append(retained, entry)
-		}
-	}
-	return retained, queryErr == nil, len(tracks) == len(refs)
+	return tracks, queryErr == nil, len(tracks) == len(refs)
 }
 
-func applyCachedJourneyTracks(journey *ctdf.Journey, tracks map[string]*journeyTrackCacheEntry) {
-	if journey.TrackRef != "" {
-		if track, ok := tracks[journey.TrackRef]; ok {
-			journey.Track = track.Track
-			journey.TrackDataSource = track.DataSource
-		}
-	}
-	for _, call := range journey.Calls {
-		path := call.Outgoing
-		if path == nil || path.TrackRef == "" {
-			continue
-		}
-		if track, ok := tracks[path.TrackRef]; ok {
-			path.Track = track.Track
-			path.TrackDataSource = track.DataSource
-		}
-	}
-}
-
-func fetchJourneyTracksCoalesced(refs []string) (map[string]ctdf.JourneyTrack, error) {
+func fetchJourneyTracksCoalesced(refs []string) (map[string]trackedShape, error) {
 	key := strings.Join(refs, "\x00")
 	result, err, _ := journeyTrackFetches.Do(key, func() (interface{}, error) {
 		return loadJourneyTracks(refs)
@@ -152,10 +123,10 @@ func fetchJourneyTracksCoalesced(refs []string) (map[string]ctdf.JourneyTrack, e
 	if result == nil {
 		return nil, err
 	}
-	return result.(map[string]ctdf.JourneyTrack), err
+	return result.(map[string]trackedShape), err
 }
 
-func loadJourneyTracks(refs []string) (map[string]ctdf.JourneyTrack, error) {
+func loadJourneyTracks(refs []string) (map[string]trackedShape, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.JourneyTrackQuery, time.Since(started)) }()
 	cursor, err := database.GetCollection("journey_tracks").Find(context.Background(), bson.M{"primaryidentifier": bson.M{"$in": refs}})
@@ -164,7 +135,7 @@ func loadJourneyTracks(refs []string) (map[string]ctdf.JourneyTrack, error) {
 	}
 	defer cursor.Close(context.Background())
 
-	tracks := make(map[string]ctdf.JourneyTrack, len(refs))
+	tracks := make(map[string]trackedShape, len(refs))
 	var loadErr error
 	for cursor.Next(context.Background()) {
 		var shape trackedShape
@@ -174,8 +145,7 @@ func loadJourneyTracks(refs []string) (map[string]ctdf.JourneyTrack, error) {
 			}
 			continue
 		}
-		shape.JourneyTrack.Track = shape.Points
-		tracks[shape.PrimaryIdentifier] = shape.JourneyTrack
+		tracks[shape.PrimaryIdentifier] = shape
 	}
 	if err := cursor.Err(); err != nil && loadErr == nil {
 		loadErr = err
@@ -218,7 +188,7 @@ func (cache *journeyTrackCache) get(reference string, now time.Time) (*journeyTr
 
 // put returns the retained positive entry when a concurrent fetch has already
 // populated it; an in-flight miss never replaces a still-fresh positive value.
-func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, missing bool, now time.Time) (*journeyTrackCacheEntry, bool) {
+func (cache *journeyTrackCache) put(reference string, track trackedShape, missing bool, now time.Time) (*journeyTrackCacheEntry, bool) {
 	entryBytes := int64(64)
 	ttl := journeyTrackMissCacheTTL
 	if !missing {
@@ -243,12 +213,12 @@ func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, m
 				return nil, false
 			}
 		}
-		if !missing && !current.missing && slices.EqualFunc(current.Track, track.Track, func(a, b ctdf.Location) bool {
+		if !missing && !current.missing && slices.Equal(current.Points.pairs, track.Points.pairs) && slices.EqualFunc(current.Points.legacy, track.Points.legacy, func(a, b ctdf.Location) bool {
 			return a.Type == b.Type && slices.Equal(a.Coordinates, b.Coordinates)
 		}) {
 			// Keep the shape identity for cached lengths and stop projections.
 			// The refreshed record still supplies the latest provenance.
-			track.Track = current.Track
+			track.Points = current.Points
 		}
 		cache.removeLocked(existing)
 	} else if old := cache.sharedLocked(reference, now); old != nil {
@@ -259,7 +229,7 @@ func (cache *journeyTrackCache) put(reference string, track ctdf.JourneyTrack, m
 	}
 	entry := &journeyTrackCacheEntry{
 		reference:    reference,
-		JourneyTrack: track,
+		trackedShape: track,
 		expiresAt:    now.Add(ttl),
 		bytes:        entryBytes,
 		missing:      missing,
@@ -298,14 +268,14 @@ func (cache *journeyTrackCache) removeLocked(element *list.Element) {
 	cache.lru.Remove(element)
 }
 
-func journeyTrackApproxBytes(track ctdf.JourneyTrack) int64 {
+func journeyTrackApproxBytes(track trackedShape) int64 {
 	// Include coordinate arrays and strings, plus a conservative allowance for
 	// each Location, slice header, track record, and datasource.
-	bytes := int64(256+len(track.PrimaryIdentifier)) + int64(cap(track.Track))*48
+	bytes := int64(256+len(track.PrimaryIdentifier)) + int64(cap(track.Points.pairs))*16 + int64(cap(track.Points.legacy))*48
 	if track.DataSource != nil {
 		bytes += int64(len(track.DataSource.DatasetID) + len(track.DataSource.ProviderID) + len(track.DataSource.ProviderName) + len(track.DataSource.OriginalFormat) + len(track.DataSource.Timestamp) + 128)
 	}
-	for _, location := range track.Track {
+	for _, location := range track.Points.legacy {
 		bytes += int64(len(location.Type) + 8*cap(location.Coordinates))
 	}
 	return bytes

@@ -13,24 +13,38 @@ type trackedShape struct {
 	Points            trackPoints `bson:"track"`
 }
 
-type trackPoints []ctdf.Location
+// Standard GeoJSON points need only their coordinates. Preserve uncommon
+// driver-decoded shapes verbatim, including malformed and 3D vertices.
+type trackPoints struct {
+	pairs  [][2]float64
+	legacy []ctdf.Location
+}
+
+func (p trackPoints) len() int { return len(p.pairs) + len(p.legacy) }
+func (p trackPoints) at(i int) ctdf.Location {
+	if p.pairs != nil {
+		return ctdf.Location{Type: "Point", Coordinates: p.pairs[i][:]}
+	}
+	return p.legacy[i]
+}
 
 func (points *trackPoints) UnmarshalBSONValue(t bsontype.Type, data []byte) error {
 	if t == bsontype.Array {
 		if decoded, ok := decodeTrackPoints(data); ok {
-			*points = decoded
+			*points = trackPoints{pairs: decoded}
 			return nil
 		}
 	}
 	// Preserve driver conversions and errors for nonstandard or older shapes.
-	return bson.UnmarshalValue(t, data, (*[]ctdf.Location)(points))
+	*points = trackPoints{}
+	return bson.UnmarshalValue(t, data, &points.legacy)
 }
 
 var pointType = bsoncore.Value{Type: bsontype.String, Data: bsoncore.AppendString(nil, "Point")}
 
 // A cached shape is immutable and its coordinates share its lifetime. Use one
 // backing array, with each point's capacity limited to its own pair.
-func decodeTrackPoints(data bsoncore.Array) ([]ctdf.Location, bool) {
+func decodeTrackPoints(data bsoncore.Array) ([][2]float64, bool) {
 	// Count without building a temporary []bsoncore.Value for long shapes.
 	if len(data) < 5 || data[len(data)-1] != 0 {
 		return nil, false
@@ -43,8 +57,7 @@ func decodeTrackPoints(data bsoncore.Array) ([]ctdf.Location, bool) {
 		}
 		rest = next
 	}
-	points := make([]ctdf.Location, count)
-	coords := make([]float64, 2*count)
+	points := make([][2]float64, count)
 	remaining := data[4:]
 	for i := range points {
 		element, next, _ := bsoncore.ReadElement(remaining)
@@ -67,13 +80,13 @@ func decodeTrackPoints(data bsoncore.Array) ([]ctdf.Location, bool) {
 			if !ok {
 				return nil, false
 			}
-			coords[2*i+j] = n
+			points[i][j] = n
 			rest = next
 		}
 		if len(rest) != 1 || rest[0] != 0 {
 			return nil, false
 		}
-		points[i] = ctdf.Location{Type: "Point", Coordinates: coords[2*i : 2*i+2 : 2*i+2]}
+
 	}
 	return points, true
 }

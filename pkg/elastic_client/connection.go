@@ -18,6 +18,16 @@ var Client *elasticsearch.Client
 var bulkIndexer esutil.BulkIndexer
 
 func Connect(required bool) error {
+	return connect(required, esutil.BulkIndexerConfig{})
+}
+
+// Tracker diagnostics are small and infrequent. Avoid reserving a 5 MB
+// buffer per CPU in each tracker replica.
+func ConnectDiagnostics() error {
+	return connect(false, esutil.BulkIndexerConfig{NumWorkers: 2, FlushBytes: 512 << 10})
+}
+
+func connect(required bool, bulk esutil.BulkIndexerConfig) error {
 	env := util.GetEnvironmentVariables()
 
 	if env["TRAVIGO_ELASTICSEARCH_ADDRESS"] == "" && !required {
@@ -69,10 +79,9 @@ func Connect(required bool) error {
 
 	Client = es
 
-	bulkIndexer, err = esutil.NewBulkIndexer(esutil.BulkIndexerConfig{
-		Client:        es,               // The Elasticsearch client
-		FlushInterval: 15 * time.Second, // The periodic flush interval
-	})
+	bulk.Client = es
+	bulk.FlushInterval = 15 * time.Second
+	bulkIndexer, err = esutil.NewBulkIndexer(bulk)
 	if err != nil {
 		return err
 	}

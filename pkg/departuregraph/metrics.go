@@ -77,6 +77,7 @@ type MemoryStats struct {
 	RuntimeSysBytes      uint64  `json:"runtimeSysBytes"`
 	ProcessResidentBytes uint64  `json:"processResidentBytes,omitempty"`
 	CgroupUsageBytes     uint64  `json:"cgroupUsageBytes,omitempty"`
+	CgroupPeakBytes      uint64  `json:"cgroupPeakBytes,omitempty"`
 	CgroupLimitBytes     uint64  `json:"cgroupLimitBytes,omitempty"`
 	Goroutines           int     `json:"goroutines"`
 	GarbageCollections   uint32  `json:"garbageCollections"`
@@ -440,6 +441,7 @@ func currentMemoryStats() MemoryStats {
 		RuntimeSysBytes:      memory.Sys,
 		ProcessResidentBytes: processResidentBytes(),
 		CgroupUsageBytes:     readUintFile("/sys/fs/cgroup/memory.current"),
+		CgroupPeakBytes:      readUintFile("/sys/fs/cgroup/memory.peak"),
 		CgroupLimitBytes:     readUintFile("/sys/fs/cgroup/memory.max"),
 		Goroutines:           runtime.NumGoroutine(),
 		GarbageCollections:   memory.NumGC,
@@ -449,6 +451,7 @@ func currentMemoryStats() MemoryStats {
 	}
 	if result.CgroupUsageBytes == 0 {
 		result.CgroupUsageBytes = readUintFile("/sys/fs/cgroup/memory/memory.usage_in_bytes")
+		result.CgroupPeakBytes = readUintFile("/sys/fs/cgroup/memory/memory.max_usage_in_bytes")
 		result.CgroupLimitBytes = readUintFile("/sys/fs/cgroup/memory/memory.limit_in_bytes")
 	}
 	return result

@@ -67,6 +67,7 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	matchingTopology := data.TopologyVersion == versions.Topology && data.validTopologyLocked()
 	sameTopology := matchingTopology && data.StaticRoutingReady
 	resumable := len(data.ScanDays) > 0 && known && sameFull && sameDatasets && matchingTopology
+	previousTransfers := len(data.Transfers)
 	previous := maps.Clone(data.DatasetVersions)
 	data.mu.RUnlock()
 
@@ -123,7 +124,7 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 			return err
 		}
 		topology = newGraphData()
-		if err := topology.loadTopology(ctx, topologyLoader); err != nil {
+		if err := topology.buildTopology(ctx, topologyLoader, previousTransfers, true); err != nil {
 			return err
 		}
 	}
@@ -178,6 +179,9 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 			return fmt.Errorf("stage departure graph rolling days: %w", err)
 		}
 	}
+	// The merge resolves stops from the packed string table and never
+	// consults the staging template or stop indexes.
+	staged.TemplateHashes, staged.StopIDs = nil, nil
 	err = confirmPublication(ctx, loader, versions)
 	if err == nil && topology != nil {
 		err = confirmTopologyFence(ctx, g.loader, fence)

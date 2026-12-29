@@ -273,7 +273,7 @@ func TestTrackBoundsMatchExhaustiveProjection(t *testing.T) {
 				track[i].Coordinates = []float64{x, base[1] + (random.Float64()-.5)*.1}
 			}
 			track[50] = track[0]
-			lengths := cachedTrackLengths(track)
+			lengths := cachedTrackLengths(trackPoints{legacy: track})
 			best, along := math.Inf(1), 0.
 			for i := 0; i < len(track)-1; i++ {
 				a, b := track[i], track[i+1]
@@ -284,7 +284,7 @@ func TestTrackBoundsMatchExhaustiveProjection(t *testing.T) {
 					along = lengths[i] + f*(lengths[i+1]-lengths[i])
 				}
 			}
-			d, p, ok := closestTrackPosition(point, track)
+			d, p, ok := closestTrackPosition(point, trackPoints{legacy: track})
 			if !ok || d != best || p != along/lengths[len(track)-1] {
 				t.Fatalf("projection changed at %v", base)
 			}

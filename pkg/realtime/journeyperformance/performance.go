@@ -393,12 +393,10 @@ func consume(ctx context.Context, consumer string) error {
 			if cursor == "0-0" {
 				nextClaim = time.Now().Add(time.Second)
 			}
-			for _, message := range messages {
-				if err := processMessage(ctx, consumer, message); err != nil {
+			if len(messages) != 0 {
+				if err := processMessages(ctx, consumer, messages); err != nil {
 					return err
 				}
-			}
-			if len(messages) != 0 {
 				continue
 			}
 		}
@@ -414,55 +412,125 @@ func consume(ctx context.Context, consumer string) error {
 			return err
 		}
 		for _, stream := range streams {
-			for _, message := range stream.Messages {
-				if err := processMessage(ctx, consumer, message); err != nil {
-					return err
-				}
+			if err := processMessages(ctx, consumer, stream.Messages); err != nil {
+				return err
 			}
 		}
 	}
 	return ctx.Err()
 }
 
-func processMessage(ctx context.Context, consumer string, message redis.XMessage) error {
+type observationAck struct {
+	id            string
+	end           int // exclusive end of this observation's ordered Mongo writes
+	service, stop string
+	expiry        int64
+	rejected      bool
+}
+
+func processMessages(ctx context.Context, consumer string, messages []redis.XMessage) error {
 	workCtx, cancel := context.WithTimeout(ctx, observationTimeout)
 	defer cancel()
-
-	encoded, ok := message.Values["observation"]
-	if !ok {
-		log.Warn().Str("message", message.ID).Msg("Dropping malformed journey performance message")
-		return acknowledgeObservation(ctx, consumer, message.ID)
-	}
-	data, ok := encoded.(string)
-	if !ok {
-		if bytes, bytesOK := encoded.([]byte); bytesOK {
-			data, ok = string(bytes), true
+	writes := make([]mongo.WriteModel, 0, 3*len(messages))
+	acks := make([]observationAck, 0, len(messages))
+	for _, message := range messages {
+		var data []byte
+		switch encoded := message.Values["observation"].(type) {
+		case string:
+			data = []byte(encoded)
+		case []byte:
+			data = encoded
 		}
+		var observation Observation
+		ack := observationAck{id: message.ID}
+		if json.Unmarshal(data, &observation) != nil || validateObservation(observation) != nil {
+			log.Warn().Str("stream_id", message.ID).Msg("Dropping invalid journey performance observation")
+		} else {
+			writes = appendObservationWrites(writes, observation)
+			if observation.ServiceID != "" && observation.TerminalEligible {
+				ack.service, ack.stop = observation.ServiceID, observation.StopRef
+				ack.expiry = observationExpiry(observation.ServiceDate, observation.DepartureTimezone).Unix()
+			}
+		}
+		ack.end = len(writes)
+		acks = append(acks, ack)
 	}
-	var observation Observation
-	if !ok || json.Unmarshal([]byte(data), &observation) != nil || validateObservation(observation) != nil {
-		log.Warn().Str("message", message.ID).Msg("Dropping invalid journey performance observation")
-		return acknowledgeObservation(ctx, consumer, message.ID)
+	processed, storeErr := storeObservations(workCtx, writes, acks)
+	if storeErr != nil {
+		storeErr = fmt.Errorf("persist journey performance observations: %w", storeErr)
 	}
-	if err := storeObservation(workCtx, observation); err != nil {
-		return fmt.Errorf("persist journey performance observation: %w", err)
+	// Use the consumer context even if Mongo's deadline expired. A later
+	// uncertain write must not prevent progress on confirmed observations.
+	pipe := redis_client.Client.Pipeline()
+	for _, ack := range acks[:processed] {
+		if ack.rejected {
+			continue
+		}
+		keys := []string{ObservationStream}
+		args := []any{consumerGroup, ack.id, consumer}
+		if ack.service != "" {
+			keys = append(keys, ObservedServicesKey(ack.stop))
+			args = append(args, ack.service, ack.expiry, time.Now().Unix())
+		}
+		// EVAL also works on a fresh Redis. The script checks ownership again
+		// before updating service history and deleting the stream entry.
+		acknowledgeObservationScript.Eval(ctx, pipe, keys, args...)
 	}
-	// Retain one association per observed stop and service, even when the
-	// next timetable removes that service. Reuse the queue acknowledgement
-	// round trip and expire associations with their last performance record.
-	if observation.ServiceID != "" && observation.TerminalEligible {
-		return acknowledgeObservationScript.Run(ctx, redis_client.Client,
-			[]string{ObservationStream, ObservedServicesKey(observation.StopRef)}, consumerGroup, message.ID, consumer,
-			observation.ServiceID, observationExpiry(observation.ServiceDate, observation.DepartureTimezone).Unix(), time.Now().Unix()).Err()
-	}
-	return acknowledgeObservation(ctx, consumer, message.ID)
+	_, ackErr := pipe.Exec(ctx)
+	return errors.Join(storeErr, ackErr)
 }
 
 func ObservedServicesKey(stop string) string { return "journey-performance:services:" + stop }
 
-func acknowledgeObservation(ctx context.Context, consumer, messageID string) error {
-	return acknowledgeObservationScript.Run(ctx, redis_client.Client,
-		[]string{ObservationStream}, consumerGroup, messageID, consumer).Err()
+// Return the processed prefix. Indexed rejections within it stay pending.
+// On uncertain outcomes, exclude the entire in-flight command and its suffix.
+func storeObservations(ctx context.Context, writes []mongo.WriteModel, acks []observationAck) (int, error) {
+	// Keep the happy path to one command. After a conflict, send at most
+	// the retry and its neighbour so stale runs cannot repeatedly resend
+	// the entire suffix. Keep event, baseline and projection writes ordered.
+	window := len(acks)
+	start := 0
+	for i := 0; i < len(acks); {
+		next := min(i+window, len(acks))
+		end := acks[next-1].end
+		if start == end {
+			i = next
+			continue
+		}
+		_, err := database.GetCollection(CollectionName).BulkWrite(ctx, writes[start:end], options.BulkWrite().SetOrdered(true))
+		if err == nil {
+			start, i = end, next
+			continue
+		}
+		var bulk mongo.BulkWriteException
+		if !errors.As(err, &bulk) || bulk.WriteConcernError != nil || len(bulk.WriteErrors) != 1 {
+			return i, err
+		}
+		failure := bulk.WriteErrors[0]
+		if failure.Index < 0 || failure.Index >= end-start {
+			return i, err
+		}
+		index := start + failure.Index
+		for acks[i].end <= index {
+			i++
+		}
+		window = 2
+		failed := writes[index].(*mongo.UpdateOneModel)
+		if failure.Code == 11000 && failed.Upsert != nil && *failed.Upsert {
+			// An existing run may have stronger evidence. Retry its conditional
+			// update once without inserting, then repair any terminal projection.
+			failed.SetUpsert(false)
+			start = index
+			continue
+		}
+		// Ordered execution stopped at a known write. Leave its entire
+		// observation pending for reclaim, skipping any dependent writes.
+		log.Warn().Str("stream_id", acks[i].id).Int("code", failure.Code).Msg("Journey performance observation rejected by MongoDB")
+		acks[i].rejected = true
+		start = acks[i].end
+		i++
+	}
+	return len(acks), nil
 }
 
 // CallKey is the occurrence key used in the observedstops document.
@@ -470,10 +538,7 @@ func CallKey(index int, fingerprint string) string {
 	return "call" + strconv.Itoa(index) + "_" + fingerprint[:min(24, len(fingerprint))]
 }
 
-func storeObservation(ctx context.Context, observation Observation) error {
-	if err := validateObservation(observation); err != nil {
-		return err
-	}
+func appendObservationWrites(writes []mongo.WriteModel, observation Observation) []mongo.WriteModel {
 	if observation.RecordedAt.IsZero() {
 		observation.RecordedAt = time.Now().UTC()
 	}
@@ -512,36 +577,23 @@ func storeObservation(ctx context.Context, observation Observation) error {
 		},
 		"$max": bson.M{"updatedat": event.RecordedAt},
 	}
-	collection := database.GetCollection(CollectionName)
-	_, err := collection.UpdateOne(ctx, filter, update, options.Update().SetUpsert(true))
-	if mongo.IsDuplicateKeyError(err) {
-		// Another consumer may have created the run with a different stop event
-		// after this upsert began. Retry without upsert; a stale copy simply no
-		// longer matches the recorded-at condition.
-		_, err = collection.UpdateOne(ctx, filter, update)
-	}
-	if err != nil {
-		return err
-	}
+	writes = append(writes, mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(update).SetUpsert(true))
 	if observation.TerminalEligible {
 		// Adjusted timetable observations can populate stop history, but they
 		// cannot choose the endpoint used by the punctuality denominator.
-		_, err := collection.UpdateOne(ctx, bson.M{
+		writes = append(writes, mongo.NewUpdateOneModel().SetFilter(bson.M{
 			"_id":                         observation.RunID,
 			"baselineschedulefingerprint": bson.M{"$exists": false},
-		}, bson.M{"$set": bson.M{
+		}).SetUpdate(bson.M{"$set": bson.M{
 			"terminalcallindex":           observation.TerminalCallIndex,
 			"terminalstopref":             observation.TerminalStopRef,
 			"baselineschedulefingerprint": observation.ScheduleFingerprint,
-		}})
-		if err != nil {
-			return err
-		}
+		}}))
 	}
 	terminalArrivalCandidate := observation.TerminalEligible && observation.EventType == EventArrival &&
 		observation.CallIndex == observation.TerminalCallIndex && observation.StopRef == observation.TerminalStopRef
 	if !terminalArrivalCandidate {
-		return nil
+		return writes
 	}
 	// Repair the compact terminal projection even when the stop event was
 	// already stored. The stream may be replayed after a crash between these
@@ -566,32 +618,10 @@ func storeObservation(ctx context.Context, observation Observation) error {
 	} else {
 		selectedEventFilter[eventPath+".sourcerevision"] = event.SourceRevision
 	}
-	var run struct {
-		TerminalCallIndex           int    `bson:"terminalcallindex"`
-		TerminalStopRef             string `bson:"terminalstopref"`
-		BaselineScheduleFingerprint string `bson:"baselineschedulefingerprint"`
-	}
-	if err := collection.FindOne(ctx, selectedEventFilter,
-		options.FindOne().SetProjection(bson.M{
-			"_id": 0, "terminalcallindex": 1, "terminalstopref": 1, "baselineschedulefingerprint": 1,
-		}),
-	).Decode(&run); err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil
-		}
-		return err
-	}
-	if run.TerminalCallIndex != observation.TerminalCallIndex || run.TerminalStopRef != observation.TerminalStopRef ||
-		run.BaselineScheduleFingerprint != observation.ScheduleFingerprint {
-		return nil
-	}
-	terminalFilter := bson.M{}
-	for key, value := range selectedEventFilter {
-		terminalFilter[key] = value
-	}
-	terminalFilter["terminalcallindex"] = observation.TerminalCallIndex
-	terminalFilter["terminalstopref"] = observation.TerminalStopRef
-	terminalFilter["baselineschedulefingerprint"] = observation.ScheduleFingerprint
+	// Check the selected event and baseline atomically in the update.
+	selectedEventFilter["terminalcallindex"] = observation.TerminalCallIndex
+	selectedEventFilter["terminalstopref"] = observation.TerminalStopRef
+	selectedEventFilter["baselineschedulefingerprint"] = observation.ScheduleFingerprint
 	terminal := TerminalArrivalPointer{
 		DelaySeconds:  event.DelaySeconds,
 		EvidenceClass: event.EvidenceClass,
@@ -601,8 +631,7 @@ func storeObservation(ctx context.Context, observation Observation) error {
 	if event.EvidenceClass == EvidenceForecast {
 		terminal.ActualAt = event.ActualAt
 	}
-	_, err = collection.UpdateOne(ctx, terminalFilter, bson.M{"$set": bson.M{"terminalarrival": terminal}})
-	return err
+	return append(writes, mongo.NewUpdateOneModel().SetFilter(selectedEventFilter).SetUpdate(bson.M{"$set": bson.M{"terminalarrival": terminal}}))
 }
 
 // A dwell can generate many samples. Keep the earliest sighting at the

@@ -93,18 +93,18 @@ func TestTrackedServiceCacheCoalescesLoads(t *testing.T) {
 func TestCachedTrackLengthsAndReplacement(t *testing.T) {
 	point := func(lon float64) ctdf.Location { return ctdf.Location{Coordinates: []float64{lon, 51}} }
 	track := []ctdf.Location{point(0), point(.01), {}, point(.03), point(.04)}
-	lengths := cachedTrackLengths(track)
+	lengths := cachedTrackLengths(trackPoints{legacy: track})
 	if len(lengths) != len(track) || lengths[1] <= 0 || lengths[1] != lengths[2] || lengths[2] != lengths[3] || lengths[4] <= lengths[3] {
 		t.Fatalf("invalid lengths: %v", lengths)
 	}
-	if again := cachedTrackLengths(track); &again[0] != &lengths[0] {
+	if again := cachedTrackLengths(trackPoints{legacy: track}); &again[0] != &lengths[0] {
 		t.Fatal("lengths were not reused")
 	}
 	replacement := []ctdf.Location{point(0), point(.02), {}, point(.03), point(.04)}
-	if next := cachedTrackLengths(replacement); math.Abs(next[1]-lengths[1]) < 1 {
+	if next := cachedTrackLengths(trackPoints{legacy: replacement}); math.Abs(next[1]-lengths[1]) < 1 {
 		t.Fatal("replacement geometry reused stale lengths")
 	}
-	if _, progress, ok := closestTrackPosition(point(.035), track); !ok || progress < .74 || progress > .76 {
+	if _, progress, ok := closestTrackPosition(point(.035), trackPoints{legacy: track}); !ok || progress < .74 || progress > .76 {
 		t.Fatalf("unexpected progress %v, %v", progress, ok)
 	}
 }

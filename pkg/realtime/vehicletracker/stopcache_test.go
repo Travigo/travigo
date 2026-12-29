@@ -26,8 +26,9 @@ func TestStopLocationsAreReusedAcrossJourneys(t *testing.T) {
 			journey := &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
 				OriginStopRef: origin, DestinationStopRef: ref,
 			})}
-			complete, err := hydrateDestinationStops(journey)
-			stop := journey.Calls[1].Stop
+			v := journeyView{journey: journey}
+			complete, err := v.hydrateDestinationStops()
+			stop := v.stops[ref]
 			if err != nil || !complete || stop == nil || stop.PrimaryIdentifier != id || stop.Location.Coordinates[1] != 51.5 {
 				mt.Fatalf("location was not hydrated: stop=%+v, complete=%t, error=%v", stop, complete, err)
 			}

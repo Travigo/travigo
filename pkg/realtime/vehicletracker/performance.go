@@ -59,7 +59,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 		if u.AtStop != nil {
 			index = performanceStopIndex(cached, *u.AtStop)
 		} else {
-			index = nearbyArrival(cached.hydratedJourney(false), u.Location)
+			index = cached.hydratedJourney(false).nearbyArrival(u.Location)
 			evidence = journeyperformance.EvidenceGPS
 		}
 		if index > 0 && evidence == journeyperformance.EvidenceGPS && len(cached.StopOccurrences[cached.stopCall(journey, index).StopRef]) != 1 {
@@ -121,20 +121,22 @@ func performanceStopIndex(cached *cachedTrackedJourney, stop VehicleLocationEven
 
 // A single fix is an estimate, not proof of stopping. Reject overlapping
 // catchments (including repeated visits) instead of guessing a call.
-func nearbyArrival(journey *ctdf.Journey, point ctdf.Location) int {
+func (v journeyView) nearbyArrival(point ctdf.Location) int {
+	journey := v.journey
 	if point.Type != "Point" || len(point.Coordinates) < 2 || (point.Coordinates[0] == 0 && point.Coordinates[1] == 0) {
 		return -1
 	}
 	found := -1
 	for i, call := range journey.StopCalls() {
-		if call.Stop == nil || call.Stop.Location == nil || len(call.Stop.Location.Coordinates) < 2 {
+		location := v.location(call)
+		if location == nil || len(location.Coordinates) < 2 {
 			continue
 		}
 		// A latitude degree spans over 110 km even at the equator.
-		if math.Abs(point.Coordinates[1]-call.Stop.Location.Coordinates[1]) > 30.0/110000 {
+		if math.Abs(point.Coordinates[1]-location.Coordinates[1]) > 30.0/110000 {
 			continue
 		}
-		if point.Distance(call.Stop.Location) <= 30 {
+		if point.Distance(location) <= 30 {
 			if i == 0 || found >= 0 {
 				return -1
 			}

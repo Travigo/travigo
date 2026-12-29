@@ -86,15 +86,16 @@ func matchLocationJourney(serviceIDs []string, serviceDate *time.Time, location 
 	const geometryBatchSize = 16
 	candidates := make([]locationJourneyCandidate, 0, 8)
 	for batch := range slices.Chunk(journeys, geometryBatchSize) {
-		_, ok, _ := hydrateJourneyTracksWithCache(batch...)
+		tracks, ok, _ := hydrateJourneyTracksWithCache(batch...)
 		if !ok {
 			// An incomplete database read can hide another plausible match.
 			return "", errors.New("incomplete journey track lookup")
 		}
 		for _, journey := range batch {
+			view := journeyView{journey: journey, tracks: tracks}
 			match, ok := shapes[journey.TrackRef]
-			if !ok || hasLegShape(journey) {
-				match, ok = matchJourneyProgress(journey, location)
+			if !ok || view.hasLegShape() {
+				match, ok = view.matchJourneyProgress(location)
 				if ok && match.UsedGlobalTrack && journey.TrackRef != "" {
 					shapes[journey.TrackRef] = match
 				}
@@ -103,13 +104,13 @@ func matchLocationJourney(serviceIDs []string, serviceDate *time.Time, location 
 				continue
 			}
 			if match.UsedGlobalTrack && !observed.IsZero() {
-				complete, err := hydrateDestinationStops(journey)
+				complete, err := view.hydrateDestinationStops()
 				if err != nil {
 					return "", err
 				}
 				match.PathIndex = -1
 				if complete {
-					match.PathIndex, match.LegProgress = pathForGlobalProgress(journey, match.JourneyProgress)
+					match.PathIndex, match.LegProgress = view.pathForGlobalProgress(match.JourneyProgress)
 				}
 			}
 			score := scoreLocationCandidate(match.DistanceMetres, match.JourneyProgress, journey.PrimaryIdentifier, history)
@@ -529,9 +530,10 @@ func selectLocationCandidate(candidates []locationJourneyCandidate) string {
 	return candidates[0].journeyID
 }
 
-func hasLegShape(j *ctdf.Journey) bool {
+func (v journeyView) hasLegShape() bool {
+	j := v.journey
 	for origin := range j.LegCalls() {
-		if origin.Outgoing != nil && len(origin.Outgoing.Track) > 1 {
+		if origin.Outgoing != nil && v.track(origin.Outgoing.TrackRef, origin.Outgoing.Track).len() > 1 {
 			return true
 		}
 	}

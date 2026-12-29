@@ -29,7 +29,7 @@ const trackedJourneyCacheMaxEntries = 100000
 const compactJourneyCacheMaxEntries = 256000
 
 // Keep the existing 512-byte estimate per fully hydrated call. Reserve the
-// matching copy only for entries that actually need location matching.
+// matching view only for entries that actually need location matching.
 const matchingBytesPerCall = 192
 
 var processTrackedJourneyCache = &trackedJourneyCache{}
@@ -262,66 +262,69 @@ func loadTrackedJourney(journeyID string) (bson.Raw, error) {
 	return raw, err
 }
 
+// Matching reads a shared immutable schedule. Keep geometry separately
+// so a GPS fix never needs a private copy of every call and leg.
 type journeyView struct {
-	// Keep the track records discoverable while this view uses their geometry.
-	tracks    []*journeyTrackCacheEntry
-	stopsOnly bool
 	journey   *ctdf.Journey
+	stops     map[string]*trackedStop
+	tracks    map[string]*journeyTrackCacheEntry
+	stopsOnly bool
 	expires   time.Time
 }
 
-func (entry *cachedTrackedJourney) journeyForMatching() *ctdf.Journey {
+func (v journeyView) location(call *ctdf.JourneyCall) *ctdf.Location {
+	if call == nil {
+		return nil
+	}
+	if call.Stop != nil {
+		return call.Stop.Location
+	}
+	if stop := v.stops[call.StopRef]; stop != nil {
+		return stop.Location
+	}
+	return nil
+}
+
+func (v journeyView) track(ref string, inline []ctdf.Location) trackPoints {
+	if track := v.tracks[ref]; track != nil {
+		return track.Points
+	}
+	return trackPoints{legacy: inline}
+}
+
+func (entry *cachedTrackedJourney) journeyForMatching() journeyView {
 	return entry.hydratedJourney(true)
 }
 
-// Arrival evidence needs only stop coordinates. Never mutate a view already held by a reader.
-func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journey {
+func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) journeyView {
 	entry.hydrationMu.Lock()
 	defer entry.hydrationMu.Unlock()
 	fresh := entry.matching.expires.After(time.Now())
 	if fresh && (!withTracks || !entry.matching.stopsOnly) {
-		return entry.matching.journey
+		return entry.matching
 	}
-
-	var journey *ctdf.Journey
+	journey := entry.Journey
+	view := journeyView{journey: journey, stopsOnly: !withTracks}
 	var stopErr error
 	stopsComplete := true
 	if fresh {
-		// Upgrade the stop view without fetching the same stops again.
-		// A whole-journey track only changes the header. Per-leg tracks
-		// need private calls and legs so earlier readers keep their view.
-		view := *entry.matching.journey
-		journey = &view
-		for _, call := range view.Calls {
-			if call.Outgoing != nil && call.Outgoing.TrackRef != "" {
-				journey = cloneJourneyPath(&view)
-				break
-			}
-		}
+		view.stops = entry.matching.stops
 	} else {
-		if withTracks {
-			journey = cloneJourneyPath(entry.Journey)
-		} else {
-			view := *entry.Journey
-			view.Calls = slices.Clone(view.Calls)
-			journey = &view
-		}
-		stopsComplete, stopErr = hydrateDestinationStops(journey)
+		stopsComplete, stopErr = view.hydrateDestinationStops()
 		if stopErr != nil {
 			log.Warn().Err(stopErr).Str("journey", entry.journeyID).Msg("Failed to hydrate journey destination stops")
 		}
 	}
-	var tracks []*journeyTrackCacheEntry
 	tracksOK, tracksComplete := true, true
 	if withTracks {
-		tracks, tracksOK, tracksComplete = hydrateJourneyTracksWithCache(journey)
+		view.tracks, tracksOK, tracksComplete = hydrateJourneyTracksWithCache(journey)
 	}
 	if stopErr == nil && tracksOK {
 		ttl := journeyTrackMissCacheTTL
 		if tracksComplete && stopsComplete {
 			ttl = journeyTrackCacheTTL
 		}
-		// Prediction-only entries never clone the path. Charge once, including
+		// Prediction-only entries need no matching view. Charge once, including
 		// the protected segment, and recheck both limits before retaining it.
 		if entry.matching.journey == nil && entry.cache != nil {
 			cache := entry.cache
@@ -343,29 +346,15 @@ func (entry *cachedTrackedJourney) hydratedJourney(withTracks bool) *ctdf.Journe
 			expires = entry.matching.expires
 		}
 		// Sharing an older shape must not renew its freshness window.
-		for _, track := range tracks {
+		for _, track := range view.tracks {
 			if track.expiresAt.Before(expires) {
 				expires = track.expiresAt
 			}
 		}
-		entry.matching = journeyView{tracks: tracks, journey: journey, stopsOnly: !withTracks, expires: expires}
+		view.expires = expires
+		entry.matching = view
 	}
-	return journey
-}
-
-func cloneJourneyPath(journey *ctdf.Journey) *ctdf.Journey {
-	if journey == nil {
-		return nil
-	}
-	clone := *journey
-	clone.Calls = slices.Clone(journey.Calls)
-	for index, call := range clone.Calls {
-		if call.Outgoing != nil {
-			leg := *call.Outgoing
-			clone.Calls[index].Outgoing = &leg
-		}
-	}
-	return &clone
+	return view
 }
 
 func (consumer *BatchConsumer) loadLocation(name string) *time.Location {

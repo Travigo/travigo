@@ -12,10 +12,10 @@ import (
 )
 
 func TestResolveGTFSPlatformChanges(t *testing.T) {
-	stop := func(ref, group, code string) *ctdf.Stop {
-		return &ctdf.Stop{PrimaryIdentifier: ref, PlatformCode: code, Associations: []*ctdf.Association{{Type: "stop_group", AssociatedIdentifier: group}}}
+	stop := func(ref, group, code string) *trackedStop {
+		return &trackedStop{PrimaryIdentifier: ref, PlatformCode: code, Associations: []*ctdf.Association{{Type: "stop_group", AssociatedIdentifier: group}}}
 	}
-	stops := map[string]*ctdf.Stop{
+	stops := map[string]*trackedStop{
 		"a":   stop("a", "train-station", "1"),
 		"b":   stop("b", "train-station", "2"),
 		"bus": stop("bus", "bus-stand", "3"),
@@ -38,7 +38,7 @@ func TestResolveGTFSPlatformChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			called := 0
-			got := resolveStopUpdates(cache, []VehicleLocationEventStopUpdate{{StopID: tc.stop, StopSequence: tc.seq, HasStopSequence: true}}, func(refs []string) (map[string]*ctdf.Stop, error) {
+			got := resolveStopUpdates(cache, []VehicleLocationEventStopUpdate{{StopID: tc.stop, StopSequence: tc.seq, HasStopSequence: true}}, func(refs []string) (map[string]*trackedStop, error) {
 				called++
 				if len(refs) != 2 || refs[1] != tc.stop {
 					t.Fatalf("unexpected lookup: %v", refs)
@@ -74,7 +74,7 @@ func TestTrackerPersistsPlatformOnlyReinstatementAndRejectsStaleUpdates(t *testi
 		stopLocations.entries = make(map[string]*list.Element)
 	}
 	for i, ref := range []string{a, b} {
-		stop := &ctdf.Stop{PrimaryIdentifier: ref, PlatformCode: fmt.Sprint(i + 1),
+		stop := &trackedStop{PrimaryIdentifier: ref, PlatformCode: fmt.Sprint(i + 1),
 			Associations: []*ctdf.Association{{Type: "stop_group", AssociatedIdentifier: "test-platform-station"}},
 		}
 		stopLocations.entries[ref] = stopLocations.recent.PushFront(stopLocationEntry{ref, stop, now.Add(time.Hour)})

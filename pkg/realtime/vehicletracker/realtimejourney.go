@@ -71,7 +71,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	ctx := context.Background()
 	update := vehicleUpdateEvent.VehicleLocationUpdate
 	realtimeJourneyIdentifier := fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, update.Timeframe, journeyID)
-	var lookup func([]string) (map[string]*ctdf.Stop, error)
+	var lookup func([]string) (map[string]*trackedStop, error)
 	if vehicleUpdateEvent.SourceType == "GTFS-RT" && update.IdentifyingInformation["MatchPlatformChanges"] == "true" {
 		lookup = lookupTrackedStops
 	}
@@ -218,9 +218,6 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		return errors.New("tracked journey has no path")
 	}
 	journeyTimezone := consumer.loadLocation(journey.DepartureTimezone)
-	if update.Location.Type == "Point" {
-		journey = cachedJourney.journeyForMatching()
-	}
 
 	if realtimeJourney == nil {
 		realtimeJourney = &ctdf.RealtimeJourney{
@@ -295,7 +292,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	var historyPosition journeyPositionMatch
 	positionMatched := false
 	if update.Location.Type == "Point" {
-		historyPosition, positionMatched = matchJourneyPositionWithStopFallback(journey, update.Location)
+		historyPosition, positionMatched = cachedJourney.journeyForMatching().matchJourneyPositionWithStopFallback(update.Location)
 	}
 
 	journeyStopUpdates := map[string]*ctdf.RealtimeJourneyStops{}
@@ -674,7 +671,7 @@ type resolvedStopUpdate struct {
 	platform         string
 }
 
-func resolveStopUpdates(cached *cachedTrackedJourney, updates []VehicleLocationEventStopUpdate, lookup func([]string) (map[string]*ctdf.Stop, error)) []resolvedStopUpdate {
+func resolveStopUpdates(cached *cachedTrackedJourney, updates []VehicleLocationEventStopUpdate, lookup func([]string) (map[string]*trackedStop, error)) []resolvedStopUpdate {
 	resolved := make([]resolvedStopUpdate, 0, len(updates))
 	type candidate struct {
 		updateIndex, callIndex int
@@ -762,7 +759,7 @@ func applyGTFSPlatformUpdates(cached *cachedTrackedJourney, realtime *ctdf.Realt
 	return authoritative
 }
 
-func sameGTFSStopGroup(scheduled, reported *ctdf.Stop) bool {
+func sameGTFSStopGroup(scheduled, reported *trackedStop) bool {
 	if scheduled == nil || reported == nil ||
 		(scheduled.LocationType != "" && scheduled.LocationType != "0") ||
 		(reported.LocationType != "" && reported.LocationType != "0") {

@@ -18,9 +18,15 @@ import (
 
 const stopLocationCacheCapacity = 50000
 
+type trackedStop struct {
+	PrimaryIdentifier, LocationType, PlatformCode string
+	Location                                      *ctdf.Location
+	Associations                                  []*ctdf.Association
+}
+
 type stopLocationEntry struct {
 	ref     string
-	stop    *ctdf.Stop
+	stop    *trackedStop
 	expires time.Time
 }
 
@@ -31,7 +37,8 @@ var stopLocations struct {
 	loads   singleflight.Group
 }
 
-func hydrateDestinationStops(journey *ctdf.Journey) (bool, error) {
+func (v *journeyView) hydrateDestinationStops() (bool, error) {
+	journey := v.journey
 	var refs []string
 	for _, call := range journey.LegCalls() {
 		if call.Stop == nil && call.StopRef != "" {
@@ -43,12 +50,10 @@ func hydrateDestinationStops(journey *ctdf.Journey) (bool, error) {
 		return false, err
 	}
 
+	v.stops = stops
 	complete := true
 	for _, call := range journey.LegCalls() {
-		if call.Stop == nil {
-			call.Stop = stops[call.StopRef]
-		}
-		if call.Stop == nil || call.Stop.Location == nil {
+		if v.location(call) == nil {
 			complete = false
 		}
 	}
@@ -56,8 +61,8 @@ func hydrateDestinationStops(journey *ctdf.Journey) (bool, error) {
 }
 
 // Batch cache misses instead of issuing a stop lookup for each call in a feed.
-func lookupTrackedStops(refs []string) (map[string]*ctdf.Stop, error) {
-	stops := make(map[string]*ctdf.Stop, len(refs))
+func lookupTrackedStops(refs []string) (map[string]*trackedStop, error) {
+	stops := make(map[string]*trackedStop, len(refs))
 	var misses []string
 	now := time.Now()
 	stopLocations.Lock()
@@ -86,13 +91,13 @@ func lookupTrackedStops(refs []string) (map[string]*ctdf.Stop, error) {
 			return nil, err
 		}
 		for _, ref := range misses {
-			stops[ref] = value.(map[string]*ctdf.Stop)[ref]
+			stops[ref] = value.(map[string]*trackedStop)[ref]
 		}
 	}
 	return stops, nil
 }
 
-func loadStopLocations(refs []string) (map[string]*ctdf.Stop, error) {
+func loadStopLocations(refs []string) (map[string]*trackedStop, error) {
 	started := time.Now()
 	defer func() { telemetry.Observe(telemetry.TrackedStopQuery, time.Since(started)) }()
 	ctx := context.Background()
@@ -107,14 +112,14 @@ func loadStopLocations(refs []string) (map[string]*ctdf.Stop, error) {
 	}
 	defer cursor.Close(ctx)
 
-	stops := make(map[string]*ctdf.Stop)
+	stops := make(map[string]*trackedStop)
 	for cursor.Next(ctx) {
 		var row ctdf.Stop
 		if err := cursor.Decode(&row); err != nil {
 			return nil, err
 		}
 		// Aliases are only needed to resolve the input references.
-		stop := &ctdf.Stop{PrimaryIdentifier: row.PrimaryIdentifier, Location: row.Location,
+		stop := &trackedStop{PrimaryIdentifier: row.PrimaryIdentifier, Location: row.Location,
 			LocationType: row.LocationType, PlatformCode: row.PlatformCode}
 		for _, association := range row.Associations {
 			if association != nil && association.Type == "stop_group" {

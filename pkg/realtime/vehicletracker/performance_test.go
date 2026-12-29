@@ -60,7 +60,7 @@ func TestPerformanceEvidence(t *testing.T) {
 	}
 	j.Calls = append(j.Calls, j.Calls[1])
 	j.Calls[1].End = false
-	if nearbyArrival(j, point) != -1 {
+	if (journeyView{journey: j}).nearbyArrival(point) != -1 {
 		t.Fatal("ambiguous GPS match")
 	}
 }

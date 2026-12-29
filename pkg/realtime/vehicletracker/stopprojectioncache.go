@@ -18,6 +18,7 @@ const stopProjectionCacheMaxEntries = 65536
 type stopProjectionShape struct {
 	trackRef   string
 	trackStart weak.Pointer[ctdf.Location]
+	pairStart  weak.Pointer[[2]float64]
 	trackLen   int
 }
 
@@ -42,16 +43,18 @@ type stopProjectionCache struct {
 
 var globalStopProjectionCache stopProjectionCache
 
-func newStopProjectionShape(trackRef string, track []ctdf.Location) stopProjectionShape {
-	shape := stopProjectionShape{trackRef: trackRef, trackLen: len(track)}
-	if len(track) > 0 {
-		shape.trackStart = weak.Make(&track[0])
+func newStopProjectionShape(trackRef string, track trackPoints) stopProjectionShape {
+	shape := stopProjectionShape{trackRef: trackRef, trackLen: track.len()}
+	if len(track.pairs) > 0 {
+		shape.pairStart = weak.Make(&track.pairs[0])
+	} else if len(track.legacy) > 0 {
+		shape.trackStart = weak.Make(&track.legacy[0])
 	}
 	return shape
 }
 
-func cachedStopProgress(shape stopProjectionShape, stop ctdf.Location, track []ctdf.Location) (float64, bool) {
-	if len(track) < 2 || len(stop.Coordinates) < 2 {
+func cachedStopProgress(shape stopProjectionShape, stop ctdf.Location, track trackPoints) (float64, bool) {
+	if track.len() < 2 || len(stop.Coordinates) < 2 {
 		// Invalid stops used to reach projectOntoTrackSegment with too few
 		// coordinates and panic. Skip them consistently with malformed track
 		// vertices, which closestTrackPosition already ignores.

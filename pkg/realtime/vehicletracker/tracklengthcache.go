@@ -4,8 +4,6 @@ import (
 	"container/list"
 	"runtime"
 	"sync"
-
-	"github.com/travigo/travigo/pkg/ctdf"
 )
 
 // Tracks are immutable once hydrated. Weak keys do not retain their backing
@@ -25,8 +23,8 @@ var trackLengthCache struct {
 	bytes   int
 }
 
-func cachedTrackLengths(track []ctdf.Location) []float64 {
-	if len(track) < 2 || len(track) > trackLengthCacheMaxBytes/8 {
+func cachedTrackLengths(track trackPoints) []float64 {
+	if track.len() < 2 || track.len() > trackLengthCacheMaxBytes/8 {
 		return nil
 	}
 	shape := newStopProjectionShape("", track)
@@ -39,11 +37,12 @@ func cachedTrackLengths(track []ctdf.Location) []float64 {
 		return lengths
 	}
 	trackLengthCache.Unlock()
-	lengths := make([]float64, len(track))
-	for i := 1; i < len(track); i++ {
+	lengths := make([]float64, track.len())
+	for i := 1; i < track.len(); i++ {
 		lengths[i] = lengths[i-1]
-		if len(track[i-1].Coordinates) >= 2 && len(track[i].Coordinates) >= 2 {
-			lengths[i] += track[i-1].Distance(&track[i])
+		prev, next := track.at(i-1), track.at(i)
+		if len(prev.Coordinates) >= 2 && len(next.Coordinates) >= 2 {
+			lengths[i] += prev.Distance(&next)
 		}
 	}
 	trackLengthCache.Lock()

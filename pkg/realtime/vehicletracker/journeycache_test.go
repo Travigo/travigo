@@ -290,7 +290,7 @@ func TestStopViewUpgradePreservesReadersAndExpiry(t *testing.T) {
 	for _, perLeg := range []bool{false, true} {
 		ref := t.Name() + strconv.FormatBool(perLeg)
 		point := ctdf.Location{Type: "Point", Coordinates: []float64{1, 52}}
-		processJourneyTrackCache.put(ref, ctdf.JourneyTrack{Track: []ctdf.Location{point, point}}, false, time.Now())
+		processJourneyTrackCache.put(ref, testShape(ctdf.JourneyTrack{Track: []ctdf.Location{point, point}}), false, time.Now())
 		j := &ctdf.Journey{Calls: []ctdf.JourneyCall{{Start: true, StopRef: "A", Outgoing: &ctdf.JourneyLeg{}}, {End: true, StopRef: "B", Stop: &ctdf.Stop{Location: &point}}}}
 		if perLeg {
 			j.Calls[0].Outgoing.TrackRef = ref
@@ -302,13 +302,13 @@ func TestStopViewUpgradePreservesReadersAndExpiry(t *testing.T) {
 		expiry := time.Now().Add(time.Second)
 		entry.matching.expires = expiry
 		full := entry.journeyForMatching()
-		if full == stops || entry.matching.stopsOnly || !entry.matching.expires.Equal(expiry) || entry.hydratedJourney(false) != full {
+		if !stops.stopsOnly || entry.matching.stopsOnly || !entry.matching.expires.Equal(expiry) || entry.hydratedJourney(false).tracks[ref] != full.tracks[ref] {
 			t.Fatal("lost cached stops or prolonged their lifetime")
 		}
-		if len(stops.Track) != 0 || len(stops.Calls[0].Outgoing.Track) != 0 || len(j.Calls[0].Outgoing.Track) != 0 {
+		if len(stops.tracks) != 0 || len(stops.journey.Calls[0].Outgoing.Track) != 0 || len(j.Calls[0].Outgoing.Track) != 0 {
 			t.Fatal("track hydration mutated earlier readers")
 		}
-		if perLeg && len(full.Calls[0].Outgoing.Track) != 2 || !perLeg && len(full.Track) != 2 {
+		if full.tracks[ref].Points.len() != 2 {
 			t.Fatal("track missing from upgraded view")
 		}
 	}

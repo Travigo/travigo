@@ -20,7 +20,7 @@ func TestMatchJourneyPositionUsesDistanceAlongLeg(t *testing.T) {
 		},
 	}}...)}
 
-	match, ok := matchJourneyPositionWithStopFallback(journey, ctdf.Location{Type: "Point", Coordinates: []float64{0.015, 51}})
+	match, ok := (journeyView{journey: journey}).matchJourneyPositionWithStopFallback(ctdf.Location{Type: "Point", Coordinates: []float64{0.015, 51}})
 	if !ok {
 		t.Fatal("expected match")
 	}
@@ -34,11 +34,11 @@ func TestClosestTrackPositionRejectsDegenerateGeometry(t *testing.T) {
 	for _, track := range [][]ctdf.Location{
 		nil, {point}, {point, point}, {{}, point, {}},
 	} {
-		if _, _, ok := closestTrackPosition(point, track); ok {
+		if _, _, ok := closestTrackPosition(point, trackPoints{legacy: track}); ok {
 			t.Fatalf("accepted track with no usable length: %+v", track)
 		}
 	}
-	if _, _, ok := closestTrackPosition(ctdf.Location{}, []ctdf.Location{point, point}); ok {
+	if _, _, ok := closestTrackPosition(ctdf.Location{}, trackPoints{legacy: []ctdf.Location{point, point}}); ok {
 		t.Fatal("accepted a location without coordinates")
 	}
 }
@@ -63,7 +63,7 @@ func BenchmarkClosestTrackPosition(b *testing.B) {
 						b.Fatal("empty benchmark track")
 					}
 				}
-				if _, _, ok := closestTrackPosition(point, track); !ok {
+				if _, _, ok := closestTrackPosition(point, trackPoints{legacy: track}); !ok {
 					b.Fatal("benchmark location did not match")
 				}
 			}
@@ -79,7 +79,7 @@ func TestMatchJourneyPositionFallsBackToStopPairWithoutTrack(t *testing.T) {
 		{DestinationStop: secondStop},
 	}...)}
 
-	match, ok := matchJourneyPositionWithStopFallback(journey, ctdf.Location{Type: "Point", Coordinates: []float64{0.0075, 51}})
+	match, ok := (journeyView{journey: journey}).matchJourneyPositionWithStopFallback(ctdf.Location{Type: "Point", Coordinates: []float64{0.0075, 51}})
 	if !ok {
 		t.Fatal("expected stop fallback match")
 	}
@@ -105,7 +105,7 @@ func TestMatchJourneyProgressSkipsGlobalStopMapping(t *testing.T) {
 	}
 	vehicle := ctdf.Location{Type: "Point", Coordinates: []float64{0.01, 51}}
 
-	match, ok := matchJourneyProgress(journey, vehicle)
+	match, ok := (journeyView{journey: journey}).matchJourneyProgress(vehicle)
 	if !ok || !match.HasTrackMatch || !match.UsedGlobalTrack {
 		t.Fatalf("progress match = %#v, ok %t", match, ok)
 	}
@@ -116,7 +116,7 @@ func TestMatchJourneyProgressSkipsGlobalStopMapping(t *testing.T) {
 		t.Fatalf("progress-only matching populated %d stop projections", got)
 	}
 
-	fullMatch, ok := matchJourneyTrack(journey, vehicle, true)
+	fullMatch, ok := (journeyView{journey: journey}).matchJourneyTrack(vehicle, true)
 	if !ok || !fullMatch.HasTrackMatch || fullMatch.PathIndex < 0 {
 		t.Fatalf("full position match = %#v, ok %t", fullMatch, ok)
 	}
@@ -143,7 +143,7 @@ func TestPathForGlobalProgressReusesSharedShapeAndKeysStopCoordinates(t *testing
 	}
 
 	firstJourney := makeJourney(0.005, 0.015)
-	if gotIndex, gotProgress := pathForGlobalProgress(firstJourney, 0.5); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
+	if gotIndex, gotProgress := (journeyView{journey: firstJourney}).pathForGlobalProgress(0.5); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
 		t.Fatalf("first mapping = (%d, %f); want (1, about 0.5)", gotIndex, gotProgress)
 	}
 	if got := stopProjectionCacheLenForTest(); got != 2 {
@@ -151,14 +151,14 @@ func TestPathForGlobalProgressReusesSharedShapeAndKeysStopCoordinates(t *testing
 	}
 
 	secondJourney := makeJourney(0.006, 0.018)
-	if gotIndex, gotProgress := pathForGlobalProgress(secondJourney, 0.6); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
+	if gotIndex, gotProgress := (journeyView{journey: secondJourney}).pathForGlobalProgress(0.6); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
 		t.Fatalf("second mapping = (%d, %f); want (1, about 0.5)", gotIndex, gotProgress)
 	}
 	if got := stopProjectionCacheLenForTest(); got != 4 {
 		t.Fatalf("different schedule stop coordinates produced %d entries; want 4", got)
 	}
 
-	if gotIndex, gotProgress := pathForGlobalProgress(firstJourney, 0.5); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
+	if gotIndex, gotProgress := (journeyView{journey: firstJourney}).pathForGlobalProgress(0.5); gotIndex != 1 || math.Abs(gotProgress-0.5) > 0.01 {
 		t.Fatalf("reused mapping = (%d, %f); want (1, about 0.5)", gotIndex, gotProgress)
 	}
 	if got := stopProjectionCacheLenForTest(); got != 4 {
@@ -171,7 +171,7 @@ func TestPathForGlobalProgressReusesSharedShapeAndKeysStopCoordinates(t *testing
 	reloadedTrack[1] = ctdf.Location{Type: "Point", Coordinates: []float64{0.01, 51.001}}
 	reloaded := *firstJourney
 	reloaded.Track = reloadedTrack
-	pathForGlobalProgress(&reloaded, 0.5)
+	(journeyView{journey: &reloaded}).pathForGlobalProgress(0.5)
 	if got := stopProjectionCacheLenForTest(); got != 6 {
 		t.Fatalf("reloaded track reused stale projections: got %d entries; want 6", got)
 	}
@@ -210,7 +210,7 @@ func TestPathForGlobalProgressPreservesProjectionSemantics(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			journey := &ctdf.Journey{TrackRef: "shape-" + test.name, Track: test.track, Calls: ctdf.JourneyCallsFromLegs(test.path...)}
 			wantIndex, wantProgress := pathForGlobalProgressUncached(journey, test.globalProgress)
-			gotIndex, gotProgress := pathForGlobalProgress(journey, test.globalProgress)
+			gotIndex, gotProgress := (journeyView{journey: journey}).pathForGlobalProgress(test.globalProgress)
 			if gotIndex != wantIndex || math.Abs(gotProgress-wantProgress) > 1e-12 || (math.IsNaN(gotProgress) != math.IsNaN(wantProgress)) {
 				t.Fatalf("got (%d, %.15f), want (%d, %.15f)", gotIndex, gotProgress, wantIndex, wantProgress)
 			}
@@ -224,10 +224,10 @@ func TestStopProjectionCacheIsBoundedAndConcurrent(t *testing.T) {
 		{Type: "Point", Coordinates: []float64{0, 51}},
 		{Type: "Point", Coordinates: []float64{0.01, 51}},
 	}
-	shape := newStopProjectionShape("many-stops", track)
+	shape := newStopProjectionShape("many-stops", trackPoints{legacy: track})
 	for i := 0; i < stopProjectionCacheMaxEntries+32; i++ {
 		stop := ctdf.Location{Type: "Point", Coordinates: []float64{float64(i+1) / 100000, 51}}
-		if _, ok := cachedStopProgress(shape, stop, track); !ok {
+		if _, ok := cachedStopProgress(shape, stop, trackPoints{legacy: track}); !ok {
 			t.Fatalf("stop %d did not project", i)
 		}
 	}
@@ -243,7 +243,7 @@ func TestStopProjectionCacheIsBoundedAndConcurrent(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			if progress, ok := cachedStopProgress(shape, stop, track); !ok || progress < 0.49 || progress > 0.51 {
+			if progress, ok := cachedStopProgress(shape, stop, trackPoints{legacy: track}); !ok || progress < 0.49 || progress > 0.51 {
 				t.Errorf("progress = %f, ok %t", progress, ok)
 			}
 		}()
@@ -261,7 +261,7 @@ func pathForGlobalProgressUncached(journey *ctdf.Journey, globalProgress float64
 		if path == nil || path.DestinationStop == nil || path.DestinationStop.Location == nil || len(path.DestinationStop.Location.Coordinates) < 2 {
 			continue
 		}
-		_, destinationProgress, ok := closestTrackPosition(*path.DestinationStop.Location, journey.Track)
+		_, destinationProgress, ok := closestTrackPosition(*path.DestinationStop.Location, trackPoints{legacy: journey.Track})
 		if !ok {
 			continue
 		}
@@ -398,20 +398,46 @@ func TestScoreLocationCandidatePrefersForwardProgressOnSameJourney(t *testing.T)
 func TestGeometryMetricsCoverBothMatchingPathsWithoutDoubleCounting(t *testing.T) {
 	journey := &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{{Track: []ctdf.Location{{Type: "Point", Coordinates: []float64{0, 51}}, {Type: "Point", Coordinates: []float64{0.01, 51}}}}}...)}
 	vehicle := ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
-	for _, match := range []func(*ctdf.Journey, ctdf.Location) (journeyPositionMatch, bool){matchJourneyPositionWithStopFallback, matchJourneyProgress} {
+	for _, match := range []func(journeyView, ctdf.Location) (journeyPositionMatch, bool){journeyView.matchJourneyPositionWithStopFallback, journeyView.matchJourneyProgress} {
 		before := telemetry.Snapshot().Stages["geometry"].Count
-		if _, ok := match(journey, vehicle); !ok {
+		if _, ok := match(journeyView{journey: journey}, vehicle); !ok {
 			t.Fatal("expected match")
 		}
 		if got := telemetry.Snapshot().Stages["geometry"].Count - before; got != 1 {
 			t.Fatalf("matching counted %d times", got)
 		}
 		before = telemetry.Snapshot().Stages["geometry"].Count
-		if _, ok := match(nil, vehicle); ok {
+		if _, ok := match(journeyView{}, vehicle); ok {
 			t.Fatal("nil journey matched")
 		}
 		if telemetry.Snapshot().Stages["geometry"].Count-before != 1 {
 			t.Fatal("failed matching not timed")
+		}
+	}
+}
+
+func TestCompactGeometryMatchesInlineAndPreservesSchedule(t *testing.T) {
+	points := trackPoints{pairs: [][2]float64{{0, 51}, {0.01, 51}, {0.02, 51}}}
+	inline := []ctdf.Location{points.at(0), points.at(1), points.at(2)}
+	vehicle := ctdf.Location{Type: "Point", Coordinates: []float64{0.015, 51}}
+	for _, perLeg := range []bool{false, true} {
+		base := &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "a", Outgoing: &ctdf.JourneyLeg{}}, {StopRef: "b"}}}
+		expanded := &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "a", Outgoing: &ctdf.JourneyLeg{}}, {StopRef: "b", Stop: &ctdf.Stop{Location: &inline[2]}}}}
+		if perLeg {
+			base.Calls[0].Outgoing.TrackRef = "shape"
+			expanded.Calls[0].Outgoing.Track = inline
+		} else {
+			base.TrackRef = "shape"
+			expanded.Track = inline
+		}
+		view := journeyView{journey: base, tracks: map[string]*journeyTrackCacheEntry{"shape": {trackedShape: trackedShape{Points: points}}}, stops: map[string]*trackedStop{"b": {Location: &inline[2]}}}
+		want, ok := (journeyView{journey: expanded}).matchJourneyPositionWithStopFallback(vehicle)
+		got, matched := view.matchJourneyPositionWithStopFallback(vehicle)
+		if !ok || !matched || got != want || !got.HasTrackMatch || got.UsedGlobalTrack == perLeg {
+			t.Fatalf("leg %t: got %+v want %+v", perLeg, got, want)
+		}
+		if view.nearbyArrival(inline[2]) != 1 || base.Calls[1].Stop != nil || base.Track != nil || base.Calls[0].Outgoing.Track != nil {
+			t.Fatal("stop or track hydration mutated the schedule")
 		}
 	}
 }

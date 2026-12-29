@@ -25,11 +25,17 @@ func TestTrackedShapeMatchesDriver(t *testing.T) {
 		var got trackedShape
 		wantErr := bson.Unmarshal(raw, &want)
 		err = bson.Unmarshal(raw, &got)
-		got.JourneyTrack.Track = got.Points
+		got.JourneyTrack.Track = got.Points.legacy
+		if got.Points.pairs != nil {
+			got.JourneyTrack.Track = make([]ctdf.Location, got.Points.len())
+			for i := range got.JourneyTrack.Track {
+				got.JourneyTrack.Track[i] = got.Points.at(i)
+			}
+		}
 		if (err == nil) != (wantErr == nil) || err == nil && !reflect.DeepEqual(got.JourneyTrack, want) {
 			t.Fatalf("track %v: got %+v (%v), want %+v (%v)", track, got, err, want, wantErr)
 		}
-		if len(got.Points) == 2 && cap(got.Points[0].Coordinates) != 2 {
+		if got.Points.len() == 2 && (got.Points.pairs == nil || cap(got.Points.at(0).Coordinates) != 2) {
 			t.Fatal("point can overwrite its neighbour")
 		}
 	}

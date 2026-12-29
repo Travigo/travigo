@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -121,5 +122,30 @@ func TestRestoreV11PatternIndexes(t *testing.T) {
 	got := graph.current.Load()
 	if len(got.PatternIndexes8) == 0 || !slices.Equal(got.PatternIndexes8, d.PatternIndexes8) || len(got.PatternDepartureIndexes) != 0 {
 		t.Fatal("legacy positions were not compacted")
+	}
+}
+
+// Keep the transfer density close to the live graph. A refresh can grow
+// beyond the previous edge count while the old generation is serving.
+func BenchmarkTopologyRefresh(b *testing.B) {
+	const n = 10000
+	loader := planningTopologyLoader{}
+	for i := range n {
+		loader.stops = append(loader.stops, &ctdf.Stop{PrimaryIdentifier: strconv.Itoa(i + 1)})
+	}
+	for i, stop := range loader.stops {
+		for offset := 1; offset <= 7; offset++ {
+			loader.transfers = append(loader.transfers, &ctdf.StopTransfer{FromStopRef: stop.PrimaryIdentifier, ToStopRef: loader.stops[(i+offset)%n].PrimaryIdentifier, Type: ctdf.StopTransferTypeNearbyWalk, TotalDurationSeconds: 60})
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		staged := newGraphData()
+		if err := staged.buildTopology(b.Context(), loader, 6*n, true); err != nil {
+			b.Fatal(err)
+		}
+		if len(staged.Transfers) != 7*n || staged.StringIDs != nil || len(staged.StopIDs) > 1 {
+			b.Fatal("unexpected staged topology")
+		}
 	}
 }
