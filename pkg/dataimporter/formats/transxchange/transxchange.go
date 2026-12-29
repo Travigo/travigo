@@ -771,6 +771,9 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 			return datasets.DataImportReport{}, err
 		}
 	}
+	if err := doc.storeStopAccessibility(datasource); err != nil {
+		return datasets.DataImportReport{}, fmt.Errorf("store TransXChange stop accessibility: %w", err)
+	}
 	log.Info().Msgf("Successfully imported into MongoDB")
 
 	return datasets.DataImportReport{

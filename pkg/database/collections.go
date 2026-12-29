@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	StopAccessibilityCollectionName          = "stop_accessibility"
 	TDMappingsCollectionName                 = "gb_networkrail_td_mappings"
 	JourneysCollectionName                   = "journeys"
 	JourneysRawCollectionName                = "journeys_raw"
@@ -217,6 +218,7 @@ func EnsureDatasetRetirementIndexes(ctx context.Context) {
 		{"dataset_versions", []mongo.IndexModel{{Keys: bson.D{{Key: "dataset", Value: 1}}}}},
 		{"stop_transfers", []mongo.IndexModel{datasetID}},
 		{"stops_raw", []mongo.IndexModel{datasetID}},
+		{StopAccessibilityCollectionName, []mongo.IndexModel{datasetID}},
 		{"stop_groups", []mongo.IndexModel{datasetID}},
 		{"operators", []mongo.IndexModel{datasetID}},
 		{"operator_groups", []mongo.IndexModel{datasetID}},

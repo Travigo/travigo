@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TransXChange xmlns="http://www.transxchange.org.uk/" SchemaVersion="2.5"
+  CreationDateTime="2026-01-01T11:00:00" ModificationDateTime="2026-01-02T11:00:00"
+  Modification="new" RevisionNumber="0" FileName="stop-accessibility-2.5.xml" RegistrationDocument="false">
+  <StopPoints>
+    <StopPoint CreationDateTime="2026-01-01T11:00:00" ModificationDateTime="2026-01-02T11:00:00">
+      <AtcoCode>9990TEST0001</AtcoCode>
+      <Descriptor><CommonName>Example Square</CommonName></Descriptor>
+      <Place>
+        <NptgLocalityRef>E0000001</NptgLocalityRef>
+        <Location><Longitude>-1.34</Longitude><Latitude>52.01</Latitude></Location>
+      </Place>
+      <StopClassification>
+        <StopType>BCT</StopType>
+        <OnStreet><Bus><BusStopType>MKD</BusStopType><TimingStatus>OTH</TimingStatus><MarkedPoint><Bearing><CompassPoint>N</CompassPoint></Bearing></MarkedPoint></Bus></OnStreet>
+      </StopClassification>
+      <AdministrativeAreaRef>999</AdministrativeAreaRef>
+      <StopAccessibility>
+        <MobilityImpairedAccess>partial</MobilityImpairedAccess>
+        <WheelchairAccess>false</WheelchairAccess>
+        <StepFreeAccess>true</StepFreeAccess>
+        <LiftFreeAccess>unknown</LiftFreeAccess>
+        <AudibleSignalsAvailable>true</AudibleSignalsAvailable>
+        <AssistanceAvailability>availableAtCertainTimes</AssistanceAvailability>
+        <AssistanceTimes>
+          <DayType><MondayToFriday/><Timeband><StartTime>09:00:00</StartTime><EndTime>16:00:00</EndTime></Timeband></DayType>
+          <DayType><Saturday/><Timeband><StartTime>21:00:00</StartTime><EndTime>01:00:00</EndTime><DayOffset>1</DayOffset></Timeband></DayType>
+        </AssistanceTimes>
+        <OperatorRef>DEMO</OperatorRef>
+        <AssistanceBookingPhoneNumber>01632960000</AssistanceBookingPhoneNumber>
+        <InfoUrl>https://example.org/access</InfoUrl>
+        <Note>Meet at bay 2.</Note>
+        <AccessVehicleEquipment>
+          <LowFloor>true</LowFloor><Hoist>false</Hoist><Ramp>true</Ramp>
+          <NumberOfSteps>0</NumberOfSteps><BoardingHeight>0.20</BoardingHeight>
+          <GapToPlatform>0.05</GapToPlatform><WidthOfAccessArea>1.25</WidthOfAccessArea>
+          <AutomaticDoors>false</AutomaticDoors>
+          <AssistanceNeeded>rampRequired</AssistanceNeeded>
+          <AssistedBoardingLocation>boardOnlyAtSpecifiedPositions</AssistedBoardingLocation>
+          <GuideDogsAllowed>true</GuideDogsAllowed>
+        </AccessVehicleEquipment>
+        <ServicesAtStopAreNormallyAccessible>true</ServicesAtStopAreNormallyAccessible>
+      </StopAccessibility>
+    </StopPoint>
+  </StopPoints>
+</TransXChange>

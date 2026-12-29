@@ -89,7 +89,8 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 		nothingDeleted := mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 0})
 		mt.AddMockResponses(
 			success, success, success, // mark journey input, acquire and mark transfer input
-			nothingDeleted, nothingDeleted, nothingDeleted, nothingDeleted, nothingDeleted,
+			nothingDeleted, nothingDeleted, // stops and accessibility assessments
+			nothingDeleted, nothingDeleted, nothingDeleted, nothingDeleted,
 			success,                   // imported GTFS transfers
 			nothingDeleted,            // raw journeys
 			success,                   // advance direct transfers
@@ -109,10 +110,13 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 		if err := deleteRetiredDatasetData(mt.Context(), []string{retiredID}, nil); err != nil {
 			mt.Fatal(err)
 		}
-		var deletedTransfers, withdrewGeneration bool
+		var deletedAssessments, deletedTransfers, withdrewGeneration bool
 		events := mt.GetAllStartedEvents()
 		for _, event := range events {
 			switch {
+			case event.CommandName == "delete" && event.Command.Lookup("delete").StringValue() == database.StopAccessibilityCollectionName:
+				filter := event.Command.Lookup("deletes", "0", "q").Document()
+				deletedAssessments = filter.Lookup("datasource.datasetid", "$in", "0").StringValue() == retiredID
 			case event.CommandName == "delete" && event.Command.Lookup("delete").StringValue() == "stop_transfers":
 				filter := event.Command.Lookup("deletes", "0", "q").Document()
 				id := filter.Lookup("datasource.datasetid", "$in", "0").StringValue()
@@ -131,6 +135,9 @@ func TestRetiredDatasetRetryWithdrawsStopServicesAfterJourneyDeletion(t *testing
 				}
 				withdrewGeneration = true
 			}
+		}
+		if !deletedAssessments {
+			mt.Fatal("retirement missed the stop accessibility assessments for the retired feed")
 		}
 		if !deletedTransfers || !withdrewGeneration {
 			mt.Fatalf("retirement missed imported transfers or stop-services: transfers=%t stop-services=%t", deletedTransfers, withdrewGeneration)

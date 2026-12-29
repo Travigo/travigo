@@ -131,7 +131,7 @@ func deleteRetiredDatasetData(ctx context.Context, ids, affectedStopDatasets []s
 		markers = append(markers, marker{id, input, token})
 	}
 	for _, name := range []string{
-		"stops_raw", "stop_groups", "operators", "operator_groups", "services_raw", "stop_transfers",
+		"stops_raw", database.StopAccessibilityCollectionName, "stop_groups", "operators", "operator_groups", "services_raw", "stop_transfers",
 		database.JourneysRawCollectionName,
 	} {
 		if _, err := database.GetCollection(name).DeleteMany(ctx, filter); err != nil {
