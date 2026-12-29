@@ -10,9 +10,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/travigo/travigo/pkg/dataimporter/datasets"
 )
 
 func TestStagedFetchRetriesUnavailableServerAndInterruptedBody(t *testing.T) {
@@ -88,5 +91,57 @@ func TestNationalRailLoginReturnsErrors(t *testing.T) {
 func TestInvalidStagedSource(t *testing.T) {
 	if !InvalidStagedSource(fmt.Errorf("parse: %w", zip.ErrFormat)) || !InvalidStagedSource(&csv.ParseError{Err: csv.ErrQuote}) || InvalidStagedSource(io.ErrUnexpectedEOF) {
 		t.Fatal("distinguish malformed sources from transient reads")
+	}
+}
+
+func TestPublisherDownloadLink(t *testing.T) {
+	file := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("AccountKey") != "" || r.URL.RawQuery != "signature=a%2Bb" {
+			t.Error("linked request forwarded credentials or changed the signature")
+		}
+		_, _ = io.WriteString(w, "feed")
+	}))
+	defer file.Close()
+	link := file.URL + "/schedule.zip?signature=a%2Bb"
+	for _, tc := range []struct{ name, body, wantErr string }{
+		{"DataMall", fmt.Sprintf(`{"value":[{"Link":%q}]}`, link), ""},
+		{"direct", fmt.Sprintf(`{"Link":%q}`, link), ""},
+		{"empty", `{"value":[]}`, "value array"},
+		{"missing", `{"value":[{}]}`, "configured download link"},
+		{"invalid", `{"value":[{"Link":"http://example.org/?secret"}]}`, "HTTPS"},
+		{"malformed", `{"value":secret}`, "JSON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("AccountKey") != "test" || r.Header.Get("Accept") != "application/json" || r.Header.Get("If-None-Match") != "" {
+					t.Error("incorrect metadata request headers")
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer metadata.Close()
+			feed := &datasets.DataSet{Source: metadata.URL, CustomConfig: map[string]string{"downloadlinkfield": "Link"}}
+			req, err := publisherRequest(t.Context(), feed, "old-etag")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("AccountKey", "test")
+			resp, err := publisherResponse(file.Client(), req, feed)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || strings.Contains(err.Error(), "secret") {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || string(body) != "feed" {
+				t.Fatalf("body=%q err=%v", body, err)
+			}
+		})
 	}
 }

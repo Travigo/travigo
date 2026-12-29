@@ -27,4 +27,5 @@ datasets:
   format: gtfs-realtime
   source: https://s3.amazonaws.com/kcm-alerts-realtime-prod/alerts.pb
   linkeddataset: us-wa-king-county-metro-gtfs-schedule
+  importdestination: realtime-queue
   supportedobjects: {servicealerts: true}

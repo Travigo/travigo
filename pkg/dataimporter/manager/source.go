@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -85,7 +86,11 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 	if !CanPrepareDatasetSource(dataset) || destination == nil {
 		return false, "", errors.New("dataset source cannot be prepared")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	timeout, attempts := 5*time.Minute, 1
+	if dataset.DatasetSize == "large" && dataset.Format == datasets.DataSetFormatGTFSSchedule {
+		timeout, attempts = 15*time.Minute, 2
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(attempts)*timeout)
 	defer cancel()
 	var stored datasetVersionWithGraphState
 	err := database.GetCollection("dataset_versions").FindOne(ctx, bson.M{"dataset": dataset.Identifier}).Decode(&stored)
@@ -114,25 +119,59 @@ func PrepareDatasetSource(ctx context.Context, dataset *datasets.DataSet, forceI
 	if err != nil {
 		return false, "", err
 	}
-	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := publisherResponse(client, req, dataset)
-	if err != nil {
-		return false, "", safeHTTPError("download file", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotModified {
-		if etag == "" {
-			return false, "", errors.New("unexpected HTTP 304 without conditional request")
-		}
-		return false, etag, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return false, "", publisherHTTPStatusError("download file", resp.StatusCode, resp.Status)
-	}
+	client := &http.Client{Timeout: timeout}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(destination, h), resp.Body)
-	if err != nil {
-		return false, "", fmt.Errorf("save downloaded file: %w", err)
+	var n int64
+	var resp *http.Response
+	download := func() error {
+		var err error
+		resp, err = publisherResponse(client, req, dataset)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		switch resp.StatusCode {
+		case http.StatusNotModified:
+			if etag == "" {
+				return errors.New("unexpected HTTP 304 without conditional request")
+			}
+			return nil
+		case http.StatusOK:
+			n, err = io.Copy(io.MultiWriter(destination, h), resp.Body)
+			if err != nil {
+				return fmt.Errorf("save downloaded file: %w", err)
+			}
+			return nil
+		default:
+			return publisherHTTPStatusError("download file", resp.StatusCode, resp.Status)
+		}
+	}
+	for attempt := 1; ; attempt++ {
+		err := download()
+		if err == nil {
+			break
+		}
+		var networkErr net.Error
+		transient := errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &networkErr) || (resp != nil && resp.StatusCode >= 500)
+		if attempt >= attempts || ctx.Err() != nil || !transient {
+			return false, "", err
+		}
+		log.Warn().Str("dataset", dataset.Identifier).Err(err).Msg("Retrying interrupted schedule download")
+		select {
+		case <-ctx.Done():
+			return false, "", ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+		if err := destination.Truncate(0); err != nil {
+			return false, "", err
+		}
+		if _, err := destination.Seek(0, io.SeekStart); err != nil {
+			return false, "", err
+		}
+		h.Reset()
+	}
+	if resp.StatusCode == http.StatusNotModified {
+		return false, etag, nil
 	}
 	newETag := resp.Header.Get("ETag")
 	if versionFound && version.Hash == hex.EncodeToString(h.Sum(nil)) && !forceImport {
@@ -184,7 +223,9 @@ func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag strin
 	req.Header.Set("User-Agent", "curl/7.54.1")
 	// Dynamic link APIs return a fresh signed URL on every request. Their file
 	// ETag belongs to that URL, so it must not be sent to the metadata endpoint.
-	if etag != "" && dataset.CustomConfig["downloadlinkfield"] == "" {
+	if dataset.CustomConfig["downloadlinkfield"] != "" {
+		req.Header.Set("Accept", "application/json")
+	} else if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
 	if err := applySourceAuthentication(req, requestDataset); err != nil {
@@ -198,7 +239,7 @@ func publisherRequest(ctx context.Context, dataset *datasets.DataSet, etag strin
 func publisherResponse(client *http.Client, req *http.Request, dataset *datasets.DataSet) (*http.Response, error) {
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, safeHTTPError("download file", err)
 	}
 	field := dataset.CustomConfig["downloadlinkfield"]
 	if field == "" || resp.StatusCode != http.StatusOK {
@@ -209,7 +250,15 @@ func publisherResponse(client *http.Client, req *http.Request, dataset *datasets
 	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
 	resp.Body.Close()
 	if decodeErr != nil {
-		return nil, fmt.Errorf("decode publisher download-link response: %w", decodeErr)
+		return nil, errors.New("could not decode publisher download-link JSON")
+	}
+	// LTA DataMall puts the link in the first record of its OData value array.
+	if _, ok := payload[field]; !ok && payload["value"] != nil {
+		var records []map[string]json.RawMessage
+		if err := json.Unmarshal(payload["value"], &records); err != nil || len(records) == 0 {
+			return nil, errors.New("publisher download-link response has an empty or invalid value array")
+		}
+		payload = records[0]
 	}
 	var link string
 	if err := json.Unmarshal(payload[field], &link); err != nil || link == "" {
@@ -225,7 +274,11 @@ func publisherResponse(client *http.Client, req *http.Request, dataset *datasets
 		return nil, safeHTTPError("create linked publisher request", err)
 	}
 	linkedReq.Header.Set("User-Agent", req.UserAgent())
-	return client.Do(linkedReq)
+	resp, err = client.Do(linkedReq)
+	if err != nil {
+		return nil, safeHTTPError("download linked file", err)
+	}
+	return resp, nil
 }
 
 func applySourceAuthentication(req *http.Request, dataset *datasets.DataSet) error {
@@ -383,7 +436,7 @@ func tempDownloadFile(dataset *datasets.DataSet, etag string) (bool, *os.File, s
 	resp, err := publisherResponse(client, req, dataset)
 
 	if err != nil {
-		return false, nil, "", safeHTTPError("download file", err)
+		return false, nil, "", err
 	}
 	defer resp.Body.Close()
 

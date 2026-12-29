@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -522,4 +523,67 @@ func TestTempDownloadFileReturnsHTTPFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("tempDownloadFile() error = nil, want HTTP error")
 	}
+}
+
+func TestTransXChangeBundleMembers(t *testing.T) {
+	archive := &zip.Reader{}
+	for _, name := range []string{"TxC/", "TxC/custom_stops.csv", "guide.docx", "TxC/coach.xml", "TxC/extra.XML"} {
+		archive.File = append(archive.File, &zip.File{FileHeader: zip.FileHeader{Name: name}})
+	}
+	if got := bundleMembers(archive, datasets.DataSetFormatTransXChange); !slices.Equal(got, archive.File[3:]) {
+		t.Fatalf("expected only both XML members, got %v", got)
+	}
+	if got := bundleMembers(archive, datasets.DataSetFormatGTFSSchedule); !slices.Equal(got, archive.File[1:]) {
+		t.Fatal("other bundle formats must retain all files")
+	}
+}
+
+func TestKingCountyAlertsRequireRealtimeQueue(t *testing.T) {
+	t.Chdir("../../..")
+	dataset, err := GetDataset("us-wa-king-county-metro-gtfs-alerts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dataset.ImportDestination != datasets.ImportDestinationRealtimeQueue {
+		t.Fatal("alerts must run in realtime importer")
+	}
+	dataset.ImportDestination = ""
+	if _, err := createDatasetFormat(&dataset); err == nil {
+		t.Fatal("accepted GTFS realtime without queue")
+	}
+}
+
+func TestLargeGTFSPreparationRetriesInterruptedDownload(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("replace partial file", func(mt *mtest.T) {
+		previous := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = previous })
+		mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch))
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if requests.Add(1) == 1 {
+				w.Header().Set("Content-Length", "100")
+				_, _ = io.WriteString(w, "partial response longer than replacement")
+				return
+			}
+			w.Header().Set("ETag", "new")
+			_, _ = io.WriteString(w, "complete")
+		}))
+		defer server.Close()
+		f, err := os.CreateTemp(mt.TempDir(), "feed")
+		if err != nil {
+			mt.Fatal(err)
+		}
+		defer f.Close()
+		feed := &datasets.DataSet{Identifier: "feed", Format: datasets.DataSetFormatGTFSSchedule, DatasetSize: "large", Source: server.URL}
+		ready, tag, err := PrepareDatasetSource(mt.Context(), feed, false, f)
+		if err != nil || !ready || tag != "new" || requests.Load() != 2 {
+			mt.Fatalf("ready=%v tag=%q requests=%d err=%v", ready, tag, requests.Load(), err)
+		}
+		body, err := os.ReadFile(f.Name())
+		if err != nil || string(body) != "complete" {
+			mt.Fatalf("body=%q err=%v", body, err)
+		}
+	})
 }

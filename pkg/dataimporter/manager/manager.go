@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -100,6 +102,9 @@ func createDatasetFormat(dataset *datasets.DataSet) (formats.Format, error) {
 	case datasets.DataSetFormatNationalRailFares:
 		format = &rsps5045.Fares{}
 	case datasets.DataSetFormatGTFSRealtime:
+		if dataset.ImportDestination != datasets.ImportDestinationRealtimeQueue {
+			return nil, fmt.Errorf("GTFS realtime dataset %s requires importdestination: realtime-queue", dataset.Identifier)
+		}
 		format = &gtfs.Realtime{}
 	case datasets.DataSetFormatCIF:
 		format = &cif.CommonInterfaceFormat{}
@@ -133,6 +138,21 @@ func createDatasetFormat(dataset *datasets.DataSet) (formats.Format, error) {
 	}
 
 	return format, nil
+}
+
+func bundleMembers(archive *zip.Reader, format datasets.DataSetFormat) []*zip.File {
+	var members []*zip.File
+	for _, entry := range archive.File {
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		// BODS coach bundles include CSV quality reports and Word documents.
+		if format == datasets.DataSetFormatTransXChange && !strings.EqualFold(path.Ext(entry.Name), ".xml") {
+			continue
+		}
+		members = append(members, entry)
+	}
+	return members
 }
 
 func ImportDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool) error {
@@ -423,11 +443,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 		if err != nil {
 			return err
 		}
-		for _, entry := range archive.File {
-			if !entry.FileInfo().IsDir() {
-				members = append(members, entry)
-			}
-		}
+		members = bundleMembers(archive, dataset.Format)
 		if len(members) == 0 {
 			return errors.New("empty dataset archive")
 		}
