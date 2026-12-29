@@ -114,7 +114,7 @@ datasets:
 # ODPT resource key: schedule:aomoricity:alllines
 - identifier: "schedule-aomoricity-alllines"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/AomoriCity/AllLines.zip?date=20261201"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/AomoriCity/AllLines.zip?date=20261229"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -301,7 +301,7 @@ datasets:
 # ODPT resource key: schedule:izuhakonebus:izhb
 - identifier: "schedule-izuhakonebus-izhb"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261226"
+  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261229"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -596,7 +596,7 @@ datasets:
 # ODPT resource key: schedule:matsuecitytrafficoffice:alllines
 - identifier: "schedule-matsuecitytrafficoffice-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/MatsueCityTrafficOffice/AllLines.zip?date=20261124"
+  source: "https://api.odpt.org/api/v4/files/odpt/MatsueCityTrafficOffice/AllLines.zip?date=20270104"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -684,7 +684,7 @@ datasets:
 # ODPT resource key: schedule:nishitokyobus:ntbus
 - identifier: "schedule-nishitokyobus-ntbus"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261221"
+  source: "https://api.odpt.org/api/v4/files/odpt/NishiTokyoBus/NTBus.zip?date=20261229"
   datasetsize: "medium"
   supportedobjects:
     stops: true
