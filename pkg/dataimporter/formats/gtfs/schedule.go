@@ -223,6 +223,24 @@ func flushGTFSJourneyBatch(trackStore *journeyTrackStore, journeyModels []mongo.
 
 var ErrInvalidSchedule = errors.New("invalid GTFS schedule")
 
+// Some publishers name their GTFS tables .csv. Only recognize known tables
+// and retain duplicate detection when both extensions are present.
+func gtfsTableName(name string) string {
+	if path.Ext(name) != ".csv" {
+		return name
+	}
+	switch path.Base(name[:len(name)-4]) {
+	case "agency", "stops", "routes", "trips", "stop_times", "calendar",
+		"calendar_dates", "shapes", "frequencies", "transfers", "pathways",
+		"levels", "feed_info", "translations", "fare_attributes", "fare_rules",
+		"fare_products", "fare_leg_rules", "fare_transfer_rules", "areas",
+		"stop_areas", "networks", "route_networks", "timeframes", "rider_categories",
+		"fare_media", "attributions":
+		return name[:len(name)-4] + ".txt"
+	}
+	return name
+}
+
 func (g *Schedule) ParseFile(reader io.Reader) error {
 	started := time.Now()
 	g.fileMap = map[string]string{}
@@ -231,7 +249,7 @@ func (g *Schedule) ParseFile(reader io.Reader) error {
 			if entry.FileInfo().IsDir() {
 				continue
 			}
-			name := path.Base(entry.Name)
+			name := gtfsTableName(path.Base(entry.Name))
 			if g.fileMap[name] != "" {
 				return fmt.Errorf("%w: duplicate %s", ErrInvalidSchedule, name)
 			}
