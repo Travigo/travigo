@@ -1,0 +1,12 @@
+identifier: us-me-wests-transportation
+region: us
+provider:
+  name: "West's Transportation"
+  website: "https://westbusservice.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://westbusservice.com/west_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,24 @@
+identifier: us-md-cecil-transit
+region: us
+provider:
+  name: "Cecil Transit"
+  website: "https://www.cecilcountymd.gov/299/Cecil-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/cecil/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/cecil/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-md-cecil-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://passio3.com/cecil/passioTransit/gtfs/realtime/vehiclePositions"
+  linkeddataset: us-md-cecil-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

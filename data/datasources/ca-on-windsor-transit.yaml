@@ -1,0 +1,12 @@
+identifier: ca-on-windsor-transit
+region: ca
+provider:
+  name: Transit Windsor
+  website: "https://www.citywindsor.ca/residents/transit-windsor"
+  attributiontext: "Contains information licensed under the [Open Government Licence – The Corporation of the City of Windsor](https://opendata.citywindsor.ca/Documents/OpenDataTermsofUse.pdf)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://opendata.citywindsor.ca/Uploads/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

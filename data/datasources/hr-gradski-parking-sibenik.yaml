@@ -1,0 +1,16 @@
+identifier: hr-gradski-parking-sibenik
+region: hr
+provider:
+  name: Gradski parking d.o.o.
+  website: "https://www.gradski-parking.hr/stranice/datoteke-u-gtfs-formatu/105/hr.html"
+  attributiontext: >-
+    Contains public sector information licensed under the Open License
+    (https://mpudt.gov.hr/pristup-informacijama-6341/sluzbenik-za-informiranje/open-data-government-licence/25405?big=1).
+    Source [Gradski parking d.o.o.](https://www.gradski-parking.hr/upload/stranice/2022/08/2022-08-30/89/gtfs.zip),
+    archive last modified 2026-09-08. Converted to Travigo schedule format.
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.gradski-parking.hr/upload/stranice/2022/08/2022-08-30/89/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

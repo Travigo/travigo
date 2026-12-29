@@ -1,0 +1,11 @@
+identifier: us-wi-valley-transit
+region: us
+provider:
+  name: "Valley Transit (WI)"
+  website: "https://myvalleytransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ridemyvalleytransit.com/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

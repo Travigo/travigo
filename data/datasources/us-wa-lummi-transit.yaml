@@ -1,0 +1,12 @@
+identifier: us-wa-lummi-transit
+region: us
+provider:
+  name: "Lummi Transit"
+  website: "https://www.lummi-nsn.gov/Website.php?PageID=459"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/lummitransit-wa-us/lummitransit-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

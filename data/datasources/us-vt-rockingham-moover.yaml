@@ -1,0 +1,11 @@
+identifier: us-vt-rockingham-moover
+region: us
+provider:
+  name: "Rockingham MOOver"
+  website: "https://www.moover.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/sevt-vt-us/sevt-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

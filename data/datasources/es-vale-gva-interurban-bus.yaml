@@ -1,0 +1,12 @@
+identifier: es-vale-gva-interurban-bus
+region: es
+provider:
+  name: Generalitat Valenciana interurban buses
+  website: "https://dadesobertes.gva.es/es/dataset/tra-hyr-atmv-horaris-i-rutes"
+  attributiontext: "Generalitat Valenciana, [Creative Commons Attribution](https://www.opendefinition.org/licenses/cc-by)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://dadesobertes.gva.es/dataset/2f380ffd-b389-4ff4-9f7c-be92b30fbf28/resource/3c8a2e6b-5b5e-49f5-872f-5f33fcd52547/download/gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

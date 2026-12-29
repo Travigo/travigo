@@ -1,0 +1,11 @@
+identifier: us-ca-turlock-transit
+region: us
+provider:
+  name: Turlock Transit
+  website: "https://www.turlocktransit.com/developers.html"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/turlock-ca-us/turlock-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

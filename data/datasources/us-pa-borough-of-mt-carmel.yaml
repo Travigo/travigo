@@ -1,0 +1,12 @@
+identifier: us-pa-borough-of-mt-carmel
+region: us
+provider:
+  name: "Borough of Mt. Carmel"
+  website: "https://www.loweranthracitetransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://lats.rideralerts.com/infopoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-tn-city-of-pigeon-forge
+region: us
+provider:
+  name: "City of Pigeon Forge"
+  website: "https://www.cityofpigeonforge.com/trolley.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://pigeonforge.connexionz.net/rtt/public/resource/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

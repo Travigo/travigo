@@ -1,0 +1,11 @@
+identifier: us-ca-culver-citybus
+region: us
+provider:
+  name: Culver CityBus
+  website: "https://www.culvercity.gov/City-Hall/City-Departments/IT/Download-GIS-Data"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://web.culvercity.org/gtfs/gtfsexport.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

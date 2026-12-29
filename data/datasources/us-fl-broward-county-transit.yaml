@@ -1,0 +1,12 @@
+identifier: us-fl-broward-county-transit
+region: us
+provider:
+  name: "Broward County Transit"
+  website: "https://www.broward.org/bct/Pages/default.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arcgis.com/sharing/rest/content/items/acd9791dc1fd49a8aaeaab261dd61b89/data"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

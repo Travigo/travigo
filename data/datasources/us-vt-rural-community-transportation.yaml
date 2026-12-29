@@ -1,0 +1,11 @@
+identifier: us-vt-rural-community-transportation
+region: us
+provider:
+  name: "Rural Community Transportation (RCT)"
+  website: "https://www.riderct.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/ruralcommunity-vt-us/ruralcommunity-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

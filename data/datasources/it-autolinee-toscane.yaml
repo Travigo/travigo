@@ -1,0 +1,11 @@
+identifier: it-autolinee-toscane
+region: it
+provider:
+  name: Autolinee Toscane
+  website: "https://dati.toscana.it/dataset/8bb8f8fe-fe7d-41d0-90dc-49f2456180d1"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://regionetoscana.smartregion.toscana.it/mobility/artifacts/gtfs"
+  datasetsize: large
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

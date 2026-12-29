@@ -1,0 +1,11 @@
+identifier: us-ia-bettendorf-transit
+region: us
+provider:
+  name: "Bettendorf Transit"
+  website: "https://www.bettendorf.org/departments/engineering___public_"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/bettendorf-ia-us/bettendorf-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

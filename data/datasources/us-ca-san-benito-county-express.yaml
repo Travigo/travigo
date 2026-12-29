@@ -1,0 +1,11 @@
+identifier: us-ca-san-benito-county-express
+region: us
+provider:
+  name: "San Benito County Express (SBCE)"
+  website: "https://www.SanBenitoCountyExpress.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/sanbenitocounty-ca-us/sanbenitocounty-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

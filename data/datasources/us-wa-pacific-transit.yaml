@@ -1,0 +1,15 @@
+identifier: us-wa-pacific-transit
+region: us
+provider:
+  name: "Pacific Transit"
+  website: "https://pacifictransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/pacifictransit-wa-us/pacifictransit-wa-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

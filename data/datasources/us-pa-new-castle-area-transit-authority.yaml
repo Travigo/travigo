@@ -1,0 +1,12 @@
+identifier: us-pa-new-castle-area-transit-authority
+region: us
+provider:
+  name: "New Castle Area Transit Authority"
+  website: "https://newcastletransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ncata.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

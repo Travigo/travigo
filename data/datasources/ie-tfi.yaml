@@ -3,6 +3,9 @@ region: ie
 provider:
   name: Transport for Ireland
   website: "https://www.transportforireland.ie"
+  attributiontext: >-
+    [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

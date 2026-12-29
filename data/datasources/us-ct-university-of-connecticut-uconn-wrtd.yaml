@@ -1,0 +1,12 @@
+identifier: us-ct-university-of-connecticut-uconn-wrtd
+region: us
+provider:
+  name: "University of Connecticut (UCONN / WRTD)"
+  website: "https://transpo.uconn.edu/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/uconn/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

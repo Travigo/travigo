@@ -1,0 +1,11 @@
+identifier: us-co-envida
+region: us
+provider:
+  name: "Envida"
+  website: "https://envidacares.org/transportation/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/dsi-co-us/dsi-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

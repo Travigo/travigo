@@ -1,0 +1,12 @@
+identifier: us-al-tuscaloosa-transit-authority
+region: us
+provider:
+  name: "Tuscaloosa Transit Authority"
+  website: "https://www.tuscaloosatransit.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/tuscaloosatransit/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

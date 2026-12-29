@@ -1,0 +1,12 @@
+identifier: us-sc-tricounty-link
+region: us
+provider:
+  name: "TriCounty Link"
+  website: "https://ridetricountylink.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/tricountylink-sc-us/tricountylink-sc-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

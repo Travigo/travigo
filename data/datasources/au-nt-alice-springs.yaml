@@ -1,0 +1,12 @@
+identifier: au-nt-alice-springs
+region: au
+provider:
+  name: Alice Springs Public Bus Network
+  website: "https://dli.nt.gov.au/data/bus-timetable-data-and-geographic-information"
+  attributiontext: "Northern Territory Department of Logistics and Infrastructure, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://dli.nt.gov.au/data-feeds/bus-gtfs/google-transit-alice.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

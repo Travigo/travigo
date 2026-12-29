@@ -1,0 +1,12 @@
+identifier: eg-cairo-metro
+region: eg
+provider:
+  name: Transport for Cairo
+  website: "https://data.transportforcairo.com/data/cairo/gtfs-for-metro/"
+  attributiontext: "Transport for Cairo, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.transportforcairo.com/catalog/cairo/gtfs-for-metro/gtfs_gcr_metro_bronze_m1-m2.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

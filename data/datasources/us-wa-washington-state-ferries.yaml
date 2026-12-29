@@ -1,0 +1,13 @@
+identifier: us-wa-washington-state-ferries
+region: us
+provider:
+  name: Washington State Ferries
+  website: "https://wsdot.wa.gov/travel/washington-state-ferries"
+  attributiontext: "Data provided by WSDOT"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://business.wsdot.wa.gov/Transit/csv_files/wsf/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

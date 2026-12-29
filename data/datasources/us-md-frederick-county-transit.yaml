@@ -1,0 +1,12 @@
+identifier: us-md-frederick-county-transit
+region: us
+provider:
+  name: "Frederick County TransIT"
+  website: "https://www.frederickcountymd.gov/105/Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/frederick/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

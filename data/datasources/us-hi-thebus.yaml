@@ -1,0 +1,12 @@
+identifier: us-hi-thebus
+region: us
+provider:
+  name: TheBus and Skyline
+  website: "https://hea.thebus.org/api_info.asp"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.thebus.org/transitdata/production/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-nh-city-express
+region: us
+provider:
+  name: "City Express"
+  website: "https://www.hcsservices.org/services/transportation/city-express/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.swrpc.org/wp-content/uploads/2024/03/HCS_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

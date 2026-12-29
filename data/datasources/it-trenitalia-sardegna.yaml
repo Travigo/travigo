@@ -1,0 +1,12 @@
+identifier: it-trenitalia-sardegna
+region: it
+provider:
+  name: Trenitalia Sardegna
+  website: "https://www.sardegnamobilita.it/open-data/trenitalia"
+  attributiontext: "Trenitalia, [Sardegna Mobilità](https://www.sardegnamobilita.it/open-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.sardegnamobilita.it/opendata/dati_trenitalia.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

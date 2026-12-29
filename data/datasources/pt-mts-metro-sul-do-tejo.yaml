@@ -1,0 +1,12 @@
+identifier: pt-mts-metro-sul-do-tejo
+region: pt
+provider:
+  name: Metro Transportes do Sul
+  website: "https://www.mts.pt/horarios/"
+  attributiontext: "Metro Transportes do Sul, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mts.pt/imt/MTS-20240129.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

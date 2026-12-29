@@ -1,0 +1,12 @@
+identifier: us-wa-everett-transit
+region: us
+provider:
+  name: "Everett Transit"
+  website: "http://www.everetttransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://everett.mapstrat.com/current/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

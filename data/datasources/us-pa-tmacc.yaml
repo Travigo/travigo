@@ -1,0 +1,12 @@
+identifier: us-pa-tmacc
+region: us
+provider:
+  name: "Transportation Management Association of Chester County (TMACC)"
+  website: "https://tmacc.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.modeshift.app/api/v1/0045359e-7cae-4a10-b680-cafe365c6554/transport/gtfs/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

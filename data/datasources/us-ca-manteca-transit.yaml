@@ -1,0 +1,13 @@
+identifier: us-ca-manteca-transit
+region: us
+attributiontext: "City of Manteca, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Data formatted by Travigo."
+provider:
+  name: "City of Manteca"
+  website: "https://www.manteca.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/etatransit.gtfs/mantecatransit.etaspot.net/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

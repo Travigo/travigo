@@ -1,0 +1,31 @@
+identifier: bg-sofia-urban-mobility
+region: bg
+provider:
+  name: "Sofia Urban Mobility Centre"
+  website: "https://www.sofiatraffic.bg/"
+  attributiontext: "[Център за градска мобилност ЕАД / Столична община](https://www.sofia.bg/en/transport-data), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted from GTFS."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.sofiatraffic.bg/api/v1/static"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: "https://gtfs.sofiatraffic.bg/api/v1/trip-updates"
+  linkeddataset: bg-sofia-urban-mobility-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-vehicle-positions
+  format: gtfs-realtime
+  source: "https://gtfs.sofiatraffic.bg/api/v1/vehicle-positions"
+  linkeddataset: bg-sofia-urban-mobility-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: "https://gtfs.sofiatraffic.bg/api/v1/alerts"
+  linkeddataset: bg-sofia-urban-mobility-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

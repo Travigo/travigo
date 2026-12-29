@@ -1,0 +1,12 @@
+identifier: us-oh-western-reserve-transit
+region: us
+provider:
+  name: "Western Reserve Transit Authority"
+  website: "https://www.wrtaonline.com/about/gtfs-feed/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.wrtaonline.com/wp-content/uploads/2026/04/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

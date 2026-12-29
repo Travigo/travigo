@@ -1,0 +1,12 @@
+identifier: us-tx-texarkana-urban-transit-district-t-line-bus
+region: us
+provider:
+  name: "Texarkana Urban Transit District (T-Line Bus)"
+  website: "https://www.t-linebus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11728/texarkanaurbantransit-tx-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

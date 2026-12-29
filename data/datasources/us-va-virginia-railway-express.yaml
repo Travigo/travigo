@@ -1,0 +1,25 @@
+identifier: us-va-virginia-railway-express
+region: us
+provider:
+  name: Virginia Railway Express
+  website: "https://www.vre.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.vre.org/containercdngtfsupload/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://gtfs.vre.org/containercdngtfsupload/TripUpdateFeed"
+  linkeddataset: us-va-virginia-railway-express-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://gtfs.vre.org/containercdngtfsupload/VehiclePositionFeed"
+  linkeddataset: us-va-virginia-railway-express-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects: {realtimejourneys: true}

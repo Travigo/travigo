@@ -9,3 +9,15 @@ datasets:
   source: "https://www.riversidetransit.com/google_transit.zip"
   datasetsize: medium
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: https://rtabus.com/gtfsrt/trips
+  linkeddataset: us-ca-riverside-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://rtabus.com/gtfsrt/alerts
+  linkeddataset: us-ca-riverside-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

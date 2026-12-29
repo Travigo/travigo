@@ -1,0 +1,11 @@
+identifier: us-mi-muskegon-area-transit
+region: us
+provider:
+  name: Muskegon Area Transit System
+  website: "https://matsbus.com/general-transit-feed-specification-gtfs-data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://matsbus.com/wp-content/uploads/2026/06/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

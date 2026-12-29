@@ -1,0 +1,12 @@
+identifier: us-me-casco-bay-lines
+region: us
+provider:
+  name: "Casco Bay Lines"
+  website: "https://www.cascobaylines.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/Casco_Bay_Lines_Portland_ME_USA.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

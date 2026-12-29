@@ -1,0 +1,12 @@
+identifier: us-ga-university-of-georgia
+region: us
+provider:
+  name: "University of Georgia"
+  website: "https://tps.uga.edu/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/uga/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

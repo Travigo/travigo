@@ -1,0 +1,11 @@
+identifier: us-ia-dodger-area-rapid-transit
+region: us
+provider:
+  name: "Dodger Area Rapid Transit"
+  website: "https://www.midascog.net/transit/dart"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/dart-ia-us/dart-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

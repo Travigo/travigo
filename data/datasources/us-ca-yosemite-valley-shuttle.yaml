@@ -1,0 +1,11 @@
+identifier: us-ca-yosemite-valley-shuttle
+region: us
+provider:
+  name: Yosemite Valley Shuttle
+  website: "https://www.nps.gov/subjects/developer/gtfs.htm"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nps.gov/external-resources/gtfs/yose/yosemite-valley-shuttle.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

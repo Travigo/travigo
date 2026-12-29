@@ -1,0 +1,15 @@
+identifier: es-titsa
+region: es
+provider:
+  name: "Transportes Interurbanos de Tenerife"
+  website: "https://datos.tenerife.es/datos/conjuntos-de-datos/informacion-sobre-el-sistema-de-transporte-de-titsa-en-tenerife"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://datos.tenerife.es/ckan/dataset/36c2e26f-0d18-4b5a-b214-1636168e0765/resource/9f291323-8b78-453a-9008-4f0e3bfb3ce3/download/fichero-zip-de-google-transit.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

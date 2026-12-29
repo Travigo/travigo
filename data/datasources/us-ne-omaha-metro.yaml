@@ -1,0 +1,11 @@
+identifier: us-ne-omaha-metro
+region: us
+provider:
+  name: "Omaha Metro"
+  website: "https://www.ometro.com/customer-service/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.ometro.com/wp-content/uploads/GTFSRT/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

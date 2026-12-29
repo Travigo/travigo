@@ -1,0 +1,11 @@
+identifier: us-wa-ruraltransit
+region: us
+provider:
+  name: "ruralTRANSIT"
+  website: "https://www.trpc.org/325/Rural-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/thurston-wa-us/thurston-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

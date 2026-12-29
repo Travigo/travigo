@@ -1,0 +1,11 @@
+identifier: us-va-fairfax-cue
+region: us
+provider:
+  name: City of Fairfax CUE Bus
+  website: "https://www.fairfaxva.gov/Services/CUE-Bus/CUE-Bus-Schedules-and-Map"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.fairfaxva.gov/files/assets/city/v/2/public-works/documents/schedules-and-maps/cue-gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ca-plumas-transit
+region: us
+provider:
+  name: "Plumas Transit"
+  website: "https://www.plumastransit.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/plumas-ca-us/plumas-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ca-delano-area-rapid-transit
+region: us
+provider:
+  name: "Delano Area Rapid Transit"
+  website: "https://www.cityofdelano.org/index.asp?NID=184"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/delano-ca-us/delano-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

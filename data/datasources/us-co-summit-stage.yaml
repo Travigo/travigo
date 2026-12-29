@@ -1,0 +1,11 @@
+identifier: us-co-summit-stage
+region: us
+provider:
+  name: "Summit Stage"
+  website: "https://www.summitcountyco.gov/586/Transit-Summit-Stage"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/summitstage-co-us/summitstage-co-us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

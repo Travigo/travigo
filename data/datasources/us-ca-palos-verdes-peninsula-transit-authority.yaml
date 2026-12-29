@@ -1,0 +1,11 @@
+identifier: us-ca-palos-verdes-peninsula-transit-authority
+region: us
+provider:
+  name: "Palos Verdes Peninsula Transit Authority (PVPTA)"
+  website: "https://www.palosverdes.com/pvtransit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/pvpta-ca-us/pvpta-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

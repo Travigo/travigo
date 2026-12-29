@@ -156,6 +156,15 @@ datasets:
     journeys: true
     operators: true
 # Realtime is vehicle positions only. Penang is omitted because its published trip and route IDs do not reliably match the static feed.
+- identifier: mybas-alor-setar-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-alor-setar"
+  refreshinterval: 120s
+  linkeddataset: my-data-gov-mybas-alor-setar-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects:
+    realtimejourneys: true
 - identifier: ktmb-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb"

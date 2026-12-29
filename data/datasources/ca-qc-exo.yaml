@@ -1,0 +1,62 @@
+identifier: ca-qc-exo
+region: ca
+provider:
+  name: exo
+  website: "https://exo.quebec/fr/a-propos/donnees-ouvertes"
+  attributiontext: "Données d’exo, [licence CC BY](https://www.donneesquebec.ca/licence/#cc-by)."
+datasets:
+- identifier: sorel-varennes-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citsv/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: sainte-julie-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/omitsju/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: lassomption-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/mrclasso/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: la-presquile-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citpi/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: sud-ouest-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citso/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: richelain-roussillon-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/lrrs/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: chambly-richelieu-carignan-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citcrc/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: vallee-du-richelieu-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citvr/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: laurentides-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/citla/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: terrebonne-mascouche-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/mrclm/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: trains-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/trains/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

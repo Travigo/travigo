@@ -1,0 +1,11 @@
+identifier: us-ny-sullivan-county-transit
+region: us
+provider:
+  name: "Sullivan County Transit"
+  website: "https://sullivanny.us/Departments/Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Sullivan_County.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

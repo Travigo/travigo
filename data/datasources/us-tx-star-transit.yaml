@@ -1,0 +1,11 @@
+identifier: us-tx-star-transit
+region: us
+provider:
+  name: "STAR Transit"
+  website: "https://www.startransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/startransit-tx-us/startransit-tx-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

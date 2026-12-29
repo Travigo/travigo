@@ -1,0 +1,12 @@
+identifier: us-tn-chattanooga-carta
+region: us
+provider:
+  name: "Chattanooga Area Regional Transportation Authority (CARTA)"
+  website: "https://www.gocarta.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://raw.githubusercontent.com/gocarta/gtfs/refs/heads/master/gtfs_current.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

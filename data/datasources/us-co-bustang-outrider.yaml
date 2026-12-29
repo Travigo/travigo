@@ -1,0 +1,12 @@
+identifier: us-co-bustang-outrider
+region: us
+provider:
+  name: "Bustang Outrider"
+  website: "https://ridebustang.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/outrider-co-us/outrider-co-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

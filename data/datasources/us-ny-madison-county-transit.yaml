@@ -1,0 +1,11 @@
+identifier: us-ny-madison-county-transit
+region: us
+provider:
+  name: "Madison County Transit"
+  website: "https://www.madisoncounty.ny.gov/370/Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Madison_Transit_Services.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

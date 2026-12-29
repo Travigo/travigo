@@ -1,0 +1,11 @@
+identifier: us-nc-asheville-rides-transit
+region: us
+provider:
+  name: "Asheville Rides Transit"
+  website: "https://www.ashevillenc.gov/department/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/asheville-nc-us/asheville-nc-us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

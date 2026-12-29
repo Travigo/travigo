@@ -1,0 +1,12 @@
+identifier: us-az-navajo-transit-system
+region: us
+provider:
+  name: "Navajo Transit System"
+  website: "https://navajotransit.navajo-nsn.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/5372/Navajo_Transit_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

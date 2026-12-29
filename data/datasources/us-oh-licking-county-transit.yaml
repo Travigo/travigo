@@ -1,0 +1,12 @@
+identifier: us-oh-licking-county-transit
+region: us
+provider:
+  name: "Licking County Transit"
+  website: "https://lickingcounty.gov/depts/public/default.htm"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://transit.lickingcounty.gov/api/exports/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

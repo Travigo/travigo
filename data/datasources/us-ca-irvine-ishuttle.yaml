@@ -1,0 +1,24 @@
+identifier: us-ca-irvine-ishuttle
+region: us
+provider:
+  name: "City of Irvine"
+  website: "https://legacy.cityofirvine.org/cityhall/pw/itn_new/transit/ishuttle.asp"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/irvine/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/irvine/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-ca-irvine-ishuttle-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://passio3.com/irvine/passioTransit/gtfs/realtime/vehiclePositions"
+  linkeddataset: us-ca-irvine-ishuttle-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

@@ -1,0 +1,11 @@
+identifier: us-co-winter-park-transit
+region: us
+provider:
+  name: "Winter Park Transit"
+  website: "https://www.wpgov.com/223/Transportation-Services"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/winterpark-co-us/winterpark-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

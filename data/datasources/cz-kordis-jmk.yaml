@@ -1,0 +1,15 @@
+identifier: cz-kordis-jmk
+region: cz
+provider:
+  name: "KORDIS JMK"
+  website: "https://www.idsjmk.cz/a/kontakty.html"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://kordis-jmk.cz/gtfs/gtfs.zip"
+  datasetsize: medium
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

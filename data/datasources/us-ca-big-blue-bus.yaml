@@ -1,0 +1,14 @@
+identifier: us-ca-big-blue-bus
+region: us
+provider:
+  name: Big Blue Bus
+  website: "https://www.bigbluebus.com/About-BBB/For-App-Developers.aspx"
+  attributiontext: >-
+    [Big Blue Bus](https://gtfs.bigbluebus.com/),
+    [ODC-BY 1.0](https://opendatacommons.org/licenses/by/1.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.bigbluebus.com/current.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

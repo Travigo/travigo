@@ -1,0 +1,12 @@
+identifier: us-ca-city-of-tracy-tracer
+region: us
+provider:
+  name: "City of Tracy (TRACER)"
+  website: "https://www.cityoftracy.org/our-city/departments/mobility-an"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/etatransit.gtfs/tracer.etaspot.net/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

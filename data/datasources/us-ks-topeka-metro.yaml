@@ -1,0 +1,12 @@
+identifier: us-ks-topeka-metro
+region: us
+provider:
+  name: "Topeka Metro"
+  website: "https://www.topekametro.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/topeka_metro_ks_us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

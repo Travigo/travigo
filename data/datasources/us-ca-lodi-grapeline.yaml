@@ -1,0 +1,11 @@
+identifier: us-ca-lodi-grapeline
+region: us
+provider:
+  name: "Lodi GrapeLine"
+  website: "https://www.lodi.gov/469/Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.lodi.gov/DocumentCenter/View/2453/lodi_gtfs-ZIP"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

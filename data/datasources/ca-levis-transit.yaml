@@ -1,0 +1,13 @@
+identifier: ca-levis-transit
+region: ca
+provider:
+  name: Société de transport de Lévis
+  website: https://www.stlevis.ca/stlevis/donnees-ouvertes
+  attributiontext: "Société de transport de Lévis, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.stlevis.ca/sites/default/files/public/assets/gtfs/transit/gtfs_stlevis.zip
+  datasetsize: small
+  commercialrestricted: true
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

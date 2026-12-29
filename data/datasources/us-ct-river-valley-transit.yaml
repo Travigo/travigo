@@ -1,0 +1,12 @@
+identifier: us-ct-river-valley-transit
+region: us
+provider:
+  name: "Middletown Area Transit (MAT)"
+  website: "https://rivervalleytransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/ninetown-connecticut-us/ninetown-connecticut-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

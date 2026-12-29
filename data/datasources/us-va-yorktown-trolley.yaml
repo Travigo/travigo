@@ -1,0 +1,15 @@
+identifier: us-va-yorktown-trolley
+region: us
+provider:
+  name: "Yorktown Trolley"
+  website: "https://www.yorkcounty.gov/450/Fleet-Service"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.yorkcounty.gov/DocumentCenter/View/60640/Yorktown-Trolley-gtfs"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -6,6 +6,7 @@ provider:
   attributiontext: >-
     Consorcio de Transportes de Bizkaia, [Bermibusa](https://data.ctb.eus/en/dataset/horario-bermibusa),
     [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    GTFS file last modified 2026-01-13.
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

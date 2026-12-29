@@ -1,0 +1,11 @@
+identifier: us-ia-coralville-transit
+region: us
+provider:
+  name: "Coralville Transit"
+  website: "https://www.coralville.org/166/Bus-Schedules-Route-Maps"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/coralvilletransitsystem-ia-us/coralvilletransitsystem-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

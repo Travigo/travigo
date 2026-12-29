@@ -1,0 +1,15 @@
+identifier: us-va-harrisonburg-transit
+region: us
+provider:
+  name: "Harrisonburg Transit"
+  website: "https://www.harrisonburgva.gov/hdpt"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/harrisonburg/passioTransit/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

@@ -1,0 +1,12 @@
+identifier: us-wa-colville-confederated-tribes-transit
+region: us
+provider:
+  name: "Colville Confederated Tribes Transit"
+  website: "https://www.colvilletribes.com/transit-inchelium-ferry"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/ccttransit-wa-us/ccttransit-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

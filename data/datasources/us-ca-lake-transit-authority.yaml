@@ -1,0 +1,11 @@
+identifier: us-ca-lake-transit-authority
+region: us
+provider:
+  name: "Lake Transit Authority (LTA)"
+  website: "https://www.laketransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/laketransit-ca-us/laketransit-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

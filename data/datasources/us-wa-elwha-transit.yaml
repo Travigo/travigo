@@ -1,0 +1,12 @@
+identifier: us-wa-elwha-transit
+region: us
+provider:
+  name: "Elwha Transit"
+  website: "https://www.elwha.org/departments/public-works/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/elwhatransit-wa-us/elwhatransit-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

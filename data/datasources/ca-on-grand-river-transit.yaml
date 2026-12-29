@@ -1,0 +1,22 @@
+identifier: ca-on-grand-river-transit
+region: ca
+provider:
+  name: "Grand River Transit"
+  website: "https://www.grt.ca/about-grt/open-data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/1"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: ion-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/2"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://webapps.regionofwaterloo.ca/api/grt-routes/api/alerts
+  linkeddataset: ca-on-grand-river-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

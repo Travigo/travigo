@@ -1,0 +1,11 @@
+identifier: us-co-blackhawk-and-central-city-tramway
+region: us
+provider:
+  name: "Blackhawk and Central City Tramway"
+  website: "https://www.cityofblackhawk.org/visit-black-hawk/pages/shuttle-service"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/blackhawktramway-co-us/blackhawktramway-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

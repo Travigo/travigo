@@ -1,0 +1,12 @@
+identifier: us-ks-flint-hills-area-transportation-agency
+region: us
+provider:
+  name: "Flint Hills Area Transportation Agency"
+  website: "https://www.fhata.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/5197/FH_ATA_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

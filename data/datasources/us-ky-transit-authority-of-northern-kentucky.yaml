@@ -1,0 +1,11 @@
+identifier: us-ky-transit-authority-of-northern-kentucky
+region: us
+provider:
+  name: "Transit Authority of Northern Kentucky (TANK)"
+  website: "https://www.tankbus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://tank.rideralerts.com/InfoPoint/GTFS-Zip.ashx"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

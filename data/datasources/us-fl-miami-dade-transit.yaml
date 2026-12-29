@@ -1,0 +1,11 @@
+identifier: us-fl-miami-dade-transit
+region: us
+provider:
+  name: Miami-Dade Transit
+  website: "https://www.miamidade.gov/global/transportation/open-data-feeds.page"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.miamidade.gov/transit/googletransit/current/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

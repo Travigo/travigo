@@ -1,0 +1,12 @@
+identifier: us-az-city-of-show-low
+region: us
+provider:
+  name: "City of Show Low"
+  website: "https://www.showlowaz.gov/page/public-transportation-services"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/showlow_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

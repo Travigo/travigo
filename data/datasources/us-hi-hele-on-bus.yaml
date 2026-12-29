@@ -1,0 +1,24 @@
+identifier: us-hi-hele-on-bus
+region: us
+provider:
+  name: "County of Hawaiʻi Mass Transit Agency (Hele-On Bus)"
+  website: "https://www.heleonbus.hawaiicounty.gov/resources/document-library-and-links/general-transit-feed-specifications-gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://myheleonbus.org/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://myheleonbus.org/gtfs-rt/tripupdates"
+  linkeddataset: us-hi-hele-on-bus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://myheleonbus.org/gtfs-rt/vehiclepositions"
+  linkeddataset: us-hi-hele-on-bus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

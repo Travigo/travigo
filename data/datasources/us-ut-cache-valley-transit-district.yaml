@@ -1,0 +1,12 @@
+identifier: us-ut-cache-valley-transit-district
+region: us
+provider:
+  name: "Cache Valley Transit District"
+  website: "https://cvtdbus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.mycvtdbus.org/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

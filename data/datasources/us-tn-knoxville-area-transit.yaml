@@ -1,0 +1,34 @@
+identifier: us-tn-knoxville-area-transit
+region: us
+provider:
+  name: Knoxville Area Transit
+  website: "https://www.knoxvilletn.gov/281/Knoxville-Area-Transit-KAT-GTFS-Feed"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://knoxville.syncromatics.com/gtfs"
+  datasetsize: small
+  commercialrestricted: true
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://knoxville.syncromatics.com/gtfs-rt/tripupdates"
+  linkeddataset: us-tn-knoxville-area-transit-gtfs-schedule
+  importdestination: realtime-queue
+  commercialrestricted: true
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://knoxville.syncromatics.com/gtfs-rt/vehiclepositions"
+  linkeddataset: us-tn-knoxville-area-transit-gtfs-schedule
+  importdestination: realtime-queue
+  commercialrestricted: true
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://knoxville.syncromatics.com/gtfs-rt/alerts"
+  linkeddataset: us-tn-knoxville-area-transit-gtfs-schedule
+  importdestination: realtime-queue
+  commercialrestricted: true
+  supportedobjects: {servicealerts: true}

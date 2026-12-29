@@ -1,0 +1,17 @@
+identifier: us-pa-rabbittransit-capital
+region: us
+provider:
+  name: rabbittransit Capital Region
+  website: "https://www.rabbittransit.org/about/developer-resources/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://cat.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: "https://cat.rideralerts.com/InfoPoint/gtfs-realtime.ashx?type=alert"
+  linkeddataset: us-pa-rabbittransit-capital-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

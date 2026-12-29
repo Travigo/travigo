@@ -1,0 +1,11 @@
+identifier: us-de-delaware-transit-corporation
+region: us
+provider:
+  name: "Delaware Transit Corporation (DART First State)"
+  website: "https://www.dartfirststate.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://dartfirststate.com/RiderInfo/Routes/gtfs_data/dartfirststate_de_us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

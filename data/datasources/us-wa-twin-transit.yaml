@@ -1,0 +1,12 @@
+identifier: us-wa-twin-transit
+region: us
+provider:
+  name: "Twin Transit"
+  website: "https://lewiscountytransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/twintransit-wa-us/twintransit-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

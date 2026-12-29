@@ -1,0 +1,11 @@
+identifier: us-az-cottonwood-area-transit
+region: us
+provider:
+  name: "Cottonwood Area Transit (CAT)"
+  website: "https://cottonwoodaz.gov/161/Cottonwood-Area-Transit-CAT"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/cottonwood-az-us/cottonwood-az-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

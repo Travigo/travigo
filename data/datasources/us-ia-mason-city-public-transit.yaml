@@ -1,0 +1,11 @@
+identifier: us-ia-mason-city-public-transit
+region: us
+provider:
+  name: "Mason City Public Transit"
+  website: "https://www.masoncity.net/pview.aspx?id=18070&amp;catid=477"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/masoncity-ia-us/masoncity-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

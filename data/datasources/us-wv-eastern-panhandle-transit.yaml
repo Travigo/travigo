@@ -1,0 +1,12 @@
+identifier: us-wv-eastern-panhandle-transit
+region: us
+provider:
+  name: "Eastern Panhandle Transit Authority"
+  website: "https://www.eptawv.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11735/EPTA_WV_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

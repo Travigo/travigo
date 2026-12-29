@@ -1,0 +1,30 @@
+identifier: us-ca-kings-area-regional-transit
+region: us
+provider:
+  name: Kings Area Regional Transit
+  website: "https://www.kartbus.org/developers/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://kart.connexionz.net/rtt/public/utility/gtfs.aspx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://kart.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/tripupdate"
+  linkeddataset: us-ca-kings-area-regional-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://kart.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/vehicleposition"
+  linkeddataset: us-ca-kings-area-regional-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://kart.connexionz.net/rtt/public/utility/gtfsrealtime.aspx/alert"
+  linkeddataset: us-ca-kings-area-regional-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

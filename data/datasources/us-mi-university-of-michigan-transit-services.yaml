@@ -1,0 +1,11 @@
+identifier: us-mi-university-of-michigan-transit-services
+region: us
+provider:
+  name: "University of Michigan Transit Services"
+  website: "https://ltp.umich.edu"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://webapps.fo.umich.edu/transit_uploads/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

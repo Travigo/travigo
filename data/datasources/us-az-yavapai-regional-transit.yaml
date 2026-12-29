@@ -1,0 +1,12 @@
+identifier: us-az-yavapai-regional-transit
+region: us
+provider:
+  name: "Yavapai Regional Transit"
+  website: "https://www.yavapairegionaltransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/5156/yrt_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

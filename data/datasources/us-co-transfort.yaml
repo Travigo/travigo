@@ -1,0 +1,11 @@
+identifier: us-co-transfort
+region: us
+provider:
+  name: Transfort
+  website: "https://ridetransfort.com/developers/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ridetransfort.com/wp-content/uploads/transfort_gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

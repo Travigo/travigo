@@ -1,0 +1,11 @@
+identifier: us-md-central-maryland-rta
+region: us
+provider:
+  name: Regional Transportation Agency of Central Maryland
+  website: "https://www.transitrta.com/developer-resources/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/centralmarylandrta-md-us/centralmarylandrta-md-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

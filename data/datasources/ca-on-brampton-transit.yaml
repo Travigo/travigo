@@ -1,9 +1,9 @@
 identifier: ca-on-brampton-transit
 region: ca
 provider:
-  name: "Brampton Transit"
-  website: "https://www.arcgis.com/home/item.html?id=a355aabd5a8c490186bdce559c9c75fb"
-  attributiontext: "City of Brampton, CC BY."
+  name: Brampton Transit
+  website: "https://www.brampton.ca/"
+  attributiontext: "City of Brampton, [Creative Commons Attribution](https://creativecommons.org/licenses/by/)."
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

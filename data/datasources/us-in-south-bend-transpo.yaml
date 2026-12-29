@@ -1,0 +1,24 @@
+identifier: us-in-south-bend-transpo
+region: us
+provider:
+  name: "South Bend Public Transportation Corporation"
+  website: "https://sbtranspo.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/transpo/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/transpo/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-in-south-bend-transpo-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://passio3.com/transpo/passioTransit/gtfs/realtime/vehiclePositions"
+  linkeddataset: us-in-south-bend-transpo-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

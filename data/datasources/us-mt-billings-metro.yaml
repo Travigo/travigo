@@ -1,0 +1,12 @@
+identifier: us-mt-billings-metro
+region: us
+provider:
+  name: "Billings Metropolitan Transit"
+  website: "https://www.billingsmt.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/billings/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

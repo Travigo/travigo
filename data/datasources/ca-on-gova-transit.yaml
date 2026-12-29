@@ -1,0 +1,12 @@
+identifier: ca-on-gova-transit
+region: ca
+provider:
+  name: GOVA Transit
+  website: "https://www.greatersudbury.ca/live/transit/"
+  attributiontext: "Contains information licensed under the Open Data Licence – City of Greater Sudbury."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.greatersudbury.ca/image/opendata/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

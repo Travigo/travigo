@@ -1,0 +1,11 @@
+identifier: us-ak-ketchikan-gateway-borough
+region: us
+provider:
+  name: "Ketchikan Gateway Borough"
+  website: "https://www.borough.ketchikan.ak.us/147/Airport-Ferry"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/kgb-ak-us/kgb-ak-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

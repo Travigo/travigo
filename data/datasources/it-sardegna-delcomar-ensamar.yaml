@@ -1,0 +1,12 @@
+identifier: it-sardegna-delcomar-ensamar
+region: it
+provider:
+  name: Delcomar and Ensamar
+  website: https://www.sardegnamobilita.it/open-data/collegamenti-marittimi-isole-minori
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.sardegnamobilita.it/opendata/R_SARDEGTRASP_00006_1_dati_mare.zip
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

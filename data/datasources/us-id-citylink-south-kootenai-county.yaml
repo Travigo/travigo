@@ -1,0 +1,12 @@
+identifier: us-id-citylink-south-kootenai-county
+region: us
+provider:
+  name: "Citylink South (Kootenai County)"
+  website: "https://idahocitylink.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/citylinkrural/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-id-shoshone-county-silver-express
+region: us
+provider:
+  name: "Silver Express Shuttle"
+  website: "https://shoshonecounty.id.gov/silver-express/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11688/shoshone-idaho-id-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

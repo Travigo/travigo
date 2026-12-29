@@ -1,0 +1,12 @@
+identifier: us-mi-kalamazoo-metro
+region: us
+provider:
+  name: "Kalamazoo Metro Transit"
+  website: "https://www.kmetro.com/gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://trackmybus.kmetro.org/InfoPoint/GTFS-Zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

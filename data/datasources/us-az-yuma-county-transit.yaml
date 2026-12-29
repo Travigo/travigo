@@ -1,0 +1,12 @@
+identifier: us-az-yuma-county-transit
+region: us
+provider:
+  name: "Yuma County Intergovernmental Public Transportation Authority (YCIPTA)"
+  website: "https://www.yumaycat.gov/gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11462/ycatfeed1.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

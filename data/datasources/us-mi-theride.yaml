@@ -1,0 +1,13 @@
+identifier: us-mi-theride
+region: us
+provider:
+  name: TheRide
+  website: "https://www.theride.org/business/software-developers"
+  attributiontext: "Transit scheduling, geographic, and real-time data provided by permission of AAATA/TheRide"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.theride.org/sites/default/files/google/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

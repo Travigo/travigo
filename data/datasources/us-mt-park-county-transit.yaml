@@ -1,0 +1,12 @@
+identifier: us-mt-park-county-transit
+region: us
+provider:
+  name: "Park County Transit"
+  website: "https://www.parkcountymt.gov/Government-Departments/Transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11888/ParkCountyGTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

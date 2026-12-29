@@ -1,0 +1,18 @@
+identifier: us-ok-metropolitan-tulsa-transit-authority
+region: us
+provider:
+  name: "Metropolitan Tulsa Transit Authority"
+  website: "https://metrolinkok.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://tulsa.rideralerts.com/InfoPoint/GTFS-Zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://tulsa.rideralerts.com/InfoPoint/GTFS-Realtime.ashx?Type=Alert"
+  linkeddataset: us-ok-metropolitan-tulsa-transit-authority-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

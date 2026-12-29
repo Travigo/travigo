@@ -1,0 +1,12 @@
+identifier: us-mt-skyline-bus
+region: us
+provider:
+  name: "Skyline Bus"
+  website: "https://skylinebus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11497/Skyline_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

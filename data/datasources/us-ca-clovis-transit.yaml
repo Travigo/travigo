@@ -1,0 +1,30 @@
+identifier: us-ca-clovis-transit
+region: us
+provider:
+  name: "Clovis Transit"
+  website: "https://cityofclovis.com/general-services/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/clovis/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/clovis/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-ca-clovis-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://passio3.com/clovis/passioTransit/gtfs/realtime/vehiclePositions"
+  linkeddataset: us-ca-clovis-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-service-alerts
+  format: gtfs-realtime
+  source: "https://passio3.com/clovis/passioTransit/gtfs/realtime/serviceAlerts"
+  linkeddataset: us-ca-clovis-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

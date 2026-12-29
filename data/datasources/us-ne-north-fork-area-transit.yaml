@@ -1,0 +1,12 @@
+identifier: us-ne-north-fork-area-transit
+region: us
+provider:
+  name: "North Fork Area Transit"
+  website: "https://northforkareatransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/northfork/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

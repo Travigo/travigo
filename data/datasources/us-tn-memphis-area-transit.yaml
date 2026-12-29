@@ -1,0 +1,12 @@
+identifier: us-tn-memphis-area-transit
+region: us
+provider:
+  name: "Memphis Area Transit Authority"
+  website: "https://www.matatransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.mata.cadavl.com/MATA/GTFS/GTFS_MATA.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-nc-city-of-jacksonville
+region: us
+provider:
+  name: "City of Jacksonville"
+  website: "https://jacksonvillenc.gov/224/Jacksonville-Transit "
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/jacksonville/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

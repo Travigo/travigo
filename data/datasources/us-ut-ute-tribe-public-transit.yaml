@@ -1,0 +1,12 @@
+identifier: us-ut-ute-tribe-public-transit
+region: us
+provider:
+  name: "Ute Tribe Public Transit"
+  website: "https://utetribe.com/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/utetribe_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

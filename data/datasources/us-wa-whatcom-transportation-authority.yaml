@@ -1,0 +1,11 @@
+identifier: us-wa-whatcom-transportation-authority
+region: us
+provider:
+  name: "Whatcom Transportation Authority"
+  website: "https://www.ridewta.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://github.com/whatcomtrans/publicwtadata/raw/master/GTFS/wta_gtfs_latest.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

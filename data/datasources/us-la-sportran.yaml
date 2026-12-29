@@ -1,0 +1,12 @@
+identifier: us-la-sportran
+region: us
+provider:
+  name: "Shreveport and Bossier City"
+  website: "https://www.sportran.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://sportran.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-pa-luzerne-county-transit
+region: us
+provider:
+  name: "Luzerne County Transportation Authority"
+  website: "http://www.lctabus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://realtimelctabus.availtec.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

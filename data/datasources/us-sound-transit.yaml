@@ -1,6 +1,7 @@
 identifier: us-sound-transit
 region: us
-# Sound Transit's terms require downstream users to receive similar terms.
+# Sound Transit's terms require downstream users to receive the terms.
+# https://www.soundtransit.org/help-contacts/business-information/open-transit-data-otd/transit-data-terms-use
 provider:
   name: Sound Transit
   website: "https://www.soundtransit.org/"
@@ -16,14 +17,14 @@ datasets:
     operators: true
 - identifier: gtfs-realtime-trip-updates
   format: gtfs-realtime
-  source: "https://feeds.sound-transit.continuousgtfs.io/trip_updates.pb"
+  source: "https://feeds.soundtransit.org/trip_updates.pb"
   linkeddataset: us-sound-transit-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
     realtimejourneys: true
 - identifier: gtfs-realtime-vehicle-positions
   format: gtfs-realtime
-  source: "https://feeds.sound-transit.continuousgtfs.io/vehicle_positions.pb"
+  source: "https://feeds.soundtransit.org/vehicle_positions.pb"
   linkeddataset: us-sound-transit-gtfs-schedule
   importdestination: realtime-queue
   customconfig:

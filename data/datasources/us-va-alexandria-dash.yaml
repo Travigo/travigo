@@ -1,0 +1,11 @@
+identifier: us-va-alexandria-dash
+region: us
+provider:
+  name: Alexandria DASH
+  website: "https://www.dashbus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.dashbus.com/wp-content/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

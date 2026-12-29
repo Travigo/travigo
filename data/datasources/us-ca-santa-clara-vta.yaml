@@ -1,0 +1,11 @@
+identifier: us-ca-santa-clara-vta
+region: us
+provider:
+  name: Santa Clara Valley Transportation Authority
+  website: "https://gtfs.vta.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.vta.org/gtfs_vta.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

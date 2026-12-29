@@ -1,0 +1,11 @@
+identifier: us-pa-rabbittransit-york-adams
+region: us
+provider:
+  name: rabbittransit York/Adams
+  website: "https://www.rabbittransit.org/about/developer-resources/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://realtime.rabbittransit.org/infopoint/gtfs-zip.ashx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

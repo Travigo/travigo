@@ -1,0 +1,12 @@
+identifier: us-co-mountain-express
+region: us
+provider:
+  name: "Mountain Express (MtnExp)"
+  website: "https://mtnexp.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/MountainExpress_google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

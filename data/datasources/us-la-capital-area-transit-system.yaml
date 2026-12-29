@@ -1,0 +1,11 @@
+identifier: us-la-capital-area-transit-system
+region: us
+provider:
+  name: "Capital Area Transit System (CATS)"
+  website: "https://www.brcats.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://cats.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

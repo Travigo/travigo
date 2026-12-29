@@ -1,0 +1,13 @@
+identifier: it-gtt-torino
+region: it
+provider:
+  name: "GTT S.p.A. – Gruppo Torinese Trasporti"
+  website: "https://www.gtt.to.it"
+  attributiontext: "Data source: GTT S.p.A. – Gruppo Torinese Trasporti, [GTT](https://www.gtt.to.it)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.gtt.to.it/open_data/gtt_gtfs.zip"
+  datasetsize: medium
+  commercialrestricted: true
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

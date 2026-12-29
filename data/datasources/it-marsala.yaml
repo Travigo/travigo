@@ -1,0 +1,11 @@
+identifier: it-marsala
+region: it
+provider:
+  name: "Comune di Marsala"
+  website: "https://www.comune.marsala.tp.it/it/page/orari-del-trasporto-pubblico-locale"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.comune.marsala.tp.it/s3/3885/allegati/comunedi-marsala-it.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

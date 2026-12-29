@@ -1,0 +1,12 @@
+identifier: us-ms-city-of-jackson-jtran
+region: us
+provider:
+  name: "City of Jackson (JTRAN)"
+  website: "https://ridejtran.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/jtran/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

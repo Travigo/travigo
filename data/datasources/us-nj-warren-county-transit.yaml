@@ -1,0 +1,12 @@
+identifier: us-nj-warren-county-transit
+region: us
+provider:
+  name: "Transit Authority of Warren County"
+  website: "http://www.tawcbus.com/index.html"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://tawc.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

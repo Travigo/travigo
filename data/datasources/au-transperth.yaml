@@ -1,0 +1,12 @@
+identifier: au-transperth
+region: au
+provider:
+  name: Transperth and regional public transport
+  website: "https://www.transperth.wa.gov.au/About/Spatial-Data-Access"
+  attributiontext: "This data is available free of charge from [www.transperth.wa.gov.au](https://www.transperth.wa.gov.au)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.transperth.wa.gov.au/TimetablePDFs/GoogleTransit/Production/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

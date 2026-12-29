@@ -1,0 +1,11 @@
+identifier: us-wa-mason-transit-authority
+region: us
+provider:
+  name: "Mason Transit Authority"
+  website: "https://www.masontransit.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/mason-wa-us/mason-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

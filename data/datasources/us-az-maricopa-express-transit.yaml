@@ -1,0 +1,12 @@
+identifier: us-az-maricopa-express-transit
+region: us
+provider:
+  name: "Maricopa Express Transit"
+  website: "https://www.maricopa-az.gov/departments/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11713/met_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

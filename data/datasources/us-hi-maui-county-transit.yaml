@@ -1,0 +1,12 @@
+identifier: us-hi-maui-county-transit
+region: us
+provider:
+  name: "Maui County Transit"
+  website: "https://www.mauicounty.gov/3000/Department-of-Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mauibus.org/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

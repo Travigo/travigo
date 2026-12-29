@@ -1,0 +1,11 @@
+identifier: us-ia-marshalltown-municipal-transit
+region: us
+provider:
+  name: "Marshalltown Municipal Transit"
+  website: "https://www.marshalltown-ia.gov/368/Marshalltown-Municipal-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/marshalltownmunicipaltransit-ia-us/marshalltownmunicipaltransit-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -66,6 +66,9 @@ provider:
     [Owariasahi City](https://www.city.owariasahi.lg.jp/) and
     [Narita City](https://www.city.narita.chiba.jp/) and
     [Komono Town](https://www2.town.komono.mie.jp/site/koukyoukoutsuu/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    Includes [Nagasaki Prefectural Bus](https://www.keneibus.jp/local/OpenData), CC BY 4.0.
+    Adapted from [Kakegawa City](https://www.city.kakegawa.shizuoka.jp/gyosei/docs/383694.html)
+    and [Tsukuba City](https://www.city.tsukuba.lg.jp/kurashi/kotsu/bus/1001471.html).
 datasets:
 `)
 	seen, urls := map[string]bool{}, map[string]string{}
@@ -111,6 +114,11 @@ datasets:
 		}
 		switch f.License {
 		case "CC0 1.0", "CC BY 4.0", "CC BY 2.1 JP":
+		case "CC-BY":
+			// Kakegawa's open data terms explicitly allow CC BY 4.0.
+			if key != "kakegawacity/kakegawa6" && key != "kakegawacity/kakegawaosuka" {
+				return nil, fmt.Errorf("review %s licence %q", key, f.License)
+			}
 		default:
 			return nil, fmt.Errorf("review %s licence %q", key, f.License)
 		}

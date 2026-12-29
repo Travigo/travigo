@@ -1,0 +1,12 @@
+identifier: us-tn-wego
+region: us
+provider:
+  name: WeGo Public Transit
+  website: "https://www.wegotransit.com/contact-us/data-request-submission/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.wegotransit.com/GoogleExport/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

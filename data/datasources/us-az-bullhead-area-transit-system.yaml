@@ -1,0 +1,11 @@
+identifier: us-az-bullhead-area-transit-system
+region: us
+provider:
+  name: "Bullhead Area Transit System"
+  website: "https://www.bullheadcity.com/departments/human-services-transit/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/bullheadareatransit-az-us/bullheadareatransit-az-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

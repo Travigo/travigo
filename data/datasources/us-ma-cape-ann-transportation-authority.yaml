@@ -1,0 +1,11 @@
+identifier: us-ma-cape-ann-transportation-authority
+region: us
+provider:
+  name: "Cape Ann Transportation Authority (CATA)"
+  website: "https://canntran.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/capeann-ma-us/capeann-ma-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

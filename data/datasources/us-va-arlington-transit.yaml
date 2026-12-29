@@ -1,0 +1,11 @@
+identifier: us-va-arlington-transit
+region: us
+provider:
+  name: Arlington Transit
+  website: "https://www.arlingtontransit.com/about/performance/#developertools"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arlingtontransit.com/shared/content/gtfs/art/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

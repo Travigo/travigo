@@ -1,0 +1,12 @@
+identifier: us-pr-prita-autoridad-de-transporte-integrado
+region: us
+provider:
+  name: "PRITA (Autoridad de Transporte Integrado)"
+  website: "https://www.ati.pr.gov"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://docs.pr.gov/files/ATI/DATOS_ABIERTOS/GTFS/PRITA_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

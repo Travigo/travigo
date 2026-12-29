@@ -1,0 +1,12 @@
+identifier: us-wa-seattle-center-monorail
+region: us
+provider:
+  name: "Seattle Center Monorail"
+  website: "https://www.seattlemonorail.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://github.com/Seattle-Monorail-Services/gtfs/raw/refs/heads/main/96_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-mi-blue-water-area-transit
+region: us
+provider:
+  name: "Blue Water Area Transit"
+  website: "https://bwbus.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/bwat_porthuron_mi_us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

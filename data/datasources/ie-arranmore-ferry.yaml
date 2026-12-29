@@ -1,0 +1,12 @@
+identifier: ie-arranmore-ferry
+region: ie
+provider:
+  name: The Arranmore Ferry
+  website: "https://thearranmoreferry.com"
+  attributiontext: "Timetable data © The Arranmore Ferry"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.thearranmoreferry.com/gtfs/the-arranmore-ferry-gtfs-static.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

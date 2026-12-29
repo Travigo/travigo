@@ -1,0 +1,11 @@
+identifier: us-co-vail-transit
+region: us
+provider:
+  name: "Vail Transit"
+  website: "https://www.vail.gov/government/departments/transportation-services/bus-information"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/vailtransit-co-us/vailtransit-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

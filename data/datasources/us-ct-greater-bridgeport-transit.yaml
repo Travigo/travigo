@@ -1,0 +1,11 @@
+identifier: us-ct-greater-bridgeport-transit
+region: us
+provider:
+  name: "Greater Bridgeport Transit"
+  website: "https://www.gogbt.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/gbt-ct-us/gbt-ct-us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

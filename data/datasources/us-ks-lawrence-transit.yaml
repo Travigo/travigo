@@ -1,0 +1,12 @@
+identifier: us-ks-lawrence-transit
+region: us
+provider:
+  name: Lawrence Transit
+  website: "https://lawrencetransit.org/data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/lawrence_transit_lawrence_ks_us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

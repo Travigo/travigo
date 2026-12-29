@@ -1,0 +1,11 @@
+identifier: us-ca-glendora-transit
+region: us
+provider:
+  name: "Glendora Transportation Division"
+  website: "https://www.cityofglendora.gov/Services/Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.cityofglendora.gov/files/assets/city/v/3/recreation-amp-human-services/transportation/documents/gtfs-6-2025.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

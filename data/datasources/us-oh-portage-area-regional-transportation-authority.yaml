@@ -1,0 +1,11 @@
+identifier: us-oh-portage-area-regional-transportation-authority
+region: us
+provider:
+  name: "Portage Area Regional Transportation Authority (PARTA)"
+  website: "https://www.partaonline.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/parta/passioTransit/gtfs/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

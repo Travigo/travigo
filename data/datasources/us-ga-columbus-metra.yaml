@@ -1,0 +1,12 @@
+identifier: us-ga-columbus-metra
+region: us
+provider:
+  name: "Columbus METRA"
+  website: "https://www.columbusga.gov/metra"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metracolumbus.com/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

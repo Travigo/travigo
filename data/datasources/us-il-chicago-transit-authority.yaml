@@ -1,0 +1,12 @@
+identifier: us-il-chicago-transit-authority
+region: us
+provider:
+  name: "Chicago Transit Authority"
+  website: https://www.transitchicago.com/developers/
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.transitchicago.com/downloads/sch_data/google_transit.zip"
+  datasetsize: large
+  commercialrestricted: true
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

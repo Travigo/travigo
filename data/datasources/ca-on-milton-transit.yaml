@@ -1,0 +1,12 @@
+identifier: ca-on-milton-transit
+region: ca
+provider:
+  name: Milton Transit
+  website: "https://www.milton.ca/milton-transit/"
+  attributiontext: "Contains information licensed under the Open Government Licence – Milton."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metrolinx.tmix.se/gtfs/gtfs-milton.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

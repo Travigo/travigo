@@ -1,0 +1,26 @@
+identifier: us-md-mta
+region: us
+provider:
+  name: Maryland Transit Administration
+  website: "https://www.mta.maryland.gov/developer-resources"
+datasets:
+- identifier: local-bus-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feeds.mta.maryland.gov/gtfs/local-bus"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: commuter-bus-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feeds.mta.maryland.gov/gtfs/commuter-bus"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: light-rail-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feeds.mta.maryland.gov/gtfs/light-rail"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: metro-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feeds.mta.maryland.gov/gtfs/metro"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

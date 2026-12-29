@@ -1,0 +1,11 @@
+identifier: ca-mb-winnipeg-transit
+region: ca
+provider:
+  name: Winnipeg Transit
+  website: "https://api.winnipegtransit.com/home/licence"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.winnipegtransit.com/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

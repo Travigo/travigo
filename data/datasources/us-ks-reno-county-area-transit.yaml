@@ -1,0 +1,12 @@
+identifier: us-ks-reno-county-area-transit
+region: us
+provider:
+  name: "Reno County Area Transit"
+  website: "https://www.renocountyks.gov/Reno-County-Area-Transit-RCAT"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/7706/rcatgtfsfeed.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

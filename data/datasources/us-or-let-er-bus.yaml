@@ -1,0 +1,11 @@
+identifier: us-or-let-er-bus
+region: us
+provider:
+  name: "Let'er Bus"
+  website: "https://pendleton.or.us/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oregon-gtfs.trilliumtransit.com/gtfs_data/pendleton-or-us/pendleton-or-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-sc-greenlink
+region: us
+provider:
+  name: "Greenlink"
+  website: "http://ridegreenlink.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.greenlink.cadavl.com/GTA/GTFS/GTFS_GTA.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

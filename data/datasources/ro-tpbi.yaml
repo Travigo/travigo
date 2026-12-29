@@ -1,0 +1,13 @@
+identifier: ro-tpbi
+region: ro
+provider:
+  name: TPBI
+  website: "https://gtfs.tpbi.ro/regional/"
+  attributiontext: "Data source: TPBI (Transport Public București-Ilfov)"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.tpbi.ro/regional/BUCHAREST-REGION.zip"
+  commercialrestricted: true
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,13 @@
+identifier: us-co-avon-transit
+region: us
+provider:
+  name: "Avon Transit"
+  website: "https://www.avon.org/2038/Mobility"
+  attributiontext: "Avon Transit, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted from GTFS"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.avon.org/DocumentCenter/View/25051/TownOfAvon_gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

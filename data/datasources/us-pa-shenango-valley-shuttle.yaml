@@ -1,0 +1,12 @@
+identifier: us-pa-shenango-valley-shuttle
+region: us
+provider:
+  name: "Shenango Valley Shuttle Service"
+  website: "http://www.mcrcog.com/index.php/site/svss"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://svss.availtec.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

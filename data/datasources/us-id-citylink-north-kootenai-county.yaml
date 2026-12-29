@@ -1,0 +1,12 @@
+identifier: us-id-citylink-north-kootenai-county
+region: us
+provider:
+  name: "Citylink North (Kootenai County)"
+  website: "https://www.kcgov.us/486/Transit-Services"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/kootenai/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

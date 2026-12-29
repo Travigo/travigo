@@ -1,0 +1,11 @@
+identifier: us-wa-people-for-people
+region: us
+provider:
+  name: "People for People (Community Connector)"
+  website: "https://www.pfp.org/pfp/Transportation/Schedules.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/pfp-wa-us/pfp-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-wy-start-bus
+region: us
+provider:
+  name: "Southern Teton Area Rapid Transit (START Bus)"
+  website: "http://www.startbus.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.start.cadavl.com/START/GTFS/GTFS_START.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

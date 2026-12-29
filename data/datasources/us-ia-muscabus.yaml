@@ -1,0 +1,11 @@
+identifier: us-ia-muscabus
+region: us
+provider:
+  name: "MuscaBus"
+  website: "https://www.muscatineiowa.gov/75/Public-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/muscabus-ia-us/muscabus-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

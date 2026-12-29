@@ -1,0 +1,12 @@
+identifier: us-tn-kingsport-transit
+region: us
+provider:
+  name: "City of Kingsport"
+  website: "https://kingsporttransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.transloc.com/gtfs/kats.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

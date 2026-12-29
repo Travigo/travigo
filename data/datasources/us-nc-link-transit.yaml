@@ -1,0 +1,11 @@
+identifier: us-nc-link-transit
+region: us
+provider:
+  name: "Link Transit"
+  website: "https://www.linktransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mylinktransit.org/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

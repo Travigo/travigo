@@ -1,0 +1,12 @@
+identifier: us-oh-sandusky-transit-system
+region: us
+provider:
+  name: "Sandusky Transit System"
+  website: "https://www.cityofsandusky.com/community/sandusky_transit_system/index.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/sandusky_google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

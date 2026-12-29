@@ -1,0 +1,12 @@
+identifier: nz-baybus
+region: nz
+provider:
+  name: Baybus
+  website: "https://www.baybus.co.nz/help-and-contact/general-transit-feed-specification"
+  attributiontext: "Bay of Plenty Regional Council, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://au-gtfs.remix.com/boprc-nz-public.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

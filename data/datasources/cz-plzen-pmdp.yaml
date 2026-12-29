@@ -1,0 +1,11 @@
+identifier: cz-plzen-pmdp
+region: cz
+provider:
+  name: "Plzeňské městské dopravní podniky"
+  website: "https://opendata.plzen.eu/public/opendata/detail/187"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://jizdnirady.pmdp.cz/jr/gtfs"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

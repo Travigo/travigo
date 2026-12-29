@@ -1,0 +1,12 @@
+identifier: us-ny-seneca-transit-system
+region: us
+provider:
+  name: "Seneca Transit System"
+  website: "https://senecatransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/senecanation/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

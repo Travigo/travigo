@@ -1,0 +1,12 @@
+identifier: us-ca-calaveras-connect
+region: us
+provider:
+  name: "Calaveras Connect"
+  website: "https://calaverasconnect.org/gtfs/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/calaveras-ca-us/calaveras-ca-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

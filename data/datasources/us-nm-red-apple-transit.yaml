@@ -1,0 +1,11 @@
+identifier: us-nm-red-apple-transit
+region: us
+provider:
+  name: "Red Apple Transit"
+  website: "https://fmtn.org/index.aspx?nid=279"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/redappletransit-nm-us/redappletransit-nm-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

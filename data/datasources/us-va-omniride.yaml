@@ -1,0 +1,15 @@
+identifier: us-va-omniride
+region: us
+provider:
+  name: "OmniRide"
+  website: "https://www.omniride.com/contact/developer-tools/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.omniride.com/sites/omniride/assets/File/gtfs-gis-files/2026-December/google_transit_12-15-26.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

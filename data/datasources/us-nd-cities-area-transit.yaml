@@ -1,0 +1,11 @@
+identifier: us-nd-cities-area-transit
+region: us
+provider:
+  name: "Cities Area Transit"
+  website: "https://www.ridecat.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/cityofgrandforks-nd-us/cityofgrandforks-nd-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-ca-humboldt-transit-authority
+region: us
+provider:
+  name: Humboldt Transit Authority
+  website: "https://hta.org/google-maps-transit-trip-planner"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://hta.optibus.co/public_api/v1/feeds/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

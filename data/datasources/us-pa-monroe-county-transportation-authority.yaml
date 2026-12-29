@@ -1,0 +1,12 @@
+identifier: us-pa-monroe-county-transportation-authority
+region: us
+provider:
+  name: "Monroe County Transportation Authority (MCTA)"
+  website: "http://www.gomcta.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ponytracker.availtec.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

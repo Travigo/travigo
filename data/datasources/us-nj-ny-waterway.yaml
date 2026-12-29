@@ -1,0 +1,12 @@
+identifier: us-nj-ny-waterway
+region: us
+provider:
+  name: "NY Waterway"
+  website: "https://www.nywaterway.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://nywaterway.connexionz.net/rtt/public/resource/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-ks-access-transportation
+region: us
+provider:
+  name: "ACCESS Transportation"
+  website: "https://sites.google.com/mydsnwk.org/access"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11352/DSNWK_Hays_KS_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

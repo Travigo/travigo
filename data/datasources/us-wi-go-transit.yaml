@@ -1,0 +1,11 @@
+identifier: us-wi-go-transit
+region: us
+provider:
+  name: "GO Transit"
+  website: "https://www.ci.oshkosh.wi.us/Transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/oshkosh-wi-us/oshkosh-wi-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

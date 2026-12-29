@@ -1,0 +1,15 @@
+identifier: us-va-brite
+region: us
+provider:
+  name: "BRITE Bus"
+  website: "https://www.britebus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/brite-va-us/brite-va-us.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

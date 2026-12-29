@@ -1,0 +1,12 @@
+identifier: us-oh-toledo-area-regional-transit-authority
+region: us
+provider:
+  name: "Toledo Area Regional Transit Authority"
+  website: "https://tarta.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/etatransit.gtfs/tarta.etaspot.net/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

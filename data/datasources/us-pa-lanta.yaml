@@ -1,0 +1,12 @@
+identifier: us-pa-lanta
+region: us
+provider:
+  name: "Lehigh and Northampton Transportation Authority (LANTA)"
+  website: "http://www.lantabus.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://realtimelanta.availtec.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

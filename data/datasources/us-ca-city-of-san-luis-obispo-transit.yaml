@@ -1,0 +1,12 @@
+identifier: us-ca-city-of-san-luis-obispo-transit
+region: us
+provider:
+  name: "City of San Luis Obispo Transit"
+  website: "https://www.slotransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://slocity.connexionz.net/rtt/public/resource/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ca-pasadena-transit
+region: us
+provider:
+  name: "Pasadena Transit"
+  website: "https://www.cityofpasadena.net/pasadena-transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rt.pasadenatransit.net/rtt/public/utility/gtfs.aspx"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

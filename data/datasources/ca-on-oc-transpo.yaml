@@ -1,0 +1,13 @@
+identifier: ca-on-oc-transpo
+region: ca
+provider:
+  name: OC Transpo
+  website: "https://www.octranspo.com/"
+  attributiontext: "Contains information licensed under the [Open Government Licence – City of Ottawa](https://ottawa.ca/en/city-hall/open-transparent-and-accountable-government/open-data/open-data-licence-version-20)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://oct-gtfs-emasagcnfmcgeham.z01.azurefd.net/public-access/GTFSExport.zip"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

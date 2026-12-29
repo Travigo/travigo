@@ -1,0 +1,11 @@
+identifier: it-trenord
+region: it
+provider:
+  name: "Trenord"
+  website: "https://www.dati.lombardia.it/Mobilit-e-trasporti/Orario-Ferroviario-Regionale-Gtfs/3z4k-mxz9/about_data"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.dati.lombardia.it/download/3z4k-mxz9/application%2Fzip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

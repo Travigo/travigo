@@ -22,3 +22,10 @@ datasets:
   linkeddataset: us-nc-gocary-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}
+- identifier: gtfs-vehicle-positions
+  format: gtfs-realtime
+  source: https://www.gocarylive.org/GTFS/Realtime/GTFS_VehiclePositions.pb
+  linkeddataset: us-nc-gocary-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}

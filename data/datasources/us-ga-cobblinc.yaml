@@ -1,0 +1,12 @@
+identifier: us-ga-cobblinc
+region: us
+provider:
+  name: "CobbLinc"
+  website: "https://www.cobbcounty.gov/transportation/cobblinc"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://cobb.rideralerts.com/InfoPoint/GTFS-Zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

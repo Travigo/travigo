@@ -1,0 +1,12 @@
+identifier: us-tx-fort-bend-transit
+region: us
+provider:
+  name: "Fort Bend County, Texas"
+  website: "https://www.fortbendcountytx.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.fortbendcountytx.gov/sites/default/files/document-central/document-central/public-transportation-documents/FortBendGTFS.Zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ca-redondo-beach-bus
+region: us
+provider:
+  name: Redondo Beach bus services
+  website: "https://www.redondo.org/departments/community_services/transit/bus_schedules/trip_planner/gtfs_data.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://redondobeachbct.com/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

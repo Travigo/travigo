@@ -1,0 +1,12 @@
+identifier: us-ny-broome-county-transit
+region: us
+provider:
+  name: "Broome County Transit (B.C. Transit)"
+  website: "https://www.gobroomecounty.com/transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.gobroomecounty.com/sites/default/files/dept/transit/BCT_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

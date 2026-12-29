@@ -1,0 +1,12 @@
+identifier: us-mt-streamline
+region: us
+provider:
+  name: "Streamline"
+  website: "https://streamlinebus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ridestreamline.com/gtfs"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-tn-johnson-city
+region: us
+provider:
+  name: "Johnson City"
+  website: "https://www.johnsoncitytransit.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.johnsoncitytransit.org/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

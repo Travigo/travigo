@@ -1,0 +1,12 @@
+identifier: us-az-bisbee-bus
+region: us
+provider:
+  name: "Bisbee Bus"
+  website: "https://www.bisbeeaz.gov/2331/Bisbee-Bus-Program"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/11816/Bisbee_AZ_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

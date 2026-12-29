@@ -1,0 +1,11 @@
+identifier: us-ia-corridorrides
+region: us
+provider:
+  name: "CorridorRides"
+  website: "https://www.380express.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/corridorrides-ia-us/corridorrides-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

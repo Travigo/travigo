@@ -1,0 +1,11 @@
+identifier: us-sc-the-comet
+region: us
+provider:
+  name: "The Comet"
+  website: "https://catchthecometsc.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://comet.mapstrat.com/current/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

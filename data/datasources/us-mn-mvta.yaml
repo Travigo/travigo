@@ -1,0 +1,30 @@
+identifier: us-mn-mvta
+region: us
+provider:
+  name: Minnesota Valley Transit Authority
+  website: "https://www.mvta.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://srv.mvta.com/InfoPoint/GTFS-zip.ashx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://srv.mvta.com/infoPoint/GTFS-realtime.ashx?&Type=TripUpdate"
+  linkeddataset: us-mn-mvta-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://srv.mvta.com/infoPoint/GTFS-realtime.ashx?&Type=VehiclePosition"
+  linkeddataset: us-mn-mvta-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://srv.mvta.com/infoPoint/GTFS-realtime.ashx?&Type=Alert"
+  linkeddataset: us-mn-mvta-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

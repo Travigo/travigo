@@ -1,0 +1,11 @@
+identifier: us-co-teller-senior-coalition-transit
+region: us
+provider:
+  name: "Teller Senior Coalition Transit (TSC Transit)"
+  website: "https://tellerseniorcoalition.org/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/tsctransit-co-us/tsctransit-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

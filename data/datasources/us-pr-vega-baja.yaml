@@ -1,0 +1,12 @@
+identifier: us-pr-vega-baja
+region: us
+provider:
+  name: "Municipality of Vega Baja"
+  website: "https://www.vega-baja.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/16021/VegaBaja_GTFS_2026-11-23_corregido.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

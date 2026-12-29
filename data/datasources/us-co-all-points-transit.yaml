@@ -1,0 +1,11 @@
+identifier: us-co-all-points-transit
+region: us
+provider:
+  name: "All Points Transit"
+  website: "https://www.allpointstransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/allpointstransit-co-us/allpointstransit-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

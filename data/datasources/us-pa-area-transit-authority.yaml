@@ -1,0 +1,12 @@
+identifier: us-pa-area-transit-authority
+region: us
+provider:
+  name: "Area Transit Authority"
+  website: "http://www.rideata.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rideata.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

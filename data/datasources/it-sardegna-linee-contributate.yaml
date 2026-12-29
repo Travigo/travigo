@@ -1,0 +1,12 @@
+identifier: it-sardegna-linee-contributate
+region: it
+provider:
+  name: Sardegna Mobilità – linee contributate
+  website: "https://www.sardegnamobilita.it/dataset"
+  attributiontext: "Sardegna Mobilità, linee contributate, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.sardegnamobilita.it/opendata/R_SARDEGTRASP_00007_1_dati_privati.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-fl-manatee-county-area-transit
+region: us
+provider:
+  name: "Manatee County Area Transit"
+  website: "https://www.mymanatee.org/departments/mcat"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://realtimemcat.availtec.com/InfoPoint/GTFS-Zip.ashx"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

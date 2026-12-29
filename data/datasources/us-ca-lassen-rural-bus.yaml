@@ -1,0 +1,11 @@
+identifier: us-ca-lassen-rural-bus
+region: us
+provider:
+  name: "Lassen Rural Bus (LRB)"
+  website: "https://www.lassentransportation.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/lassen-ca-us/lassen-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,12 @@
+identifier: us-il-jax-mass-transit
+region: us
+provider:
+  name: "JAX Mass Transit"
+  website: "https://ridejax.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/JCMTD/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

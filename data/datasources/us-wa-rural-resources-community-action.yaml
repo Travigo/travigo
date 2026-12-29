@@ -1,0 +1,12 @@
+identifier: us-wa-rural-resources-community-action
+region: us
+provider:
+  name: "Rural Resources Community Action"
+  website: "https://ruralresources.org/program/commuter-bus/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/ruralresources-wa-us/ruralresources-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

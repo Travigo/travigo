@@ -1,0 +1,11 @@
+identifier: us-ny-steuben-county-transit
+region: us
+provider:
+  name: "Steuben County Transit"
+  website: "https://ridesteuben.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Steuben_County_Transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

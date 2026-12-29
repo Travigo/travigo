@@ -1,0 +1,11 @@
+identifier: us-in-valparaiso-transit
+region: us
+provider:
+  name: "Valparaiso Transit"
+  website: "https://www.ci.valparaiso.in.us/488/Valparaiso-Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/valpotransit-chi-us/valpotransit-chi-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

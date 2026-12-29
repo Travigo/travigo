@@ -1,0 +1,12 @@
+identifier: us-mn-mankato-transit-system
+region: us
+provider:
+  name: "Mankato Transit System"
+  website: "https://www.mankatomn.gov/residents/mankato-transit-system"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://content.mankatomn.gov/transit/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,17 @@
+identifier: es-crtm
+region: es
+provider:
+  name: "Consorcio Regional de Transportes de Madrid"
+  website: "https://datos.crtm.es/"
+  attributiontext: >-
+    Powered by CRTM (datos elaborados). [CRTM](https://www.crtm.es/)
+datasets:
+- identifier: light-rail-gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.arcgis.com/sharing/rest/content/items/aaed26cc0ff64b0c947ac0bc3e033196/data"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

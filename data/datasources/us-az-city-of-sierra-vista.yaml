@@ -1,0 +1,12 @@
+identifier: us-az-city-of-sierra-vista
+region: us
+provider:
+  name: "City of Sierra Vista"
+  website: "https://www.sierravistaaz.gov/our-city/bus-service"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/12009/VistaTransit_AZ_GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

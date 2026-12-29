@@ -1,0 +1,11 @@
+identifier: us-ny-nfta-metro-bus
+region: us
+provider:
+  name: "NFTA Metro Bus"
+  website: https://metro.nfta.com/developer
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metro.nfta.com/__googletransit/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

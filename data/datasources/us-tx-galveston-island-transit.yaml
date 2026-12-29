@@ -1,0 +1,12 @@
+identifier: us-tx-galveston-island-transit
+region: us
+provider:
+  name: "Galveston Island Transit"
+  website: "https://www.galvestontx.gov/393/Transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/island_transit_us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

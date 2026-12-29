@@ -1,0 +1,12 @@
+identifier: us-me-biddeford-saco-old-orchard-beach-transit
+region: us
+provider:
+  name: "Biddeford Saco Old Orchard Beach Transit"
+  website: "https://bsoobtransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/bsoob_transit_biddeford_me_us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

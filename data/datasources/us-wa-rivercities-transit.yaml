@@ -1,0 +1,11 @@
+identifier: us-wa-rivercities-transit
+region: us
+provider:
+  name: "RiverCities Transit (RCT)"
+  website: "https://rctransit.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/rivercitiestransit-wa-us/rivercitiestransit-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

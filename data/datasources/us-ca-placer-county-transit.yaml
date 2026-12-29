@@ -1,0 +1,12 @@
+identifier: us-ca-placer-county-transit
+region: us
+provider:
+  name: "Placer County Transit"
+  website: "http://www.placer.ca.gov/Departments/Works/Transit/PCT"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feed.actionfigure.ai/placer-county-transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

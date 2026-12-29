@@ -1,0 +1,11 @@
+identifier: us-ak-inter-island-ferry
+region: us
+provider:
+  name: "Inter-Island Ferry"
+  website: "https://www.interislandferry.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/interisland-ak-us/interisland-ak-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

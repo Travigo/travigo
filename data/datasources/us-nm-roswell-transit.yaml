@@ -1,0 +1,12 @@
+identifier: us-nm-roswell-transit
+region: us
+provider:
+  name: "Roswell Transit"
+  website: "https://www.roswell-nm.gov/287/Roswell-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/13693/roswell_nm_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

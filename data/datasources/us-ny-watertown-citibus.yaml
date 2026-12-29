@@ -1,0 +1,24 @@
+identifier: us-ny-watertown-citibus
+region: us
+provider:
+  name: "Watertown Citibus"
+  website: "http://passiotech.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/watertown/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/watertown/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-ny-watertown-citibus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://passio3.com/watertown/passioTransit/gtfs/realtime/vehiclePositions"
+  linkeddataset: us-ny-watertown-citibus-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

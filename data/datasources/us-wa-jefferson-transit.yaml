@@ -1,0 +1,12 @@
+identifier: us-wa-jefferson-transit
+region: us
+provider:
+  name: Jefferson Transit Authority
+  website: "https://jeffersontransit.com/185/GTFS-Developer-Page"
+  attributiontext: "Transit scheduling, geographic, and real-time data provided by permission of Jefferson Transit Authority"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/jefferson_google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

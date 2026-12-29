@@ -1,0 +1,15 @@
+identifier: us-va-greater-lynchburg-transit
+region: us
+provider:
+  name: "Greater Lynchburg Transit Company"
+  website: "https://gltconline.com/reports-studies/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.gltc.cadavl.com/GLTC/GTFS/GTFS_GLTC.zip"
+  datasetsize: small
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true

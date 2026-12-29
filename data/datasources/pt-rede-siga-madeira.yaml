@@ -1,0 +1,11 @@
+identifier: pt-rede-siga-madeira
+region: pt
+provider:
+  name: "Rede SIGA Madeira"
+  website: "https://siga.madeira.gov.pt/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.tiim.pt/rede-siga/rede-siga-gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

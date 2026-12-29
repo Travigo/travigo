@@ -1,0 +1,12 @@
+identifier: us-wa-pahto-public-passage
+region: us
+provider:
+  name: "Pahto Public Passage"
+  website: "https://www.pahtotransit.com/index.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/pahtopublicpassage-wa-us/pahtopublicpassage-wa-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

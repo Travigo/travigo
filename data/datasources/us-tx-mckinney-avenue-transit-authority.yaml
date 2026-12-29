@@ -1,0 +1,12 @@
+identifier: us-tx-mckinney-avenue-transit-authority
+region: us
+provider:
+  name: "McKinney Avenue Transit Authority"
+  website: "https://mata.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mata.tripshot.com/v1/gtfs/feed/public"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

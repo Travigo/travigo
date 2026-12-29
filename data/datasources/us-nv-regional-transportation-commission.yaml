@@ -1,0 +1,11 @@
+identifier: us-nv-regional-transportation-commission
+region: us
+provider:
+  name: "Regional Transportation Commission (RTC)"
+  website: "https://www.rtcwashoe.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/rtc-nv-us/rtc-nv-us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

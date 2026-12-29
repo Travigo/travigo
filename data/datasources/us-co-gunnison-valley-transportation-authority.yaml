@@ -1,0 +1,11 @@
+identifier: us-co-gunnison-valley-transportation-authority
+region: us
+provider:
+  name: "Gunnison Valley Transportation Authority (RTA)"
+  website: "https://www.gunnisonvalleyrta.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mjcaction.com/MJC_GTFS_Public/gunnisonrta_google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ia-burlington-urban-service
+region: us
+provider:
+  name: "Burlington Urban Service"
+  website: "https://www.burlingtoniowa.org/2265/Burlington-Urban-Service-BUS"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/burlington-ia-us/burlington-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

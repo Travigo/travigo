@@ -1,0 +1,12 @@
+identifier: us-fl-indian-river-transit
+region: us
+provider:
+  name: "Indian River Transit"
+  website: "https://www.ridesystems.net/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ftis.org/ftde/40104-IndianRiverTransit/gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

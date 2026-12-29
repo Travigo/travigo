@@ -1,0 +1,12 @@
+identifier: us-pa-crawford-area-transportation
+region: us
+provider:
+  name: "Crawford Area Transportation Authority"
+  website: "http://www.catabus.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://catabus.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,30 @@
+identifier: us-wa-king-county-metro
+region: us
+provider:
+  name: "King County Metro"
+  website: https://kingcounty.gov/en/dept/metro/rider-tools/mobile-and-web-apps
+  attributiontext: "Transit scheduling, geographic, and real-time data provided by permission of King County"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metro.kingcounty.gov/GTFS/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-trip-updates
+  format: gtfs-realtime
+  source: https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb
+  linkeddataset: us-wa-king-county-metro-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-vehicle-positions
+  format: gtfs-realtime
+  source: https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb
+  linkeddataset: us-wa-king-county-metro-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig: {locationonly: "true"}
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://s3.amazonaws.com/kcm-alerts-realtime-prod/alerts.pb
+  linkeddataset: us-wa-king-county-metro-gtfs-schedule
+  supportedobjects: {servicealerts: true}

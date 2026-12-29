@@ -1,0 +1,12 @@
+identifier: us-az-valley-metro
+region: us
+provider:
+  name: "Valley Metro"
+  website: https://www.valleymetro.org/contact/developers-resources
+  attributiontext: "City of Phoenix, Valley Metro Bus Schedule, [Open Data Commons Attribution License 1.0](https://opendatacommons.org/licenses/by/1-0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.phoenixopendata.com/dataset/3eae9a4a-98b9-40c8-8df7-8c00c1756235/resource/28ccc0a5-49c8-495c-b91f-193de5ce2cb7/download/googletransit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-ny-nice-bus
+region: us
+provider:
+  name: "Nassau Inter-County Express"
+  website: "https://www.gonicebus.com/opendata-item"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.nicebus.com/NICE/media/nicebus-gtfs/NICE_GTFS.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

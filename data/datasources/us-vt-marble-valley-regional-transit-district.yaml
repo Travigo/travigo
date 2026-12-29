@@ -1,0 +1,11 @@
+identifier: us-vt-marble-valley-regional-transit-district
+region: us
+provider:
+  name: "Marble Valley Regional Transit District (MVRTD)"
+  website: "https://www.thebus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/thebus-vt-us/thebus-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

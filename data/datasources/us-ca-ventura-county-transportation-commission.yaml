@@ -1,0 +1,12 @@
+identifier: us-ca-ventura-county-transportation-commission
+region: us
+provider:
+  name: "Ventura County Transportation Commission"
+  website: "https://www.goventura.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.goventura.org/wp-content/uploads/2026/02/20260213-GMV_Schedule.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

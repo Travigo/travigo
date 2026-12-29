@@ -1,0 +1,23 @@
+identifier: us-ky-lextran
+region: us
+provider:
+  name: Lextran
+  website: "https://lextran.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mystop.lextran.com/InfoPoint/gtfs-zip.ashx"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://mystop.lextran.com/InfoPoint/GTFS-Realtime.ashx?Type=Alert"
+  linkeddataset: us-ky-lextran-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://mystop.lextran.com/InfoPoint/GTFS-Realtime.ashx?Type=TripUpdate"
+  linkeddataset: us-ky-lextran-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

@@ -1,0 +1,12 @@
+identifier: us-mi-lake-erie-transit
+region: us
+provider:
+  name: "Lake Erie Transit"
+  website: "https://www.lakeerietransit.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.lakeerietransit.com/gtfs/lake-erie-transit-gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

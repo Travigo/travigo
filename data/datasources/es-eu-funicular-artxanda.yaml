@@ -1,0 +1,15 @@
+identifier: es-eu-funicular-artxanda
+region: es
+provider:
+  name: Funicular de Artxanda
+  website: "https://data.ctb.eus/en/dataset/horarios-funicular-artxanda"
+  attributiontext: >-
+    Consorcio de Transportes de Bizkaia, [Funicular de Artxanda](https://data.ctb.eus/en/dataset/horarios-funicular-artxanda),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    GTFS file last modified 2026-01-13.
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://ctb-gtfs.s3.eu-south-2.amazonaws.com/funicularartxanda.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

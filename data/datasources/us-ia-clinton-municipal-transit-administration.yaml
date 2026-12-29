@@ -1,0 +1,11 @@
+identifier: us-ia-clinton-municipal-transit-administration
+region: us
+provider:
+  name: "Clinton Municipal Transit Administration (Clinton MTA)"
+  website: "https://www.cityofclintoniowa.gov/215/MTA-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/clintonmta-ia-us/clintonmta-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

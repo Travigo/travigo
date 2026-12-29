@@ -1,0 +1,11 @@
+identifier: us-ca-kern-transit
+region: us
+provider:
+  name: Kern Transit
+  website: "https://kerntransit.org/developers-gtfs/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/kerncounty-ca-us/kerncounty-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

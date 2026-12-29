@@ -3,6 +3,7 @@ region: us
 provider:
   name: "Capital District Transportation Authority"
   website: https://www.cdta.org/
+  attributiontext: Data provided by Capital District Transportation Authority (CDTA).
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

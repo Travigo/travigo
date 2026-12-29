@@ -1,0 +1,12 @@
+identifier: us-nc-part
+region: us
+provider:
+  name: "Piedmont Authority for Regional Transportation"
+  website: "https://www.partnc.org/393/PART-GTFS-Exchange"
+  attributiontext: "[Piedmont Authority for Regional Transportation](https://www.partnc.org/393/PART-GTFS-Exchange), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/5137/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

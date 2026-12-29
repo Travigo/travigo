@@ -1,0 +1,11 @@
+identifier: hu-pecs-biokom
+region: hu
+provider:
+  name: "BIOKOM – Pécs"
+  website: "https://mobilitas.biokom.hu/herewego"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mobilitas.biokom.hu/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-hi-kauai-bus
+region: us
+provider:
+  name: The Kauai Bus
+  website: "https://www.kauai.gov/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://thekauaibus.com/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

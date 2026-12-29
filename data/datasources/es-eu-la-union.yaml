@@ -6,6 +6,7 @@ provider:
   attributiontext: >-
     Consorcio de Transportes de Bizkaia, [La Unión](https://data.ctb.eus/en/dataset/horarios-la-union-bilbao-vitoria-por-autopista),
     [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    GTFS file last modified 2024-10-24.
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

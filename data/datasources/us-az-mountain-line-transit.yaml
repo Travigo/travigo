@@ -1,0 +1,11 @@
+identifier: us-az-mountain-line-transit
+region: us
+provider:
+  name: "Mountain Line Transit"
+  website: "https://www.mountainline.az.gov/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://mountainline.syncromatics.com/gtfs"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

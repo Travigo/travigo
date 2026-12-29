@@ -1,0 +1,11 @@
+identifier: us-ok-citylink-edmond
+region: us
+provider:
+  name: "Citylink Edmond"
+  website: "https://www.edmondok.gov/205/Citylink-Edmond"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.edmondok.gov/DocumentCenter/View/9799/GTFS-1"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

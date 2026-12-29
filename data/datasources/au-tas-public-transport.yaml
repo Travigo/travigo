@@ -1,0 +1,12 @@
+identifier: au-tas-public-transport
+region: au
+provider:
+  name: Public Transport Tasmania
+  website: "https://www.transport.tas.gov.au/public_transport/gtfs-data"
+  attributiontext: "Public Transport Tasmania, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.transport.tas.gov.au/__data/assets/file/0011/557615/tas_gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

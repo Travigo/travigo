@@ -1,0 +1,12 @@
+identifier: us-ca-west-hollywood-transit
+region: us
+provider:
+  name: "West Hollywood"
+  website: "https://go.weho.org/GTFS"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://cityofwesthollywood.tripshot.com/v2/gtfs.zip?regionId=CA558DDC-D7F2-4B48-9CAC-DEEA1134F820"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

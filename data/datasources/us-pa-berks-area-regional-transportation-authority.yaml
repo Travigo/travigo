@@ -1,0 +1,11 @@
+identifier: us-pa-berks-area-regional-transportation-authority
+region: us
+provider:
+  name: "Berks Area Regional Transportation Authority (BARTA)"
+  website: "https://www.bartabus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://busfinder.bartabus.com/InfoPoint/gtfs-zip.ashx"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-wi-janesville-transit-system
+region: us
+provider:
+  name: "Janesville Transit System"
+  website: "https://www.ci.janesville.wi.us/index.aspx?page=124"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/jts-wi-us/jts-wi-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

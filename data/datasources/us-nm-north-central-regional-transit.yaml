@@ -1,0 +1,12 @@
+identifier: us-nm-north-central-regional-transit
+region: us
+provider:
+  name: "North Central Regional Transit District"
+  website: "http://www.ncrtd.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://bluebustracker.availtec.com/InfoPoint/GTFS-Zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

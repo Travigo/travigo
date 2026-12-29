@@ -1,0 +1,12 @@
+identifier: us-tn-cleveland-urban-area-transit-system
+region: us
+provider:
+  name: "Cleveland Urban Area Transit System"
+  website: "https://sethratransit.org/cuats-routes"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/cuats/passioTransit/gtfs/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

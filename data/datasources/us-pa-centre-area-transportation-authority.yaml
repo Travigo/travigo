@@ -1,0 +1,12 @@
+identifier: us-pa-centre-area-transportation-authority
+region: us
+provider:
+  name: "Centre Area Transportation Authority (CATABUS)"
+  website: "http://www.catabus.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://catabus.com/wp-content/uploads/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

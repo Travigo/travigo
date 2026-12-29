@@ -1,0 +1,11 @@
+identifier: us-ca-commerce-municipal-bus-lines
+region: us
+provider:
+  name: "Commerce Municipal Bus Lines"
+  website: "https://www.ci.commerce.ca.us/city-hall/transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://citycommbus.com/gtfs"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

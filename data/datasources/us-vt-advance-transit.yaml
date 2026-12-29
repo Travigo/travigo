@@ -1,0 +1,11 @@
+identifier: us-vt-advance-transit
+region: us
+provider:
+  name: Advance Transit
+  website: "https://advancetransit.com/about/open-data/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/advancetransit-vt-us/advancetransit-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

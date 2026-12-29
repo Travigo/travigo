@@ -1,0 +1,11 @@
+identifier: us-mi-detroit-ddot
+region: us
+provider:
+  name: Detroit Department of Transportation
+  website: "https://detroitmi.gov/departments/detroit-department-transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.detroitmi.gov/Portals/0/docs/deptoftransportation/pdfs/ddot_gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

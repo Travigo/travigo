@@ -15,3 +15,9 @@ datasets:
   linkeddataset: us-ca-santa-barbara-mtd-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://bustracker.sbmtd.gov/gtfsrt/alerts
+  linkeddataset: us-ca-santa-barbara-mtd-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

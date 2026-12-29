@@ -1,0 +1,12 @@
+identifier: us-pa-altoona-metro
+region: us
+provider:
+  name: "Altoona Metro Transit"
+  website: "http://www.amtran.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://amtran.rideralerts.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

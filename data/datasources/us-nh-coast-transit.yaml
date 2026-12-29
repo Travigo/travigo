@@ -1,0 +1,12 @@
+identifier: us-nh-coast-transit
+region: us
+provider:
+  name: "Cooperative Alliance For Seacoast Transportation"
+  website: "https://coastbus.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://coastbus.org/sites/default/files/google_transit/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

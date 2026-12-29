@@ -1,0 +1,12 @@
+identifier: us-in-gary-public-transportation
+region: us
+provider:
+  name: "Gary Public Transportation Corporation"
+  website: "https://www.gptcbus.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gptc-gtfs.s3.us-east-2.amazonaws.com/gptc_gtfs.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-vt-tri-valley-transit
+region: us
+provider:
+  name: "Tri-Valley Transit"
+  website: "https://www.trivalleytransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/trivalleytransit-vt-us/trivalleytransit-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

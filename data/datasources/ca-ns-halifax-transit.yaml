@@ -1,9 +1,9 @@
 identifier: ca-ns-halifax-transit
 region: ca
 provider:
-  name: "Halifax Transit"
-  website: "https://data-hrm.hub.arcgis.com/pages/open-data-downloads#halifax_transit"
-  attributiontext: "Contains information licenced under the Open Government Licence—Halifax."
+  name: Halifax Transit
+  website: "https://www.halifax.ca/"
+  attributiontext: "Contains information licensed under the [Open Government Licence — Halifax](https://data-hrm.hub.arcgis.com/pages/open-data-licence)."
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

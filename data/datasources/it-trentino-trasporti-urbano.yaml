@@ -1,0 +1,14 @@
+identifier: it-trentino-trasporti-urbano
+region: it
+provider:
+  name: Trentino Trasporti – urbano
+  website: https://www.trentinotrasporti.it/
+  attributiontext: >-
+    [Trentino Trasporti / Provincia Autonoma di Trento](https://dati.trentino.it/dataset/trasporti-pubblici-del-trentino-formato-gtfs),
+    [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: https://www.trentinotrasporti.it/opendata/google_transit_urbano_tte.zip
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

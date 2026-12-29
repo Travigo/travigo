@@ -15,6 +15,9 @@ provider:
     [Owariasahi City](https://www.city.owariasahi.lg.jp/) and
     [Narita City](https://www.city.narita.chiba.jp/) and
     [Komono Town](https://www2.town.komono.mie.jp/site/koukyoukoutsuu/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    Includes [Nagasaki Prefectural Bus](https://www.keneibus.jp/local/OpenData), CC BY 4.0.
+    Adapted from [Kakegawa City](https://www.city.kakegawa.shizuoka.jp/gyosei/docs/383694.html)
+    and [Tsukuba City](https://www.city.tsukuba.lg.jp/kurashi/kotsu/bus/1001471.html).
 datasets:
 
 # 上松町 — 上松町公共交通 (CC0 1.0)
@@ -896,6 +899,20 @@ datasets:
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
+# 掛川市 — 桜木、居尻、倉真、東山、粟本線、市街地循環線南回り、市街地循環線北回り (CC-BY)
+- identifier: schedule-kakegawacity-kakegawa6
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kakegawacity/feeds/kakegawa6/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 掛川市 — 掛川大須賀線 (CC-BY)
+- identifier: schedule-kakegawacity-kakegawaosuka
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/kakegawacity/feeds/kakegawaosuka/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
 # 加古川市 — かこバス/かこバスミニ (CC BY 2.1 JP)
 - identifier: schedule-kakogawacity-kakobuskakobusmini
   format: gtfs-schedule
@@ -1060,6 +1077,13 @@ datasets:
 - identifier: schedule-kawagoetown-fureaibus
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/kawagoetown/feeds/fureaibus/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# 長崎県営バス — 長崎県営バス (CC BY 4.0)
+- identifier: schedule-nagasaki-kenei-bus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/keneibus/feeds/nagasaki-kenei-bus/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 
@@ -3734,6 +3758,13 @@ datasets:
 - identifier: schedule-tsugarucity-tsugarucity-localtransportation
   format: gtfs-schedule
   source: "https://api.gtfs-data.jp/v2/organizations/tsugarucity/feeds/tsugarucity_localtransportation/files/feed.zip?rid=current"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+
+# つくば市 — つくバス (CC BY 4.0)
+- identifier: schedule-tsukubacity-tsukubus
+  format: gtfs-schedule
+  source: "https://api.gtfs-data.jp/v2/organizations/tsukubacity/feeds/TSUKUBUS/files/feed.zip?rid=current"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
 

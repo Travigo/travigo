@@ -1,0 +1,11 @@
+identifier: us-co-san-miguel-county
+region: us
+provider:
+  name: "San Miguel County"
+  website: "https://townofmountainvillage.com/getting-around/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/sanmiguelcounty-co-us/sanmiguelcounty-co-us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

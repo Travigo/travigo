@@ -1,0 +1,11 @@
+identifier: us-ia-10-15-transit
+region: us
+provider:
+  name: "10-15 Transit"
+  website: "https://www.1015transit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/10-15transit-ia-us/10-15transit-ia-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

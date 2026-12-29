@@ -1,0 +1,12 @@
+identifier: us-ca-tahoe-area-regional-transit
+region: us
+provider:
+  name: "Tahoe Area Regional Transit (TART)"
+  website: "http://www.placer.ca.gov/Departments/Works/Transit/TART.aspx"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://feed.actionfigure.ai/tahoe-area-regional-transit.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

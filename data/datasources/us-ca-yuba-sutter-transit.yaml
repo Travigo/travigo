@@ -1,0 +1,17 @@
+identifier: us-ca-yuba-sutter-transit
+region: us
+provider:
+  name: Yuba-Sutter Transit
+  website: "https://www.yubasuttertransit.com/general-transit-feed-specification-gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://passio3.com/yubasutter/passioTransit/gtfs/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://passio3.com/yubasutter/passioTransit/gtfs/realtime/tripUpdates"
+  linkeddataset: us-ca-yuba-sutter-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}

@@ -1,0 +1,12 @@
+identifier: us-fl-starmetro
+region: us
+provider:
+  name: "StarMetro"
+  website: "http://www.talgov.com/starmetro"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.talgov.com/Uploads/Public/documents/starmetro/GTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

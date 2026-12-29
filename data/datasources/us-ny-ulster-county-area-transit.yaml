@@ -1,0 +1,11 @@
+identifier: us-ny-ulster-county-area-transit
+region: us
+provider:
+  name: "Ulster County Area Transit"
+  website: "https://ulstercountyny.gov/ucat/bus-schedules"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/UCAT_Ulster_County_Area_Transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

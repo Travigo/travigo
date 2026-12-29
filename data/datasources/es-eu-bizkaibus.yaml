@@ -6,6 +6,7 @@ provider:
   attributiontext: >-
     Consorcio de Transportes de Bizkaia, [Bizkaibus](https://data.ctb.eus/en/dataset/horarios-lineas-bizkaibus),
     [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    GTFS file last modified 2026-12-23.
 datasets:
 - identifier: gtfs-schedule
   format: gtfs-schedule

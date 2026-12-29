@@ -1,0 +1,11 @@
+identifier: us-wa-pierce-county-ferries
+region: us
+provider:
+  name: Pierce County Ferries
+  website: "https://www.piercecountywa.gov/9046/Developer-Tools"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://hbwest.connexionz.net/rtt/public/resource/gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

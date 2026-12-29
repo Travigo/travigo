@@ -1,0 +1,11 @@
+identifier: us-co-clear-creek-county-transit
+region: us
+provider:
+  name: "Clear Creek County Transit"
+  website: "https://www.clearcreekcounty.us/857/County-Bus-Transit"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/clearcreek-co-us/clearcreek-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

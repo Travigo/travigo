@@ -1,0 +1,12 @@
+identifier: us-ca-camarillo-area-transit
+region: us
+provider:
+  name: "Camarillo Area Transit"
+  website: "https://www.cityofcamarillo.org/residents/public_transportation/camarillo_area_transit.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/camarillo-ca-us/camarillo-ca-us.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

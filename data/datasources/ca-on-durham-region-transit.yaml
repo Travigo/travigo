@@ -1,0 +1,11 @@
+identifier: ca-on-durham-region-transit
+region: ca
+provider:
+  name: Durham Region Transit
+  website: "https://www.durhamregiontransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://maps.durham.ca/OpenDataGTFS/GTFS_Durham_TXT.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

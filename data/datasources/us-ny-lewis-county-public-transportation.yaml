@@ -1,0 +1,11 @@
+identifier: us-ny-lewis-county-public-transportation
+region: us
+provider:
+  name: "Lewis County Public Transportation"
+  website: "https://www.lewiscounty.org/departments/public-transportation/public-transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Lewis_County.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

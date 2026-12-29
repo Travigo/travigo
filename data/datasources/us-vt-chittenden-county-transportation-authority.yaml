@@ -1,0 +1,11 @@
+identifier: us-vt-chittenden-county-transportation-authority
+region: us
+provider:
+  name: "Chittenden County Transportation Authority (CCTA)"
+  website: "https://sstarides.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/ccta-vt-us/ccta-vt-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

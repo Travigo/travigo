@@ -1,0 +1,12 @@
+identifier: ca-on-cornwall-transit
+region: ca
+provider:
+  name: Cornwall Transit
+  website: "https://www.cornwall.ca/en/government-council/transit/"
+  attributiontext: "Contains information licensed under the [Open Government Licence – City of Cornwall](https://www.cornwall.ca/media/5i0aznnd/city-of-cornwall-open-government-licence.pdf)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://metrolinx.tmix.se/gtfs/gtfs-cornwall.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

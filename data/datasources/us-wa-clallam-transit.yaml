@@ -1,0 +1,11 @@
+identifier: us-wa-clallam-transit
+region: us
+provider:
+  name: "Clallam Transit System"
+  website: "https://www.clallamtransit.com/gtfs"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://irp.cdn-website.com/0eaf265e/files/uploaded/clallam_transit_gtfs.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

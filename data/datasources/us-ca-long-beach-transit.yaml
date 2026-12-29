@@ -1,0 +1,18 @@
+identifier: us-ca-long-beach-transit
+region: us
+provider:
+  name: Long Beach Transit
+  website: "https://ridelbt.com/gtfs-feed/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/14866/google_transit.zip"
+  refreshinterval: 24h
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://gtfs-rt.lbt.vontascloud.com/TMGTFSRealTimeWebService/Alert/Alerts.pb"
+  linkeddataset: us-ca-long-beach-transit-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

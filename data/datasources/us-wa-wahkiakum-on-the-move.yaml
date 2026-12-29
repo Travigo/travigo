@@ -1,0 +1,11 @@
+identifier: us-wa-wahkiakum-on-the-move
+region: us
+provider:
+  name: "Wahkiakum on the Move"
+  website: "https://www.co.wahkiakum.wa.us/240/General-Services"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/wotm-wa-us/wotm-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

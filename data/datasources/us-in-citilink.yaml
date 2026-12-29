@@ -1,0 +1,11 @@
+identifier: us-in-citilink
+region: us
+provider:
+  name: "Citilink"
+  website: "https://www.fwcitilink.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/citilink_fortwayne_in_us.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

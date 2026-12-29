@@ -10,3 +10,9 @@ datasets:
   source: "https://passio3.com/ncstateuni/passioTransit/gtfs/google_transit.zip"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-alerts
+  format: gtfs-realtime
+  source: https://passio3.com/ncstateuni/passioTransit/gtfs/realtime/serviceAlerts
+  linkeddataset: us-nc-nc-state-university-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}

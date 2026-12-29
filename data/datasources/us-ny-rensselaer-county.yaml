@@ -1,0 +1,11 @@
+identifier: us-ny-rensselaer-county
+region: us
+provider:
+  name: "Rensselaer County (Yankee Trails)"
+  website: "https://www.yankeetrails.com"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Rensselaer_County_Yankee_Trails.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

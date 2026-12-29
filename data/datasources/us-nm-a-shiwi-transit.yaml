@@ -1,0 +1,12 @@
+identifier: us-nm-a-shiwi-transit
+region: us
+provider:
+  name: "A:Shiwi Transit"
+  website: "https://www.ashiwi.org/Transit.html"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/7763/AshiwiGTFS.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-fl-hillsborough-area-regional-transit
+region: us
+provider:
+  name: "Hillsborough Area Regional Transit (HART)"
+  website: "https://www.gohart.org"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.gohart.org/google/google_transit.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

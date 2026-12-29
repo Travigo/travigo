@@ -1,0 +1,11 @@
+identifier: us-in-bloomington-transit
+region: us
+provider:
+  name: "Bloomington Transit"
+  website: "https://bloomingtontransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/etatransit.gtfs/bloomingtontransit.etaspot.net/gtfs.zip"
+  datasetsize: medium
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

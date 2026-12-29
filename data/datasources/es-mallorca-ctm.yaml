@@ -1,0 +1,11 @@
+identifier: es-mallorca-ctm
+region: es
+provider:
+  name: "Consorci de Transports de Mallorca"
+  website: "https://www.tib.org/en/sobre-ctm/portal-de-transparencia/dades-obertes"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://www.tib.org/documents/20124/478141/ctm-mallorca-es.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

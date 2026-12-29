@@ -1,0 +1,11 @@
+identifier: us-ca-fresno-county-rural-transit-agency
+region: us
+provider:
+  name: "Fresno County Rural Transit Agency (FCRTA)"
+  website: "https://www.ruraltransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/7869/google_transit.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

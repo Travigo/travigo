@@ -1,0 +1,12 @@
+identifier: us-ca-redding-area-bus-authority
+region: us
+provider:
+  name: Redding Area Bus Authority
+  website: "https://rabaride.com/resources/about_raba/index.php"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://gtfs.remix.com/redding_area_bus_authority.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

@@ -1,0 +1,11 @@
+identifier: us-wa-makah-public-transit
+region: us
+provider:
+  name: "Makah Public Transit"
+  website: "https://makah.com/directions/transit/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/makah-wa-us/makah-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

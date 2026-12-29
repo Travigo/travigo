@@ -1,0 +1,12 @@
+identifier: us-pa-butler-transit
+region: us
+provider:
+  name: "Butler Transit Authority"
+  website: "http://www.butlertransitauthority.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://butlerivl.availtec.com/InfoPoint/gtfs-zip.ashx"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

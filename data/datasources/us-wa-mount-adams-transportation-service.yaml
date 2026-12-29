@@ -1,0 +1,11 @@
+identifier: us-wa-mount-adams-transportation-service
+region: us
+provider:
+  name: "Mount Adams Transportation Service"
+  website: "https://www.klickitatcounty.org/363/Mount-Adams-Transportation-Service-MATS"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/mountadams-wa-us/mountadams-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

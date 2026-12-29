@@ -1,0 +1,11 @@
+identifier: us-tn-franklin-transit-authority
+region: us
+provider:
+  name: "Franklin Transit Authority"
+  website: "https://franklintransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/tma-tn-us/tma-tn-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

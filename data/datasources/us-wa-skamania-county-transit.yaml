@@ -1,0 +1,11 @@
+identifier: us-wa-skamania-county-transit
+region: us
+provider:
+  name: "Skamania County Transit"
+  website: "https://www.skamaniacounty.org/departments-offices/senior-services/services/public-transportation"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/skamaniacounty-wa-us/skamaniacounty-wa-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

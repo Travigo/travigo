@@ -1,0 +1,12 @@
+identifier: us-ny-chemung-county-c-tran
+region: us
+provider:
+  name: "Chemung County (C-TRAN)"
+  website: "https://ridectran.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://s3.amazonaws.com/datatools-511ny/public/Chemung_C_TRAN.zip"
+  refreshinterval: 24h
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

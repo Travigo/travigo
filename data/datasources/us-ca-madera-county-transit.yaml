@@ -1,0 +1,11 @@
+identifier: us-ca-madera-county-transit
+region: us
+provider:
+  name: "Madera County Transit"
+  website: "https://mcctransit.com/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/maderactc-ca-us/maderactc-ca-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}

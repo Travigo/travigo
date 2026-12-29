@@ -1,0 +1,11 @@
+identifier: us-co-roadrunnertransit
+region: us
+provider:
+  name: "RoadrunnerTransit"
+  website: "https://roadrunnertransit.org/"
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.trilliumtransit.com/gtfs/roadrunnertransit-co-us/roadrunnertransit-co-us.zip"
+  datasetsize: small
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
