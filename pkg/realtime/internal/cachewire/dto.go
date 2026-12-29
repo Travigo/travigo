@@ -7,7 +7,7 @@ import "github.com/travigo/travigo/pkg/ctdf"
 //msgp:shim ctdf.AccessibilityStatus as:string using:string/ctdf.AccessibilityStatus
 //msgp:shim ctdf.AccessibilityPathwayMode as:string using:string/ctdf.AccessibilityPathwayMode
 //msgp:shim ctdf.TransportType as:string using:string/ctdf.TransportType
-//msgp:tuple RailStop DataSource Location Accessibility Pathway Association Platform Entrance DarwinIdentity StopServices StopService ServiceRoute
+//msgp:tuple RailStop DataSource Location Accessibility Pathway Association Platform Entrance DarwinIdentity StopServices StopService ServiceRoute StopAccess AssistanceDay AssistanceTimeband
 
 // RailStop preserves the JSON-visible fields of a BSON-backed CTDF stop.
 // A populated Services relation follows the v1 tuple as a v2 suffix.
@@ -60,6 +60,7 @@ type Location struct {
 }
 
 // Match CTDF field names and types so conversion cannot omit a field.
+// Fields marked msg:"-" travel in the optional StopAccess suffix.
 type Accessibility struct {
 	MobilityImpairedAccess          ctdf.AccessibilityStatus
 	WheelchairAccess                ctdf.AccessibilityStatus
@@ -72,6 +73,9 @@ type Accessibility struct {
 	Hoist                           ctdf.AccessibilityStatus
 	AssistanceAvailable             ctdf.AccessibilityStatus
 	AssistanceAvailabilityCondition string
+	AssistanceTimes                 []ctdf.AssistanceDay `msg:"-"`
+	AssistanceOperatorRef           string               `msg:"-"`
+	AssistanceBookingPhoneNumber    string               `msg:"-"`
 	AssistanceRequired              string
 	AssistedBoardingLocation        string
 	AudioInformation                ctdf.AccessibilityStatus
@@ -82,6 +86,10 @@ type Accessibility struct {
 	LargePrintInformation           ctdf.AccessibilityStatus
 	GuideDogsAllowed                ctdf.AccessibilityStatus
 	AutomaticDoors                  ctdf.AccessibilityStatus
+	HighFloor                       ctdf.AccessibilityStatus `msg:"-"`
+	HoistOperatingRadius            string                   `msg:"-"`
+	RampBearingCapacity             string                   `msg:"-"`
+	SuitableFor                     []string                 `msg:"-"`
 	WheelchairAreas                 *int
 	WheelchairBookingRequired       *bool
 	NumberOfSteps                   *int
@@ -152,3 +160,27 @@ type StopService struct {
 	IdentifiersSet, RoutesSet, OverridesSet                        bool
 }
 type ServiceRoute struct{ Origin, Destination, Description string }
+
+// StopAccess is appended only for rail stops that use the new stop fields.
+// Keep the existing Accessibility tuple and its 31 fields byte-compatible.
+type StopAccess struct {
+	AssistanceTimes              []AssistanceDay
+	AssistanceOperatorRef        string
+	AssistanceBookingPhoneNumber string
+	HighFloor                    ctdf.AccessibilityStatus
+	HoistOperatingRadius         string
+	RampBearingCapacity          string
+	SuitableFor                  []string
+}
+
+type AssistanceDay struct {
+	Days         []string
+	BankHolidays []string
+	Timebands    []AssistanceTimeband
+}
+
+type AssistanceTimeband struct {
+	StartTime string
+	EndTime   string
+	DayOffset *int
+}

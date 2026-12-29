@@ -24,3 +24,15 @@ entries remain. The stop payload begins with `TVRS` and Darwin binary
 identities have a `TVRI` payload after their fixed timestamp. Ordinary
 reads do not refresh or convert rail stop entries. A JSON-only rail
 worker can treat a binary entry as missing and suppress live updates.
+
+## Stops with additional accessibility details
+
+Stops without the new assistance or boarding details retain their original
+`TVRS` versions 1 and 2. With these fields, version 3 (or 4 with services)
+appends a MessagePack tuple for each non-null assessment after the stop and
+before any services. The order is the stop first, then its platforms in
+stored order. This keeps a platform report separate from the stop report.
+
+Upgrade rail readers before importing a timetable with these additional
+fields. Earlier readers cannot decode versions 3 and 4. Before rolling back,
+stop writes of these versions and let existing entries expire (90 minutes).

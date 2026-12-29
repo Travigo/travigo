@@ -155,3 +155,44 @@ func TestRailStopExpandedCoverage(t *testing.T) {
 		t.Fatal("invalid numeric accepted")
 	}
 }
+
+func TestRailStopAssessmentRoundTrip(t *testing.T) {
+	one := 1
+	for _, services := range []bool{false, true} {
+		stop := fixtureRailStop()
+		header := railStopWithAccessHeader
+		if services {
+			stop.Services = []*ctdf.Service{{PrimaryIdentifier: "service"}}
+			header = railStopWithAccessServicesHeader
+		}
+		// Keep the two assessments distinct and include a nil platform.
+		stop.Accessibility = &ctdf.AccessibilityProfile{
+			WheelchairAccess: "no", AssistanceOperatorRef: "DEMO", AssistanceBookingPhoneNumber: "01632960000",
+			AssistanceTimes: []ctdf.AssistanceDay{
+				{Days: []string{"Saturday"}, Timebands: []ctdf.AssistanceTimeband{{StartTime: "21:00:00", EndTime: "01:00:00", DayOffset: &one}}},
+				{BankHolidays: []string{"AllBankHolidays"}},
+			},
+		}
+		platform := stop.Platforms[1].Accessibility
+		platform.HighFloor = "no"
+		platform.HoistOperatingRadius = "1.23"
+		platform.RampBearingCapacity = "300"
+		platform.SuitableFor = []string{"wheelchair", "walkingFrame"}
+
+		binary, err := encodeRailStopCache(stop)
+		if err != nil || !strings.HasPrefix(binary, header) {
+			t.Fatalf("encode extended stop: %v", err)
+		}
+		want, err := json.Marshal(stop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := json.Marshal(decodeRailStopCache(binary))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("lost stop or platform details: %s (%v), want %s", got, err, want)
+		}
+		if decodeRailStopCache(binary[:len(binary)-1]) != nil {
+			t.Fatal("accepted incomplete stop details")
+		}
+	}
+}

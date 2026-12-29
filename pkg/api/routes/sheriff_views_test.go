@@ -562,3 +562,40 @@ func TestStopSearchIncludesPlannerTimezone(t *testing.T) {
 		t.Fatalf("timezone %v", got)
 	}
 }
+
+func TestStopAccessibilityDetailView(t *testing.T) {
+	zero, nextDay := 0, 1
+	stop := &ctdf.Stop{Accessibility: &ctdf.AccessibilityProfile{
+		WheelchairAccess: "no", NumberOfSteps: &zero, AssistanceAvailable: "partial",
+		AssistanceAvailabilityCondition: "Available at certain times",
+		AssistanceOperatorRef:           "DEMO", AssistanceBookingPhoneNumber: "01632960000",
+		AssistanceTimes: []ctdf.AssistanceDay{{
+			Days:      []string{"Saturday"},
+			Timebands: []ctdf.AssistanceTimeband{{StartTime: "21:00:00", EndTime: "01:00:00", DayOffset: &nextDay}},
+		}},
+		Note: "Meet at bay 2.", InformationURL: "https://example.org/access",
+	}}
+	summary := marshalSheriffMap(t, []string{"web-stop-summary"}, stop)["Accessibility"].(map[string]interface{})
+	requireKeys(t, summary, "WheelchairAccess", "AssistanceAvailable")
+	forbidKeys(t, summary, "AssistanceTimes", "AssistanceBookingPhoneNumber", "AssistanceOperatorRef", "Note", "InformationURL")
+	detail := marshalSheriffMap(t, []string{"web-stop-detail"}, stop)
+	data, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result ctdf.Stop
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	p := result.Accessibility
+	if p == nil || p.WheelchairAccess != "no" || p.StepFreeAccess != "" || p.NumberOfSteps == nil || *p.NumberOfSteps != 0 ||
+		p.AssistanceOperatorRef != "DEMO" || p.AssistanceBookingPhoneNumber != "01632960000" ||
+		p.AssistanceAvailabilityCondition != "Available at certain times" || p.Note != "Meet at bay 2." || p.InformationURL != "https://example.org/access" ||
+		len(p.AssistanceTimes) != 1 || len(p.AssistanceTimes[0].Days) != 1 || p.AssistanceTimes[0].Days[0] != "Saturday" || len(p.AssistanceTimes[0].Timebands) != 1 {
+		t.Fatalf("unexpected stop accessibility: %s", data)
+	}
+	hours := p.AssistanceTimes[0].Timebands[0]
+	if hours.StartTime != "21:00:00" || hours.EndTime != "01:00:00" || hours.DayOffset == nil || *hours.DayOffset != 1 {
+		t.Fatalf("lost overnight assistance times: %s", data)
+	}
+}

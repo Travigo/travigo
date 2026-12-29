@@ -3,6 +3,7 @@ package railutils
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -17,6 +18,8 @@ import (
 const railStopFamily = "TVRS"
 const railStopHeader = railStopFamily + "\x01"
 const railStopWithServicesHeader = railStopFamily + "\x02"
+const railStopWithAccessHeader = railStopFamily + "\x03"
+const railStopWithAccessServicesHeader = railStopFamily + "\x04"
 const missingRailStop = "N/A"
 
 func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
@@ -40,14 +43,29 @@ func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
 		}
 		w = packRailStop(&clean)
 	}
+	extended := hasStopAccessDetails(&w)
 	header := railStopHeader
-	if len(stop.Services) > 0 {
+	switch {
+	case extended && len(stop.Services) > 0:
+		header = railStopWithAccessServicesHeader
+	case extended:
+		header = railStopWithAccessHeader
+	case len(stop.Services) > 0:
 		header = railStopWithServicesHeader
 	}
 	out := append(make([]byte, 0, len(header)+w.Msgsize()), header...)
 	out, err := w.MarshalMsg(out)
 	if err != nil {
 		return "", err
+	}
+	if extended {
+		for profile := range railAssessments(&w) {
+			extra := packStopAccess(profile)
+			out, err = extra.MarshalMsg(out)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 	if len(stop.Services) > 0 {
 		v := cachewire.StopServices{Services: make([]*cachewire.StopService, len(stop.Services))}
@@ -79,19 +97,37 @@ func decodeRailStopCache(raw string) *ctdf.Stop {
 		_ = json.Unmarshal([]byte(raw), &stop)
 		return stop
 	}
-	if (!strings.HasPrefix(raw, railStopHeader) && !strings.HasPrefix(raw, railStopWithServicesHeader)) || len(raw) > cachewire.MaxPayloadBytes {
+	extended := strings.HasPrefix(raw, railStopWithAccessHeader) || strings.HasPrefix(raw, railStopWithAccessServicesHeader)
+	services := strings.HasPrefix(raw, railStopWithServicesHeader) || strings.HasPrefix(raw, railStopWithAccessServicesHeader)
+	if (!extended && !services && !strings.HasPrefix(raw, railStopHeader)) || len(raw) > cachewire.MaxPayloadBytes {
 		return nil
 	}
 	var wire cachewire.RailStop
 	remainder, err := wire.UnmarshalMsg([]byte(raw[len(railStopHeader):]))
-	if err != nil || !validRailStop(&wire) {
+	if err != nil {
+		return nil
+	}
+	if extended {
+		for profile := range railAssessments(&wire) {
+			var extra cachewire.StopAccess
+			remainder, err = extra.UnmarshalMsg(remainder)
+			if err != nil {
+				return nil
+			}
+			unpackStopAccess(profile, &extra)
+		}
+		if !hasStopAccessDetails(&wire) {
+			return nil
+		}
+	}
+	if !validRailStop(&wire) {
 		return nil
 	}
 	stop, err := unpackRailStop(&wire)
 	if err != nil {
 		return nil
 	}
-	if strings.HasPrefix(raw, railStopWithServicesHeader) {
+	if services {
 		var v cachewire.StopServices
 		remainder, err = v.UnmarshalMsg(remainder)
 		if err != nil {
@@ -315,7 +351,25 @@ func validRailStop(stop *cachewire.RailStop) bool {
 }
 
 func validRailAccessibility(profile *cachewire.Accessibility) bool {
-	return profile == nil || validRailStrings(
+	if profile == nil {
+		return true
+	}
+	if !validRailStrings(profile.SuitableFor...) {
+		return false
+	}
+	for _, day := range profile.AssistanceTimes {
+		if !validRailStrings(day.Days...) || !validRailStrings(day.BankHolidays...) {
+			return false
+		}
+		for _, band := range day.Timebands {
+			if !validRailStrings(band.StartTime, band.EndTime) {
+				return false
+			}
+		}
+	}
+	return validRailStrings(
+		profile.AssistanceOperatorRef, profile.AssistanceBookingPhoneNumber, string(profile.HighFloor),
+		profile.HoistOperatingRadius, profile.RampBearingCapacity,
 		string(profile.MobilityImpairedAccess), string(profile.WheelchairAccess), string(profile.StepFreeAccess),
 		string(profile.LiftFreeAccess), string(profile.EscalatorFreeAccess), string(profile.ServicesUsuallyAccessible),
 		string(profile.LowFloor), string(profile.Ramp), string(profile.Hoist),
@@ -410,4 +464,61 @@ func unpackStopService(w *cachewire.StopService) (*ctdf.Service, error) {
 		}
 	}
 	return s, nil
+}
+
+// An extended stop has an extra tuple per non-nil assessment, in stop then
+// platform order. The original tuples remain unchanged for older feeds.
+func railAssessments(stop *cachewire.RailStop) iter.Seq[*cachewire.Accessibility] {
+	return func(yield func(*cachewire.Accessibility) bool) {
+		if stop.Accessibility != nil && !yield(stop.Accessibility) {
+			return
+		}
+		for _, p := range stop.Platforms {
+			if p != nil && p.Accessibility != nil && !yield(p.Accessibility) {
+				return
+			}
+		}
+	}
+}
+
+func hasStopAccessDetails(stop *cachewire.RailStop) bool {
+	for a := range railAssessments(stop) {
+		if len(a.AssistanceTimes) > 0 || a.AssistanceOperatorRef != "" || a.AssistanceBookingPhoneNumber != "" ||
+			a.HighFloor != "" || a.HoistOperatingRadius != "" || a.RampBearingCapacity != "" || len(a.SuitableFor) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func packStopAccess(a *cachewire.Accessibility) cachewire.StopAccess {
+	extra := cachewire.StopAccess{
+		AssistanceOperatorRef: a.AssistanceOperatorRef, AssistanceBookingPhoneNumber: a.AssistanceBookingPhoneNumber,
+		HighFloor: a.HighFloor, HoistOperatingRadius: a.HoistOperatingRadius, RampBearingCapacity: a.RampBearingCapacity,
+		SuitableFor: a.SuitableFor,
+	}
+	for _, day := range a.AssistanceTimes {
+		d := cachewire.AssistanceDay{Days: day.Days, BankHolidays: day.BankHolidays}
+		for _, band := range day.Timebands {
+			d.Timebands = append(d.Timebands, cachewire.AssistanceTimeband(band))
+		}
+		extra.AssistanceTimes = append(extra.AssistanceTimes, d)
+	}
+	return extra
+}
+
+func unpackStopAccess(a *cachewire.Accessibility, extra *cachewire.StopAccess) {
+	a.AssistanceOperatorRef = extra.AssistanceOperatorRef
+	a.AssistanceBookingPhoneNumber = extra.AssistanceBookingPhoneNumber
+	a.HighFloor = extra.HighFloor
+	a.HoistOperatingRadius = extra.HoistOperatingRadius
+	a.RampBearingCapacity = extra.RampBearingCapacity
+	a.SuitableFor = extra.SuitableFor
+	for _, day := range extra.AssistanceTimes {
+		d := ctdf.AssistanceDay{Days: day.Days, BankHolidays: day.BankHolidays}
+		for _, band := range day.Timebands {
+			d.Timebands = append(d.Timebands, ctdf.AssistanceTimeband(band))
+		}
+		a.AssistanceTimes = append(a.AssistanceTimes, d)
+	}
 }

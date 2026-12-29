@@ -273,7 +273,7 @@ func (accessibility *StopAccessibility) ToCTDF() *ctdf.AccessibilityProfile {
 		return nil
 	}
 
-	assistanceStatus, assistanceCondition := naptanAssistanceStatus(firstNonEmptyNaptan(accessibility.AssistanceAvailability, accessibility.AssistenceService))
+	assistanceStatus, assistanceCondition := ctdf.ParseAssistanceAvailability(firstNonEmptyNaptan(accessibility.AssistanceAvailability, accessibility.AssistenceService))
 	profile := &ctdf.AccessibilityProfile{
 		MobilityImpairedAccess:          ctdf.ParseAccessibilityStatus(accessibility.MobilityImpairedAccess),
 		WheelchairAccess:                ctdf.ParseAccessibilityStatus(accessibility.WheelchairAccess),
@@ -302,18 +302,6 @@ func (accessibility *StopAccessibility) ToCTDF() *ctdf.AccessibilityProfile {
 		return nil
 	}
 	return profile
-}
-
-func naptanAssistanceStatus(value string) (ctdf.AccessibilityStatus, string) {
-	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.TrimSpace(value)))
-	switch normalized {
-	case "availableifbooked":
-		return ctdf.AccessibilityStatusYes, "Available if booked"
-	case "availableatcertaintimes":
-		return ctdf.AccessibilityStatusPartial, "Available at certain times"
-	default:
-		return ctdf.ParseAccessibilityStatus(value), ""
-	}
 }
 
 func firstNonEmptyNaptan(values ...string) string {
