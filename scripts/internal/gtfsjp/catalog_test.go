@@ -101,7 +101,7 @@ func TestReviewBeforeRegenerating(t *testing.T) {
 		{"duplicate", func(c *Catalog) { c.Body = append(c.Body, c.Body[0]) }, "other", "", "duplicate"},
 		{"realtime", func(c *Catalog) {
 			for i, f := range c.Body {
-				if f.Realtime.Trips != "" {
+				if reviewed[f.key()].coverage == paired && f.Realtime.Trips != "" {
 					c.Body[i].Realtime.Positions = ""
 					return
 				}
