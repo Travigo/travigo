@@ -412,7 +412,7 @@ func encodeFullDetails(stored *storedRealtimeJourney) ([]byte, error) {
 }
 
 func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSchedule) ([]byte, error) {
-	stored := storedRealtimeJourneyWithoutSchedule(snapshot.Journey)
+	stored := storedRealtimeJourneyMetadata(snapshot.Journey)
 	// The current storage model owns rail allocation/loading in sidecars. Never
 	// copy a hydrated sidecar into details, but retain rail already present in
 	// a historical details record when tracker or merge rewrites that record.
@@ -422,10 +422,10 @@ func encodeTrackerDetails(snapshot *RealtimeJourneySnapshot, schedule *TrackerSc
 	}
 	journey := snapshot.Journey.Journey
 	if schedule != nil && len(schedule.encodedMsgp) != 0 && journey != nil && journey.PrimaryIdentifier == schedule.timetable.PrimaryIdentifier && journey.PrimaryIdentifier != snapshot.identifier && journey.ModificationDateTime.Equal(schedule.timetable.ModificationDateTime) {
-		return encodeMsgpDetails(stored, schedule.encodedMsgp)
+		return encodeMsgpSnapshot(stored, schedule.encodedMsgp, snapshot.Journey.Stops)
 	}
 	stored.Journey = storedJourneyFromCTDF(journey, snapshot.identifier)
-	return encodeFullDetails(stored)
+	return encodeMsgpSnapshot(stored, nil, snapshot.Journey.Stops)
 }
 
 // SaveRealtimeJourneyMerged retries a full-record update from a snapshot

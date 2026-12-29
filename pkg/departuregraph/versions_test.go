@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -216,7 +217,7 @@ func TestInvalidTopologyIsReloadedEvenWhenVersionsMatch(t *testing.T) {
 	ctx := context.Background()
 	date := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
 	loader := newVersionedTestLoader()
-	graph := New(loader, Config{Enabled: true, BatchSize: 1000})
+	graph := New(loader, Config{Enabled: true, BackgroundEnabled: true, BatchSize: 1000})
 	if err := graph.rebuildRolling(ctx, date); err != nil {
 		t.Fatal(err)
 	}
@@ -405,5 +406,142 @@ func TestPublishedTopologyRefreshAndFence(t *testing.T) {
 	}
 	if err := restored.rebuildRolling(ctx, date); err != nil || loader.topologyReads != 3 {
 		t.Fatalf("restored topology rescanned: %d, %v", loader.topologyReads, err)
+	}
+}
+
+func TestBackgroundRefreshCombinesConsecutivePublications(t *testing.T) {
+	loader := newVersionedTestLoader()
+	graph := New(loader, Config{Enabled: true, BackgroundEnabled: true})
+	start := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	poll := func(offset time.Duration) {
+		t.Helper()
+		if err := graph.rebuildRolling(t.Context(), start.Add(offset)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	poll(0)
+	revision, reads := graph.snapshotRevision.Load(), loader.topologyReads
+	loader.versions.Datasets["feed-a"] = datasetStamp{Published: 2}
+	poll(time.Minute)
+	loader.versions.Datasets["feed-b"] = datasetStamp{Published: 2}
+	poll(3 * time.Minute)
+	loader.versions.Datasets["feed-a"] = datasetStamp{Published: 3}
+	loader.byDataset["feed-a"] = []*ctdf.Journey{versionTestJourney("latest", "feed-a", 9)}
+	loader.versions.Topology.Transfers++
+	poll(5 * time.Minute)
+	poll(7 * time.Minute)
+	stop := &ctdf.Stop{PrimaryIdentifier: "stop-a"}
+	board, err := graph.JourneysForStop(t.Context(), stop, start)
+	if err != nil || len(board) != 2 || board[0].PrimaryIdentifier != "a" || len(loader.readDatasets) != 0 || loader.topologyReads != reads {
+		t.Fatalf("graph changed during import: board=%v scans=%v reads=%d err=%v", board, loader.readDatasets, loader.topologyReads, err)
+	}
+	poll(5*time.Minute + refreshQuietPeriod)
+	poll(10 * time.Minute)
+	board, err = graph.JourneysForStop(t.Context(), stop, start)
+	if err != nil || len(board) != 2 || board[0].PrimaryIdentifier != "latest" || board[1].PrimaryIdentifier != "b" {
+		t.Fatalf("latest board=%v err=%v", board, err)
+	}
+	if loader.scans != 1 || !slices.Equal(loader.readDatasets, []string{"feed-a", "feed-b"}) || loader.topologyReads != reads+1 || graph.snapshotRevision.Load() != revision+1 {
+		t.Fatalf("expected one refresh: scans=%d datasets=%v reads=%d revision=%d", loader.scans, loader.readDatasets, loader.topologyReads, graph.snapshotRevision.Load())
+	}
+}
+
+func TestBulkRefreshWaitsForTransfers(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		startHour int
+		delay     time.Duration
+		catchUp   bool
+	}{
+		{"transfer checkpoint", 10, 65 * time.Minute, true},
+		{"stalled checkpoint", 10, transferCatchUpMaxWait, false},
+		{"day rollover", 22, 70 * time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Date(2026, 12, 18, tc.startHour, 55, 0, 0, time.UTC)
+			loader := newVersionedTestLoader()
+			graph := New(loader, Config{Enabled: true, BackgroundEnabled: true})
+			if err := graph.rebuildRolling(t.Context(), start); err != nil {
+				t.Fatal(err)
+			}
+			reads := loader.topologyReads
+			loader.versions.TransfersBehind = true
+			loader.versions.EventRevision++
+			for feed := range loader.versions.Datasets {
+				loader.versions.Datasets[feed] = datasetStamp{Published: 2}
+			}
+			for _, offset := range []time.Duration{0, time.Hour} {
+				if err := graph.rebuildRolling(t.Context(), start.Add(offset)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(loader.readDatasets) != 0 {
+				t.Fatalf("early scans %v", loader.readDatasets)
+			}
+			if tc.catchUp {
+				loader.versions.TransfersBehind = false
+				loader.versions.Topology.Transfers++
+				reads++
+			}
+			if err := graph.rebuildRolling(t.Context(), start.Add(tc.delay)); err != nil {
+				t.Fatal(err)
+			}
+			if len(loader.readDatasets) != 2 || loader.topologyReads != reads {
+				t.Fatalf("scans=%v topology reads=%d", loader.readDatasets, loader.topologyReads)
+			}
+		})
+	}
+}
+
+func TestRefreshWindowBoundsContinuousChanges(t *testing.T) {
+	var window refreshWindow
+	start := time.Now()
+	for elapsed := time.Duration(0); elapsed <= refreshMaxWait; elapsed += time.Minute {
+		v := publicationVersions{EventRevision: int64(elapsed), TransfersBehind: true}
+		if window.wait(start.Add(elapsed), v, 1) != (elapsed < refreshMaxWait) {
+			t.Fatalf("unexpected wait at %v", elapsed)
+		}
+	}
+}
+
+func TestBulkWaitCountsOnlyJourneyRevisionChanges(t *testing.T) {
+	start := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		change func(map[string]datasetStamp)
+		bulk   bool
+		want   []string
+	}{
+		{"raw import", func(m map[string]datasetStamp) { m["new"] = datasetStamp{} }, false, []string{"feed-a", "new"}},
+		{"writer revision", func(m map[string]datasetStamp) { m["new"] = datasetStamp{WriteRevision: 1} }, true, []string{"feed-a", "new"}},
+		{"published retirement", func(m map[string]datasetStamp) { delete(m, "feed-b") }, true, []string{"feed-a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loader := newVersionedTestLoader()
+			graph := New(loader, Config{Enabled: true, BackgroundEnabled: true})
+			poll := func(offset time.Duration) {
+				t.Helper()
+				if err := graph.rebuildRolling(t.Context(), start.Add(offset)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			poll(0)
+			loader.versions.TransfersBehind = true
+			loader.versions.EventRevision++
+			loader.versions.Datasets["feed-a"] = datasetStamp{Published: 2}
+			tc.change(loader.versions.Datasets)
+			poll(time.Minute)
+			poll(time.Minute + refreshQuietPeriod)
+			if tc.bulk {
+				if len(loader.readDatasets) != 0 {
+					t.Fatalf("early scans %v", loader.readDatasets)
+				}
+				loader.versions.TransfersBehind = false
+				poll(time.Hour)
+			}
+			if !slices.Equal(loader.readDatasets, tc.want) || !maps.Equal(graph.current.Load().DatasetVersions, loader.versions.Datasets) {
+				t.Fatalf("scans %v, installed versions %v", loader.readDatasets, graph.current.Load().DatasetVersions)
+			}
+		})
 	}
 }

@@ -12,7 +12,12 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
-const datasetVersionCheckInterval = time.Minute
+const (
+	datasetVersionCheckInterval = time.Minute
+	refreshQuietPeriod          = 3 * time.Minute
+	refreshMaxWait              = 15 * time.Minute
+	transferCatchUpMaxWait      = 90 * time.Minute
+)
 
 var errPublicationBusy = errors.New("journey publication changed or is in progress")
 
@@ -32,6 +37,8 @@ type publicationVersions struct {
 	EventRevision int64
 	Topology      topologyStamp
 	Datasets      map[string]datasetStamp
+	// Scheduling hint only. The actual transfer version is in Topology.
+	TransfersBehind bool
 }
 
 type versionedLoader interface {
@@ -41,6 +48,33 @@ type versionedLoader interface {
 
 func samePublication(a, b publicationVersions) bool {
 	return a.FullRevision == b.FullRevision && a.EventRevision == b.EventRevision && a.Topology == b.Topology && maps.Equal(a.Datasets, b.Datasets)
+}
+
+// Keep only the latest publication while the serving graph is complete.
+// Every scan still diffs against the installed generation, so intervening
+// replacements and removals are applied together.
+type refreshWindow struct {
+	first, changed time.Time
+	latest         publicationVersions
+}
+
+func (w *refreshWindow) wait(now time.Time, versions publicationVersions, datasets int) bool {
+	if w.first.IsZero() {
+		w.first = now
+		log.Info().Int("datasets", datasets).Bool("transfers_behind", versions.TransfersBehind).Msg("Departure graph waiting for import publications")
+	}
+	if w.changed.IsZero() || !samePublication(w.latest, versions) {
+		w.changed = now
+		w.latest = versions
+	}
+	// The batch runner publishes journeys before refreshing stop services
+	// and building transfers. An independent or interrupted import may never
+	// advance that checkpoint, so it cannot be a hard publication fence.
+	elapsed := now.Sub(w.first)
+	if datasets > 1 && versions.TransfersBehind {
+		return elapsed < transferCatchUpMaxWait
+	}
+	return elapsed < refreshMaxWait && now.Sub(w.changed) < refreshQuietPeriod
 }
 
 // rebuildRolling checks published versions before doing any timetable work.
@@ -56,6 +90,8 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	}
 	versions, err := loader.publicationVersions(ctx)
 	if err != nil {
+		// A busy or failed poll is not evidence of a quiet interval.
+		g.refresh.changed = time.Time{}
 		return err
 	}
 	data := g.current.Load()
@@ -64,7 +100,9 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	known := data.DatasetVersions != nil
 	sameFull := data.FullRevision == versions.FullRevision
 	sameDatasets := maps.Equal(data.DatasetVersions, versions.Datasets)
-	matchingTopology := data.TopologyVersion == versions.Topology && data.validTopologyLocked()
+	validTopology := data.validTopologyLocked()
+	serving := validTopology && data.StaticRoutingReady && len(data.Journeys) > 0
+	matchingTopology := data.TopologyVersion == versions.Topology && validTopology
 	sameTopology := matchingTopology && data.StaticRoutingReady
 	resumable := len(data.ScanDays) > 0 && known && sameFull && sameDatasets && matchingTopology
 	previousTransfers := len(data.Transfers)
@@ -72,6 +110,7 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	data.mu.RUnlock()
 
 	if !ready || !sameFull {
+		g.refresh = refreshWindow{}
 		fence, err := readTopologyFence(ctx, g.loader)
 		if err != nil {
 			return err
@@ -107,10 +146,26 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	dates := rollingDates(now, g.config.DaysBehind, g.config.DaysAhead)
 	missing := data.missingRollingDates(dates)
 	if sameDatasets && sameTopology && len(missing) == 0 {
+		g.refresh = refreshWindow{}
 		return nil
 	}
 
 	changed := changedDatasets(previous, versions.Datasets)
+	// Never defer a cold build, missing routing indexes or a day rollover.
+	if g.config.BackgroundEnabled && serving && len(missing) == 0 {
+		// A raw import can add a row before any journeys are published.
+		// Missing and zero stamps are equivalent for scheduling only. A
+		// retired published dataset still counts, and the scan diff stays intact.
+		journeyChanges := 0
+		for _, id := range changed {
+			if previous[id] != versions.Datasets[id] {
+				journeyChanges++
+			}
+		}
+		if g.refresh.wait(now, versions, journeyChanges) {
+			return nil
+		}
+	}
 	staged := newGraphData()
 	var topology *graphData
 	var fence string
@@ -193,6 +248,7 @@ func (g *Graph) rebuildRolling(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	g.refresh = refreshWindow{}
 	g.snapshotRevision.Add(1)
 	log.Info().Strs("datasets", changed).Bool("topology", !sameTopology).Msg("Departure graph refreshed published versions")
 	// The snapshotter coalesces incremental refreshes into its scheduled save.

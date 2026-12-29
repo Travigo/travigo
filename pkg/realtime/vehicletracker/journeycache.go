@@ -149,7 +149,7 @@ func (cache *trackedJourneyCache) getCachedTrackedJourney(journeyID string, now 
 			telemetry.Add(telemetry.CacheMiss, 1)
 			raw, err = loadTrackedJourney(journeyID)
 			if err == nil {
-				err = bson.Unmarshal(raw, journey)
+				err = decodeTrackedJourney(raw, journey)
 			}
 		}
 		if err != nil {

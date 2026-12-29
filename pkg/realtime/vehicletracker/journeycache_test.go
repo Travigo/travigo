@@ -313,3 +313,41 @@ func TestStopViewUpgradePreservesReadersAndExpiry(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkTrackedJourneyDecode(b *testing.B) {
+	clock := time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)
+	journey := ctdf.Journey{PrimaryIdentifier: "trip", Calls: make([]ctdf.JourneyCall, 60)}
+	for i := range journey.Calls {
+		journey.Calls[i] = ctdf.JourneyCall{StopRef: "stop-" + strconv.Itoa(i), Start: i == 0, End: i == 59, Arrival: clock, Departure: clock, Outgoing: &ctdf.JourneyLeg{TrackRef: "track", Distance: 50}}
+	}
+	raw, err := bson.Marshal(journey)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		var decoded ctdf.Journey
+		if err := decodeTrackedJourney(raw, &decoded); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestTrackedJourneyDecodeMatchesDriver(t *testing.T) {
+	for _, calls := range []any{
+		nil, bson.A{}, bson.A{nil},
+		bson.A{bson.M{"stopref": "A", "departure": "2026-01-01T12:00:00Z", "platform": nil}, bson.M{"arrival": time.UnixMilli(-1234), "stopref": "B"}},
+		bson.A{bson.M{"arrival": true}},
+		bson.A{"invalid call"},
+	} {
+		raw, err := bson.Marshal(bson.M{"calls": calls, "primaryidentifier": "trip"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want, got ctdf.Journey
+		wantErr := bson.Unmarshal(raw, &want)
+		gotErr := decodeTrackedJourney(raw, &got)
+		if (wantErr == nil) != (gotErr == nil) || (wantErr == nil && !reflect.DeepEqual(got, want)) {
+			t.Fatalf("calls %v: driver %+v (%v), tracker %+v (%v)", calls, want, wantErr, got, gotErr)
+		}
+	}
+}

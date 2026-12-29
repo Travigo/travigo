@@ -117,6 +117,12 @@ func isMsgpDetails(raw []byte) bool { return bytes.HasPrefix(raw, []byte(msgpDet
 // Version 1 stays byte-compatible for non-rail snapshots. Version 2 appends a
 // generated rail tuple after the same timetable and dynamic payload.
 func encodeMsgpDetails(stored *storedRealtimeJourney, timetable []byte) ([]byte, error) {
+	return encodeMsgpSnapshot(stored, timetable, nil)
+}
+
+// Tracker writes can pack live stops directly without constructing a second
+// map of stored stops. Other writers already hold the stored representation.
+func encodeMsgpSnapshot(stored *storedRealtimeJourney, timetable []byte, stops map[string]*ctdf.RealtimeJourneyStops) ([]byte, error) {
 	if stored == nil {
 		return nil, fmt.Errorf("nil realtime snapshot")
 	}
@@ -132,6 +138,19 @@ func encodeMsgpDetails(stored *storedRealtimeJourney, timetable []byte) ([]byte,
 	}
 	var p queuePacker
 	d := p.packstoredRealtimeJourney(*stored)
+	if len(stops) > 0 {
+		d.StopsSet = true
+		d.Stops = make(map[string]*wire.StoredRealtimeStop, len(stops))
+		values := make([]wire.StoredRealtimeStop, len(stops))
+		for key, stop := range cacheMapEntries(stops) {
+			if stop == nil {
+				continue
+			}
+			values[0] = p.packstoredRealtimeStop(storedStopFromCTDF(stop))
+			d.Stops[p.text(key)] = &values[0]
+			values = values[1:]
+		}
+	}
 	header := msgpDetailsHeader
 	var rail *wire.JourneyDetailedRail
 	size := len(header) + d.Msgsize() + msgp.IntSize + msgp.BytesPrefixSize + len(timetable)
@@ -262,13 +281,15 @@ func (p *queuePacker) packstoredRealtimeJourney(v storedRealtimeJourney) wire.St
 	o.StopsSet = v.Stops != nil
 	if o.StopsSet {
 		o.Stops = make(map[string]*wire.StoredRealtimeStop, len(v.Stops))
+		values := make([]wire.StoredRealtimeStop, len(v.Stops))
 		for k, z := range cacheMapEntries(v.Stops) {
 			key := p.text(k)
 			if z == nil {
 				o.Stops[key] = nil
 			} else {
-				w := p.packstoredRealtimeStop(*z)
-				o.Stops[key] = &w
+				values[0] = p.packstoredRealtimeStop(*z)
+				o.Stops[key] = &values[0]
+				values = values[1:]
 			}
 		}
 	}
@@ -341,12 +362,14 @@ func unpackstoredRealtimeJourney(v wire.StoredRealtimeJourney) storedRealtimeJou
 	o.NextStopIndex = v.NextStopIndex
 	if v.StopsSet {
 		o.Stops = make(map[string]*storedRealtimeStop, len(v.Stops))
+		values := make([]storedRealtimeStop, len(v.Stops))
 		for k, z := range v.Stops {
 			if z == nil {
 				o.Stops[k] = nil
 			} else {
-				w := unpackstoredRealtimeStop(*z)
-				o.Stops[k] = &w
+				values[0] = unpackstoredRealtimeStop(*z)
+				o.Stops[k] = &values[0]
+				values = values[1:]
 			}
 		}
 	}
@@ -419,8 +442,9 @@ func (p *queuePacker) packstoredJourney(v storedJourney) wire.StoredJourney {
 	o.CallsSet = v.Calls != nil
 	if o.CallsSet {
 		o.Calls = make([]wire.StoredJourneyCall, len(v.Calls))
+		clocks := make([][2]wire.WireTime, len(v.Calls))
 		for i, z := range v.Calls {
-			o.Calls[i] = p.packstoredJourneyCall(z)
+			o.Calls[i] = p.packstoredJourneyCall(z, &clocks[i])
 		}
 	}
 	return o
@@ -456,19 +480,19 @@ func unpackstoredJourney(v wire.StoredJourney) storedJourney {
 	}
 	return o
 }
-func (p *queuePacker) packstoredJourneyCall(v storedJourneyCall) wire.StoredJourneyCall {
+func (p *queuePacker) packstoredJourneyCall(v storedJourneyCall, clocks *[2]wire.WireTime) wire.StoredJourneyCall {
 	var o wire.StoredJourneyCall
 	o.StopRef = p.text(v.StopRef)
 	o.FormationID = p.text(v.FormationID)
 	o.GTFSStopSequence = v.GTFSStopSequence
 	o.HasGTFSStopSequence = v.HasGTFSStopSequence
 	if v.Arrival != nil {
-		z := p.clock(*v.Arrival)
-		o.Arrival = &z
+		clocks[0] = p.clock(*v.Arrival)
+		o.Arrival = &clocks[0]
 	}
 	if v.Departure != nil {
-		z := p.clock(*v.Departure)
-		o.Departure = &z
+		clocks[1] = p.clock(*v.Departure)
+		o.Departure = &clocks[1]
 	}
 	o.Platform = p.text(v.Platform)
 	o.ActivitySet = v.Activity != nil

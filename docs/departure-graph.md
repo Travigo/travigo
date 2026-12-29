@@ -26,6 +26,16 @@ The graph refreshes from published dataset versions:
 - Snapshot restore runs before the graph service starts listening. The graph
   checks `dataset_versions` every minute, comparing published journey versions
   and the linked-stop and transfer checkpoints with the versions it stores.
+- While a complete graph is serving, background refreshes wait for three
+  minutes without publication changes, capped at 15 minutes from the first
+  detected change. If two or more datasets change their published journey
+  version or write revision and the transfer checkpoint is behind, the graph
+  waits up to 90 minutes from the first detected change. This includes
+  retiring a published dataset. Registering a raw import alone does not
+  count. A missing checkpoint uses the ordinary wait. Restarting the graph
+  resets the wait timer.
+- Cold builds, full replacements, routing recovery and missing days bypass
+  these delays. Active publication checks still apply after any timeout.
 - Changed journey datasets are scanned and replaced together with their
   departure and routing indexes. Removed datasets are withdrawn. Stop and
   transfer changes rebuild the topology. Publication state is checked again

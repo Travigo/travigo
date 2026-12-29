@@ -48,17 +48,20 @@ func (MongoLoader) publicationVersions(ctx context.Context) (publicationVersions
 	}
 	cursor, err := db.Collection("dataset_versions").Find(ctx, bson.M{"dataset": bson.M{"$ne": ""}},
 		options.Find().SetProjection(bson.M{"_id": 0, "dataset": 1, "publishedjourneysversion": 1, "lastmodified": 1,
-			"departuregraphjourneypending": 1, "departuregraphtransferpending": 1, "departuregraphdirecttransfers": 1}))
+			"departuregraphjourneypending": 1, "departuregraphtransferpending": 1, "departuregraphdirecttransfers": 1,
+			"stopservicesrevision": 1}))
 	if err != nil {
 		return publicationVersions{}, fmt.Errorf("read journey dataset versions: %w", err)
 	}
 	defer cursor.Close(ctx)
+	var transferRevision *int64
 	for cursor.Next(ctx) {
 		var version struct {
-			ctdf.DatasetVersion `bson:",inline"`
-			JourneyPending      string `bson:"departuregraphjourneypending"`
-			TransferPending     string `bson:"departuregraphtransferpending"`
-			DirectTransfers     int64  `bson:"departuregraphdirecttransfers"`
+			ctdf.DatasetVersion  `bson:",inline"`
+			JourneyPending       string `bson:"departuregraphjourneypending"`
+			TransferPending      string `bson:"departuregraphtransferpending"`
+			DirectTransfers      int64  `bson:"departuregraphdirecttransfers"`
+			StopServicesRevision *int64 `bson:"stopservicesrevision"`
 		}
 		if err := cursor.Decode(&version); err != nil {
 			return publicationVersions{}, fmt.Errorf("decode journey dataset version: %w", err)
@@ -78,6 +81,9 @@ func (MongoLoader) publicationVersions(ctx context.Context) (publicationVersions
 			}
 			continue
 		case datasetversion.StopTransfersDataset:
+			if revision := version.StopServicesRevision; revision != nil && (transferRevision == nil || *revision > *transferRevision) {
+				transferRevision = revision
+			}
 			versions.Topology.DirectTransfers = max(versions.Topology.DirectTransfers, version.DirectTransfers)
 			if !version.LastModified.IsZero() {
 				versions.Topology.Transfers = max(versions.Topology.Transfers, version.LastModified.UnixMilli())
@@ -100,6 +106,7 @@ func (MongoLoader) publicationVersions(ctx context.Context) (publicationVersions
 	if after.Active || after.EventRevision != before.EventRevision {
 		return publicationVersions{}, errPublicationBusy
 	}
+	versions.TransfersBehind = transferRevision != nil && *transferRevision < before.EventRevision
 	return versions, nil
 }
 

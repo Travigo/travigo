@@ -305,6 +305,9 @@ type Graph struct {
 	pending sync.Map
 	metrics graphMetrics
 
+	// Owned by the single background rebuild loop.
+	refresh refreshWindow
+
 	snapshotMu          sync.Mutex
 	completeSnapshot    atomic.Bool
 	snapshotRevision    atomic.Uint64

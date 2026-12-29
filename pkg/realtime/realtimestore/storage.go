@@ -227,6 +227,12 @@ func storedRealtimeJourneyFromCTDF(realtimeJourney *ctdf.RealtimeJourney) *store
 }
 
 func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney) *storedRealtimeJourney {
+	stored := storedRealtimeJourneyMetadata(realtimeJourney)
+	stored.Stops = storedRealtimeStopsFromCTDF(realtimeJourney.Stops)
+	return stored
+}
+
+func storedRealtimeJourneyMetadata(realtimeJourney *ctdf.RealtimeJourney) *storedRealtimeJourney {
 	stored := &storedRealtimeJourney{
 		PrimaryIdentifier:                   realtimeJourney.PrimaryIdentifier,
 		OtherIdentifiers:                    realtimeJourney.OtherIdentifiers,
@@ -243,7 +249,6 @@ func storedRealtimeJourneyWithoutSchedule(realtimeJourney *ctdf.RealtimeJourney)
 		DepartedStopRef:                     realtimeJourney.DepartedStopRef,
 		NextStopRef:                         realtimeJourney.NextStopRef,
 		NextStopIndex:                       realtimeJourney.NextStopIndex,
-		Stops:                               storedRealtimeStopsFromCTDF(realtimeJourney.Stops),
 		DarwinFormationLoadingObservedAt:    realtimeJourney.DarwinFormationLoadingObservedAt,
 		DarwinFormationLoadingLocationByFID: realtimeJourney.DarwinFormationLoadingLocationByFID,
 		DarwinFormationLoadingSummaryFID:    realtimeJourney.DarwinFormationLoadingSummaryFID,
@@ -382,25 +387,29 @@ func storedRealtimeStopsFromCTDF(stops map[string]*ctdf.RealtimeJourneyStops) ma
 			continue
 		}
 
-		storedStop := &storedRealtimeStop{
-			StopRef:          stop.StopRef,
-			JourneyStopIndex: stop.JourneyStopIndex,
-			Occupancy:        stop.Occupancy,
-			Platform:         stop.Platform,
-			ArrivalTime:      stop.ArrivalTime,
-			DepartureTime:    stop.DepartureTime,
-			TimeType:         stop.TimeType,
-			Cancelled:        stop.Cancelled,
-		}
-		if stop.Occupancy != nil {
-			storedStop.OccupancyObservedAt = stop.Occupancy.ObservedAt
-			storedStop.OccupancyDataSourceID = stop.Occupancy.DataSourceID
-			storedStop.OccupancyVehicleID = stop.Occupancy.VehicleID
-		}
-		storedStops[key] = storedStop
+		value := storedStopFromCTDF(stop)
+		storedStops[key] = &value
 	}
-
 	return storedStops
+}
+
+func storedStopFromCTDF(stop *ctdf.RealtimeJourneyStops) storedRealtimeStop {
+	storedStop := storedRealtimeStop{
+		StopRef:          stop.StopRef,
+		JourneyStopIndex: stop.JourneyStopIndex,
+		Occupancy:        stop.Occupancy,
+		Platform:         stop.Platform,
+		ArrivalTime:      stop.ArrivalTime,
+		DepartureTime:    stop.DepartureTime,
+		TimeType:         stop.TimeType,
+		Cancelled:        stop.Cancelled,
+	}
+	if stop.Occupancy != nil {
+		storedStop.OccupancyObservedAt = stop.Occupancy.ObservedAt
+		storedStop.OccupancyDataSourceID = stop.Occupancy.DataSourceID
+		storedStop.OccupancyVehicleID = stop.Occupancy.VehicleID
+	}
+	return storedStop
 }
 
 func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney bool) *ctdf.RealtimeJourney {
@@ -605,33 +614,44 @@ func (stored *storedRealtimeJourney) realtimeStops() map[string]*ctdf.RealtimeJo
 	}
 
 	stops := make(map[string]*ctdf.RealtimeJourneyStops, len(stored.Stops))
+	values := make([]ctdf.RealtimeJourneyStops, len(stored.Stops))
 	for key, stop := range stored.Stops {
 		if stop == nil {
 			continue
 		}
 
-		_, arrivalCancelled := stored.VehicleRefObservedAt[storedArrivalCancelledPrefix+key]
-		_, departureCancelled := stored.VehicleRefObservedAt[storedDepartureCancelledPrefix+key]
-
-		stops[key] = &ctdf.RealtimeJourneyStops{
-			StopRef:            stop.StopRef,
-			JourneyStopIndex:   stop.JourneyStopIndex,
-			Occupancy:          stop.Occupancy,
-			Platform:           stop.Platform,
-			ArrivalTime:        stop.ArrivalTime,
-			DepartureTime:      stop.DepartureTime,
-			TimeType:           stop.TimeType,
-			Cancelled:          stop.Cancelled,
-			ArrivalCancelled:   arrivalCancelled,
-			DepartureCancelled: departureCancelled,
+		value := &values[len(stops)]
+		stops[key] = value
+		*value = ctdf.RealtimeJourneyStops{
+			StopRef:          stop.StopRef,
+			JourneyStopIndex: stop.JourneyStopIndex,
+			Occupancy:        stop.Occupancy,
+			Platform:         stop.Platform,
+			ArrivalTime:      stop.ArrivalTime,
+			DepartureTime:    stop.DepartureTime,
+			TimeType:         stop.TimeType,
+			Cancelled:        stop.Cancelled,
 		}
-		if stops[key].Occupancy != nil {
-			stops[key].Occupancy.ObservedAt = stop.OccupancyObservedAt
-			stops[key].Occupancy.DataSourceID = stop.OccupancyDataSourceID
-			stops[key].Occupancy.VehicleID = stop.OccupancyVehicleID
+		if value.Occupancy != nil {
+			value.Occupancy.ObservedAt = stop.OccupancyObservedAt
+			value.Occupancy.DataSourceID = stop.OccupancyDataSourceID
+			value.Occupancy.VehicleID = stop.OccupancyVehicleID
 		}
 	}
 
+	// Read the sparse cancellation markers without constructing two lookup
+	// keys for every stop in every snapshot.
+	for marker := range stored.VehicleRefObservedAt {
+		if key, ok := strings.CutPrefix(marker, storedArrivalCancelledPrefix); ok {
+			if stop := stops[key]; stop != nil {
+				stop.ArrivalCancelled = true
+			}
+		} else if key, ok := strings.CutPrefix(marker, storedDepartureCancelledPrefix); ok {
+			if stop := stops[key]; stop != nil {
+				stop.DepartureCancelled = true
+			}
+		}
+	}
 	return stops
 }
 

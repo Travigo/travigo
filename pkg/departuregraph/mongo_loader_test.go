@@ -32,14 +32,18 @@ func TestMongoPublicationVersionsUsePublishedCheckpoints(t *testing.T) {
 			mtest.CreateCursorResponse(0, mt.DB.Name()+".dataset_versions", mtest.FirstBatch,
 				bson.D{{Key: "dataset", Value: "feed-a"}, {Key: "publishedjourneysversion", Value: published}, {Key: "lastmodified", Value: published.Add(time.Hour)}},
 				bson.D{{Key: "dataset", Value: "linker-stops"}, {Key: "lastmodified", Value: published}},
-				bson.D{{Key: "dataset", Value: "stop-transfers"}, {Key: "lastmodified", Value: published.Add(time.Minute)}}),
+				bson.D{{Key: "dataset", Value: "stop-transfers"}, {Key: "stopservicesrevision", Value: int64(7)}, {Key: "lastmodified", Value: published.Add(time.Minute)}}),
 			mtest.CreateCursorResponse(0, states, mtest.FirstBatch, state),
 		)
 		got, err := (MongoLoader{}).publicationVersions(context.Background())
-		if err != nil || got.FullRevision != 2 || got.EventRevision != 8 || len(got.Datasets) != 1 ||
+		if err != nil || !got.TransfersBehind || got.FullRevision != 2 || got.EventRevision != 8 || len(got.Datasets) != 1 ||
 			got.Datasets["feed-a"] != (datasetStamp{Published: published.UnixMilli(), WriteRevision: 4}) ||
 			got.Topology != (topologyStamp{Stops: published.UnixMilli(), Transfers: published.Add(time.Minute).UnixMilli()}) {
 			mt.Fatalf("versions = %+v, err=%v", got, err)
+		}
+		projection := mt.GetAllStartedEvents()[1].Command.Lookup("projection", "stopservicesrevision")
+		if value, ok := projection.AsInt64OK(); !ok || value != 1 {
+			mt.Fatal("transfer checkpoint missing from version projection")
 		}
 	})
 	mt.Run("active publication", func(mt *mtest.T) {

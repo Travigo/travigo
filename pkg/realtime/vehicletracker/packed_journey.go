@@ -3,20 +3,67 @@ package vehicletracker
 import (
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/bsoncodec"
 	"go.mongodb.org/mongo-driver/bson/bsonrw"
+	"go.mongodb.org/mongo-driver/bson/bsontype"
+	"go.mongodb.org/mongo-driver/x/bsonx/bsoncore"
 )
 
-// Only compact cache hits have an exact call count from a previous decode.
-// Decode into that allocation directly, avoiding the driver's temporary
-// reflect.Value slice and per-call struct copies. All fields still use
-// the driver's usual codecs. Keep this registry local to cache restores.
+// MongoDB misses lack the call count kept by the compact cache. Walk only
+// the array element lengths before allocating the final slice. Leave legacy
+// shapes and conversions to the standard driver.
+func decodeTrackedJourney(raw bson.Raw, journey *ctdf.Journey) error {
+	calls, ok := raw.Lookup("calls").ArrayOK()
+	if !ok || len(calls) <= 5 || calls[len(calls)-1] != 0 {
+		return bson.Unmarshal(raw, journey)
+	}
+	count := 0
+	for rest := calls[4 : len(calls)-1]; len(rest) > 0; count++ {
+		if bsontype.Type(rest[0]) != bsontype.EmbeddedDocument {
+			return bson.Unmarshal(raw, journey)
+		}
+		element, next, ok := bsoncore.ReadElement(rest)
+		// Type, index digit, terminator and at least a five-byte document.
+		if !ok || len(element) < 8 {
+			return bson.Unmarshal(raw, journey)
+		}
+		rest = next
+	}
+	return decodePackedJourney(raw, count, journey)
+}
+
+// Decode directly into the final allocation. Avoid boxing each time and
+// string in a reflect.Value for the common BSON types. The driver's codecs
+// still handle other representations, including dates encoded as strings.
 var packedJourneyRegistry = func() *bsoncodec.Registry {
 	registry := bson.NewRegistry()
 	registry.RegisterTypeDecoder(reflect.TypeFor[[]ctdf.JourneyCall](), bsoncodec.ValueDecoderFunc(decodePackedCalls))
+	timeCodec := bsoncodec.NewTimeCodec()
+	registry.RegisterTypeDecoder(reflect.TypeFor[time.Time](), bsoncodec.ValueDecoderFunc(func(dc bsoncodec.DecodeContext, r bsonrw.ValueReader, dst reflect.Value) error {
+		if r.Type() != bsontype.DateTime {
+			return timeCodec.DecodeValue(dc, r, dst)
+		}
+		ms, err := r.ReadDateTime()
+		if err == nil {
+			*dst.Addr().Interface().(*time.Time) = time.UnixMilli(ms).UTC()
+		}
+		return err
+	}))
+	stringCodec := bsoncodec.NewStringCodec()
+	registry.RegisterTypeDecoder(reflect.TypeFor[string](), bsoncodec.ValueDecoderFunc(func(dc bsoncodec.DecodeContext, r bsonrw.ValueReader, dst reflect.Value) error {
+		if r.Type() != bsontype.String {
+			return stringCodec.DecodeValue(dc, r, dst)
+		}
+		value, err := r.ReadString()
+		if err == nil {
+			dst.SetString(value)
+		}
+		return err
+	}))
 	return registry
 }()
 

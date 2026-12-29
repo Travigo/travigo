@@ -239,3 +239,80 @@ func BenchmarkInlineRailCache(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkTrackerDetails(b *testing.B) {
+	j := &ctdf.Journey{PrimaryIdentifier: "trip"}
+	run := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", Journey: j, Stops: make(map[string]*ctdf.RealtimeJourneyStops)}
+	for i := 0; i < 60; i++ {
+		ref := fmt.Sprintf("stop:DE:4051525:%d", i)
+		at := detailsTestClock.Add(time.Duration(i) * time.Minute)
+		j.Calls = append(j.Calls, ctdf.JourneyCall{StopRef: ref, Arrival: at, Departure: at})
+		run.Stops[ctdf.RealtimeJourneyStopKey(ref, i)] = &ctdf.RealtimeJourneyStops{StopRef: ref, JourneyStopIndex: i, ArrivalTime: at, DepartureTime: at}
+	}
+	snapshot := &RealtimeJourneySnapshot{identifier: run.PrimaryIdentifier, Journey: run}
+	schedule := PrepareTrackerSchedule(j)
+	raw, err := encodeTrackerDetails(snapshot, schedule)
+	if err != nil || schedule == nil {
+		b.Fatal(err)
+	}
+	b.Run("encode", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := encodeTrackerDetails(snapshot, schedule); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("decode", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := decodeTrackerSnapshot(b.Context(), raw, schedule); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
+func TestTrackerStopPackingMatchesStoredDetails(t *testing.T) {
+	trip := &ctdf.Journey{PrimaryIdentifier: "trip"}
+	run := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", Journey: trip, ModificationDateTime: detailsTestClock}
+	snapshot := &RealtimeJourneySnapshot{identifier: "run", Journey: run}
+	for _, stops := range []map[string]*ctdf.RealtimeJourneyStops{
+		nil, {}, {"missing": nil},
+		{
+			"A@0":     {StopRef: "A", ArrivalTime: detailsTestClock, ArrivalCancelled: true, Occupancy: &ctdf.RealtimeJourneyStopOccupancy{Status: "full", ObservedAt: detailsTestClock, DataSourceID: "provider", VehicleID: "bus"}},
+			"A@1":     {StopRef: "A", JourneyStopIndex: 1, Platform: "2", DepartureCancelled: true},
+			"B\xff":   {StopRef: "B", Platform: "3"},
+			"B\xfe":   {StopRef: "B", Platform: "4"},
+			"missing": nil,
+		},
+	} {
+		run.Stops = stops
+		legacy, err := encodeFullDetails(storedRealtimeJourneyFromCTDF(run))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, timetable, err := decodeMsgpDetails(legacy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, schedule := range []*TrackerSchedule{nil, PrepareTrackerSchedule(trip)} {
+			data, err := encodeTrackerDetails(snapshot, schedule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stops["A@0"] != nil {
+				decoded, err := decodeTrackerSnapshot(t.Context(), data, schedule)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a, b := decoded.Stops["A@0"], decoded.Stops["A@1"]
+				if a == nil || b == nil || !a.ArrivalCancelled || a.DepartureCancelled || !b.DepartureCancelled || b.ArrivalCancelled || a.Occupancy == nil || !a.Occupancy.ObservedAt.Equal(detailsTestClock) || a.Occupancy.DataSourceID != "provider" || a.Occupancy.VehicleID != "bus" || len(decoded.VehicleRefObservedAt) != 0 {
+					t.Fatalf("lost per-occurrence metadata: %+v %+v", a, b)
+				}
+			}
+			got, raw, err := decodeMsgpDetails(data)
+			if err != nil || !bytes.Equal(raw, timetable) || !reflect.DeepEqual(got, want) {
+				t.Fatalf("tracker snapshot differs with stops %v, prepared=%v: got %+v, want %+v, err=%v", stops, schedule != nil, got, want, err)
+			}
+		}
+	}
+}
