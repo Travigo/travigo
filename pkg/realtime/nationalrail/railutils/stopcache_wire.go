@@ -94,9 +94,20 @@ func decodeRailStopCache(raw string) *ctdf.Stop {
 		_ = json.Unmarshal([]byte(raw), &stop)
 		return stop
 	}
-	extended := strings.HasPrefix(raw, railStopWithAccessHeader) || strings.HasPrefix(raw, railStopWithAccessServicesHeader)
-	services := strings.HasPrefix(raw, railStopWithServicesHeader) || strings.HasPrefix(raw, railStopWithAccessServicesHeader)
-	if (!extended && !services && !strings.HasPrefix(raw, railStopHeader)) || len(raw) > cachewire.MaxPayloadBytes {
+	if len(raw) < len(railStopHeader) || len(raw) > cachewire.MaxPayloadBytes {
+		return nil
+	}
+	var extended, services bool
+	switch raw[:len(railStopHeader)] {
+	case railStopHeader:
+		// The original record has no suffix.
+	case railStopWithServicesHeader:
+		services = true
+	case railStopWithAccessHeader:
+		extended = true
+	case railStopWithAccessServicesHeader:
+		extended, services = true, true
+	default:
 		return nil
 	}
 	var wire cachewire.RailStop

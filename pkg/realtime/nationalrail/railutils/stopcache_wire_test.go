@@ -191,6 +191,12 @@ func TestRailStopAssessmentRoundTrip(t *testing.T) {
 		if err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("lost stop or platform details: %s (%v), want %s", got, err, want)
 		}
+		if decodeRailStopCache(railStopFamily) != nil {
+			t.Fatal("accepted stop without a version")
+		}
+		if decodeRailStopCache(railStopFamily+"\xff"+binary[len(header):]) != nil {
+			t.Fatal("accepted an unknown stop version")
+		}
 		if decodeRailStopCache(binary[:len(binary)-1]) != nil {
 			t.Fatal("accepted incomplete stop details")
 		}
