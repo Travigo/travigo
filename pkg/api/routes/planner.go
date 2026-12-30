@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,17 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		excluded = []string{ref}
 	}
 
+	returnAt, returnBy, err := plannerReturnTimes(c.Query("return_datetime"), c.Query("return_arrive_by"))
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if (!returnAt.IsZero() || !returnBy.IsZero()) && count > 5 {
+		return c.Status(400).JSON(fiber.Map{"error": "Request at most 5 plans per direction for return journeys."})
+	}
+	if !returnBy.IsZero() && (maxJourneyDurationMinutes < 1 || maxJourneyDurationMinutes > 1440) {
+		return c.Status(400).JSON(fiber.Map{"error": "Use max_journey_duration_minutes between 1 and 1440 with return_arrive_by."})
+	}
+
 	// Get stops
 	var originStop *ctdf.Stop
 	var originLocation *ctdf.Location
@@ -193,6 +205,10 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		}
 	}
 
+	if arrivalBy.IsZero() && ((!returnAt.IsZero() && !returnAt.After(startDateTime)) || (!returnBy.IsZero() && !returnBy.After(startDateTime))) {
+		return c.Status(400).JSON(fiber.Map{"error": "Choose a return time after the outward departure."})
+	}
+
 	// Do the lookup
 	var journeyPlans *ctdf.JourneyPlanResults
 
@@ -211,6 +227,8 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		FareCards:                 fareCards,
 		StartDateTime:             startDateTime,
 		ArrivalByDateTime:         arrivalBy,
+		ReturnDateTime:            returnAt,
+		ReturnArrivalBy:           returnBy,
 		ExcludedJourneyRefs:       excluded,
 		MaxChanges:                maxChanges,
 		MaxTransferDistanceMetres: maxTransferDistanceMetres,
@@ -232,10 +250,17 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 
 	preparePlannerFares(journeyPlans)
 	if c.Query("view") == "web" {
-		hydratePlannerReferences(journeyPlans)
-		if c.QueryBool("include_performance") {
-			plannerPerformance(c.UserContext(), journeyPlans.JourneyPlans, time.Now())
+		// Both directions use the same stops, operators and services.
+		all := *journeyPlans
+		if len(all.ReturnJourneyPlans) > 0 {
+			all.JourneyPlans = slices.Concat(all.JourneyPlans, all.ReturnJourneyPlans)
 		}
+		hydratePlannerReferences(&all)
+		if c.QueryBool("include_performance") {
+			plannerPerformance(c.UserContext(), all.JourneyPlans, time.Now())
+		}
+		n := len(journeyPlans.JourneyPlans)
+		journeyPlans.JourneyPlans, journeyPlans.ReturnJourneyPlans = all.JourneyPlans[:n:n], all.JourneyPlans[n:]
 	}
 
 	reducedJourneyPlans, marshalErr := marshalWithSheriffView(c, journeyPlans, []string{"basic"}, sheriffViews{
@@ -254,10 +279,9 @@ func preparePlannerFares(plans *ctdf.JourneyPlanResults) {
 	if plans == nil {
 		return
 	}
-	for i := range plans.JourneyPlans {
-		q := plans.JourneyPlans[i].Fare
+	prepare := func(q *ctdf.FareQuote) {
 		if q == nil {
-			continue
+			return
 		}
 		if q.Certainty == ctdf.FareCertaintyPartial || q.Certainty == ctdf.FareCertaintyUnavailable {
 			q.Price = nil
@@ -270,6 +294,15 @@ func preparePlannerFares(plans *ctdf.JourneyPlanResults) {
 				c.Alternatives = nil
 			}
 		}
+	}
+	for _, p := range plans.JourneyPlans {
+		prepare(p.Fare)
+	}
+	for _, p := range plans.ReturnJourneyPlans {
+		prepare(p.Fare)
+	}
+	for _, p := range plans.RoundTrips {
+		prepare(p.Fare)
 	}
 }
 
@@ -307,4 +340,20 @@ func parsePlannerCoordinate(value string) (*ctdf.Location, bool, error) {
 		Type:        "Point",
 		Coordinates: []float64{lon, lat},
 	}, true, nil
+}
+
+func plannerReturnTimes(depart, arrive string) (time.Time, time.Time, error) {
+	var at, by time.Time
+	if depart == "" && arrive == "" {
+		return at, by, nil
+	}
+	if depart == "" {
+		by, _ = time.Parse(time.RFC3339, arrive)
+	} else if arrive == "" {
+		at, _ = time.Parse(time.RFC3339, depart)
+	}
+	if at.IsZero() && by.IsZero() {
+		return at, by, fmt.Errorf("Use either return_datetime or return_arrive_by with an RFC3339 timestamp.")
+	}
+	return at, by, nil
 }

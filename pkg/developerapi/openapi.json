@@ -97,6 +97,24 @@
           "SearchTruncated"
         ],
         "properties": {
+          "ReturnJourneyPlans": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/JourneyPlan" }
+          },
+          "ReturnSearchTruncated": { "type": "boolean" },
+          "RoundTrips": {
+            "type": "array",
+            "description": "Compatible journeys by zero-based index into JourneyPlans and ReturnJourneyPlans. Fare covers both directions. Individual plans retain their one-way fares.",
+            "items": {
+              "type": "object",
+              "required": ["OutwardIndex", "ReturnIndex"],
+              "properties": {
+                "OutwardIndex": { "type": "integer", "minimum": 0 },
+                "ReturnIndex": { "type": "integer", "minimum": 0 },
+                "Fare": { "type": "object", "description": "Combined quote when requested. Ticket legs are numbered from one in each direction. return_from_leg and return_to_leg identify inbound coverage." }
+              }
+            }
+          },
           "JourneyPlans": {
             "type": "array",
             "items": {
@@ -1700,6 +1718,18 @@
             "name": "arrive_by",
             "in": "query",
             "description": "RFC3339 arrival deadline, mutually exclusive with datetime. Returns latest departures first after checking live times. The search looks back max_journey_duration_minutes (1 to 1440).",
+            "schema": { "type": "string", "format": "date-time" }
+          },
+          {
+            "name": "return_datetime",
+            "in": "query",
+            "description": "Return departure in RFC3339 format. Requests up to five plans per direction. Use include_fares for a combined quote.",
+            "schema": { "type": "string", "format": "date-time" }
+          },
+          {
+            "name": "return_arrive_by",
+            "in": "query",
+            "description": "Return arrival deadline in RFC3339 format. Mutually exclusive with return_datetime.",
             "schema": { "type": "string", "format": "date-time" }
           },
           {

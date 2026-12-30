@@ -562,3 +562,20 @@ func TestStopSearchIncludesPlannerTimezone(t *testing.T) {
 		t.Fatalf("timezone %v", got)
 	}
 }
+
+func TestPlannerReturnCoverageViews(t *testing.T) {
+	ticket := ctdf.FareTicketCoverage{FromLeg: 2, ToLeg: 2, ReturnFromLeg: 1, ReturnToLeg: 1, ProductType: ctdf.FareProductTypeReturn}
+	q := &ctdf.FareQuote{Alternatives: []ctdf.FareQuoteAlternative{{Tickets: []ctdf.FareTicketCoverage{ticket}}}}
+	r := &ctdf.JourneyPlanResults{ReturnJourneyPlans: []ctdf.JourneyPlan{{}}, RoundTrips: []ctdf.RoundTrip{{Fare: q}}}
+	for _, view := range []string{"basic", "web-planner"} {
+		data, err := json.Marshal(marshalSheriffMap(t, []string{view}, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{`"ReturnJourneyPlans"`, `"RoundTrips"`, `"OutwardIndex":0`, `"ReturnIndex":0`, `"return_from_leg":1`, `"from_leg":2`} {
+			if !strings.Contains(string(data), key) {
+				t.Fatalf("%s omitted %s: %s", view, key, data)
+			}
+		}
+	}
+}

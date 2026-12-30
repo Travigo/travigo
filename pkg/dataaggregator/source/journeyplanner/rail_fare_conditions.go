@@ -209,20 +209,17 @@ func fareRailConditionsMatch(catalogue *fareCatalogue, conditions *ctdf.FareRail
 			}
 		}
 		partialReasons = append(partialReasons, restriction.Unsupported...)
-		if restriction.OutwardMode != "P" && restriction.OutwardMode != "N" && len(restriction.TrainRestrictions) > 0 {
-			partialReasons = append(partialReasons, "A rail restriction has an unsupported positive/negative mode.")
+		mode := restriction.OutwardMode
+		if segment.inbound {
+			mode = restriction.ReturnMode
 		}
 		if len(restriction.TrainRestrictions) > 0 {
 			trainMatched := false
 			activeTrainRules := 0
 			trainKnown := trainUID != ""
 			trainRulesKnown := trainKnown && !joinedFareLeg
-			if joinedFareLeg {
-				trainKnown = false
-				partialReasons = append(partialReasons, "A train restriction could not be confirmed across a fare leg joined from multiple scheduled journeys.")
-			}
 			for _, trainRestriction := range restriction.TrainRestrictions {
-				if trainRestriction.OutRet == "R" || !fareRailDateBandsMatch(date, trainRestriction.DateBands) {
+				if segment.oppositeDirection(trainRestriction.OutRet) || !fareRailDateBandsMatch(date, trainRestriction.DateBands) {
 					continue
 				}
 				activeTrainRules++
@@ -240,17 +237,23 @@ func fareRailConditionsMatch(catalogue *fareCatalogue, conditions *ctdf.FareRail
 					trainMatched = true
 				}
 			}
-			if !trainKnown {
-				partialReasons = append(partialReasons, "A train restriction could not be matched because the journey has no National Rail Train UID.")
-			} else if trainRulesKnown && restriction.OutwardMode == "P" && activeTrainRules > 0 && !trainMatched {
-				return false, ""
-			} else if !joinedFareLeg && restriction.OutwardMode == "N" && trainMatched {
-				return false, ""
+			if activeTrainRules > 0 {
+				if mode != "P" && mode != "N" {
+					partialReasons = append(partialReasons, "A rail restriction has an unsupported positive/negative mode.")
+				} else if joinedFareLeg {
+					partialReasons = append(partialReasons, "A train restriction could not be confirmed across a fare leg joined from multiple scheduled journeys.")
+				} else if !trainKnown {
+					partialReasons = append(partialReasons, "A train restriction could not be matched because the journey has no National Rail Train UID.")
+				} else if trainRulesKnown && mode == "P" && !trainMatched {
+					return false, ""
+				} else if mode == "N" && trainMatched {
+					return false, ""
+				}
 			}
 		}
 		if len(restriction.TimeRestrictions) > 0 {
 			for _, timeRestriction := range restriction.TimeRestrictions {
-				if timeRestriction.OutRet == "R" || !fareRailDateBandsMatch(date, timeRestriction.DateBands) {
+				if segment.oppositeDirection(timeRestriction.OutRet) || !fareRailDateBandsMatch(date, timeRestriction.DateBands) {
 					continue
 				}
 				if timeRestriction.TimetableType == "A" {
@@ -343,7 +346,7 @@ func fareTOCSpecificTicketMatches(segment effectiveFareSegment, conditions []ctd
 	}
 	active := make([]ctdf.FareRailTOCTicket, 0, len(conditions))
 	for _, condition := range conditions {
-		if condition.Direction == "R" || (condition.Direction != "O" && condition.Direction != "B") || !fareDateWithinRange(travelDate, condition.ValidFrom, condition.ValidTo) {
+		if segment.oppositeDirection(condition.Direction) || (condition.Direction != "O" && condition.Direction != "R" && condition.Direction != "B") || !fareDateWithinRange(travelDate, condition.ValidFrom, condition.ValidTo) {
 			continue
 		}
 		active = append(active, condition)
@@ -771,4 +774,8 @@ func fareRailTicketConditions(ticket ctdf.FareRailTicket) []string {
 func fareRailTicketAllowsPassengerCount(ticket ctdf.FareRailTicket, passengerCount int) bool {
 	return passengerCount >= ticket.MinimumPassengers &&
 		(ticket.MaximumPassengers == 0 || passengerCount <= ticket.MaximumPassengers)
+}
+
+func (segment effectiveFareSegment) oppositeDirection(direction string) bool {
+	return segment.inbound && direction == "O" || !segment.inbound && direction == "R"
 }

@@ -650,11 +650,13 @@ const (
 // FareTicketCoverage uses 1-based, inclusive transit leg numbers. Walks do
 // not count. A through ticket can cover several consecutive legs.
 type FareTicketCoverage struct {
-	OfferRef    string          `json:"offer_ref" groups:"basic,web-planner"`
-	ProductRef  string          `json:"product_ref" groups:"basic,web-planner"`
-	ProductType FareProductType `json:"product_type" groups:"basic,web-planner"`
-	FromLeg     int             `json:"from_leg" groups:"basic,web-planner"`
-	ToLeg       int             `json:"to_leg" groups:"basic,web-planner"`
+	ReturnFromLeg int             `json:"return_from_leg,omitempty" groups:"basic,web-planner"`
+	ReturnToLeg   int             `json:"return_to_leg,omitempty" groups:"basic,web-planner"`
+	OfferRef      string          `json:"offer_ref" groups:"basic,web-planner"`
+	ProductRef    string          `json:"product_ref" groups:"basic,web-planner"`
+	ProductType   FareProductType `json:"product_type" groups:"basic,web-planner"`
+	FromLeg       int             `json:"from_leg" groups:"basic,web-planner"`
+	ToLeg         int             `json:"to_leg" groups:"basic,web-planner"`
 }
 
 // Only eligible offers are exposed as priced alternatives. Exclusions have

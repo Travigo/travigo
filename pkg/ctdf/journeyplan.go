@@ -9,7 +9,19 @@ const (
 	JourneyPlanRouteItemTypeTransfer JourneyPlanRouteItemType = "Transfer"
 )
 
+// RoundTrip links compatible plans by their zero-based positions in the two
+// result lists. Fare covers both directions, including any shared tickets.
+type RoundTrip struct {
+	OutwardIndex int        `groups:"basic,web-planner"`
+	ReturnIndex  int        `groups:"basic,web-planner"`
+	Fare         *FareQuote `groups:"basic,web-planner" json:",omitempty"`
+}
+
 type JourneyPlanResults struct {
+	ReturnJourneyPlans    []JourneyPlan `groups:"basic,web-planner" json:",omitempty"`
+	RoundTrips            []RoundTrip   `groups:"basic,web-planner" json:",omitempty"`
+	ReturnSearchTruncated bool          `groups:"basic,web-planner" json:",omitempty"`
+
 	JourneyPlans []JourneyPlan `groups:"basic,detailed,web-planner"`
 
 	OriginStop      Stop `groups:"basic,detailed,web-planner"`

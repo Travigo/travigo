@@ -40,3 +40,18 @@ func TestParsePlannerCoordinateRejectsInvalidCoordinate(t *testing.T) {
 		t.Fatal("expected invalid coordinate error")
 	}
 }
+
+func TestPlannerReturnTimes(t *testing.T) {
+	const stamp = "2026-12-30T17:00:00+01:00"
+	for _, values := range [][2]string{{stamp, stamp}, {"bad", ""}, {"", "bad"}} {
+		if _, _, err := plannerReturnTimes(values[0], values[1]); err == nil {
+			t.Fatalf("accepted %v", values)
+		}
+	}
+	for _, values := range [][2]string{{stamp, ""}, {"", stamp}, {"", ""}} {
+		at, by, err := plannerReturnTimes(values[0], values[1])
+		if err != nil || at.IsZero() != (values[0] == "") || by.IsZero() != (values[1] == "") {
+			t.Fatalf("%v: %v %v %v", values, at, by, err)
+		}
+	}
+}

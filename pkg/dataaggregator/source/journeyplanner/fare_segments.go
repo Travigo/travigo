@@ -19,6 +19,8 @@ func planJourneyItems(plan ctdf.JourneyPlan) []ctdf.JourneyPlanRouteItem {
 }
 
 type effectiveFareSegment struct {
+	returnTicket      bool
+	inbound           bool
 	firstLeg          int // zero-based index in the transit itinerary
 	railThrough       bool
 	item              ctdf.JourneyPlanRouteItem

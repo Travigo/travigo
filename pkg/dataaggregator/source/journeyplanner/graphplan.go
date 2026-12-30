@@ -48,6 +48,13 @@ func coordinateDestinationStop(location *ctdf.Location) *ctdf.Stop {
 // owns topology and route calculation; web-api only hydrates the compact
 // journey references required by the public CTDF response.
 func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults, error) {
+	if !q.ReturnDateTime.IsZero() || !q.ReturnArrivalBy.IsZero() {
+		return s.roundTrip(q)
+	}
+	return s.planDirection(q)
+}
+
+func (s Source) planDirection(q query.JourneyPlan) (*ctdf.JourneyPlanResults, error) {
 	if s.JourneyGraph == nil {
 		return nil, fmt.Errorf("journey graph service is not configured")
 	}
