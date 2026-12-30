@@ -96,10 +96,6 @@ func RegisterCLI() *cli.Command {
 							// 	DisruptionRefreshRate: 5 * time.Minute,
 							// },
 						},
-
-						RuntimeJourneyFilter: func(lineID string, tripID string) bool {
-							return true
-						},
 					}
 					trackerManager.Run(true)
 

@@ -38,7 +38,7 @@ type ModeArrivalTracker struct {
 	RuntimeJourneyFilterProvider RuntimeJourneyFilterProvider
 }
 
-type RuntimeJourneyFilter func(string, string) bool
+type RuntimeJourneyFilter func(*ArrivalPrediction) bool
 type RuntimeJourneyFilterProvider func(context.Context) (RuntimeJourneyFilter, error)
 
 const modeArrivalMaxConcurrentJourneys = 32
@@ -168,9 +168,6 @@ func (l *ModeArrivalTracker) ParseArrivals(lineArrivals []ArrivalPrediction) {
 			return
 		}
 	}
-	if runtimeJourneyFilter == nil {
-		runtimeJourneyFilter = func(string, string) bool { return true }
-	}
 
 	datasource := &ctdf.DataSourceReference{
 		OriginalFormat: "tfl-json",
@@ -184,7 +181,13 @@ func (l *ModeArrivalTracker) ParseArrivals(lineArrivals []ArrivalPrediction) {
 
 	// Group all the arrivals predictions that are part of the same journey
 	groupedLineArrivals := map[string][]ArrivalPrediction{}
-	for _, arrival := range lineArrivals {
+	for i := range lineArrivals {
+		arrival := &lineArrivals[i]
+		// A vehicle can have predictions for multiple trips with the same
+		// direction and an empty destination. Filter before grouping them.
+		if runtimeJourneyFilter != nil && !runtimeJourneyFilter(arrival) {
+			continue
+		}
 		realtimeJourneyID := fmt.Sprintf(
 			"realtime-tfl-%s-%s-%s-%s-%s",
 			arrival.ModeName,
@@ -194,23 +197,25 @@ func (l *ModeArrivalTracker) ParseArrivals(lineArrivals []ArrivalPrediction) {
 			arrival.DestinationNaptanID,
 		)
 
-		groupedLineArrivals[realtimeJourneyID] = append(groupedLineArrivals[realtimeJourneyID], arrival)
+		groupedLineArrivals[realtimeJourneyID] = append(groupedLineArrivals[realtimeJourneyID], *arrival)
 	}
 
 	// Generate RealtimeJourneys for each group
 	for realtimeJourneyID, predictions := range groupedLineArrivals {
-		if runtimeJourneyFilter(predictions[0].LineID, predictions[0].TripID) {
-			realtimeJourneyID := realtimeJourneyID
-			predictions := predictions
-
-			p.Go(func() struct{} {
-				err := l.parseGroupedArrivals(realtimeJourneyID, predictions, datasource)
-				if err != nil {
-					log.Error().Err(err).Msg("Failed to parse grouped arrivals")
-				}
-				return struct{}{}
-			})
+		// Two tracked bus trips can still share a runtime key. Never merge
+		// their stop predictions into a single journey.
+		if l.Mode.ModeID == "bus" && slices.ContainsFunc(predictions[1:], func(p ArrivalPrediction) bool {
+			return p.TripID != predictions[0].TripID
+		}) {
+			continue
 		}
+		p.Go(func() struct{} {
+			err := l.parseGroupedArrivals(realtimeJourneyID, predictions, datasource)
+			if err != nil {
+				log.Error().Err(err).Msg("Failed to parse grouped arrivals")
+			}
+			return struct{}{}
+		})
 	}
 
 	realtimeJourneyUpdateOperations := p.Wait()
@@ -262,7 +267,7 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 	line := l.Mode.Lines[predictions[0].LineID]
 
 	// Skip ones with a nil service
-	if line.Service == nil {
+	if line == nil || line.Service == nil {
 		return nil
 	}
 
@@ -324,6 +329,15 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 		// vehicle and destination. Its arrival feed has no service date.
 		if realtimeJourney.SourceTripID != "" && realtimeJourney.SourceTripID != tripID {
 			realtimeJourney.JourneyRunDate = now.In(validatedStopTimezone("Europe/London"))
+			if l.Mode.ModeID == "bus" {
+				// Keep the vehicle and its enrichment, but never reconcile a new
+				// trip's predictions with the previous trip's stops.
+				realtimeJourney.Stops = nil
+				realtimeJourney.DepartedStop = nil
+				realtimeJourney.NextStop = nil
+				realtimeJourney.NextStopRef = ""
+				realtimeJourney.NextStopIndex = 0
+			}
 		}
 		realtimeJourney.SourceTripID = tripID
 	}

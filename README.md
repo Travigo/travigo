@@ -78,7 +78,8 @@ commands. The charts under `deploy/charts` run these workloads:
 | `travigo-consumer` | Redis consumers; installed separately for events and notifications. |
 | `travigo-dbwatch` | Database change watcher. |
 
-The default batch trigger runs at 02:00 Europe/London. The GitHub Actions
+The default batch trigger runs daily at 06:00 and 22:00 (Europe/London).
+The runner rejects a new run while another is active. The GitHub Actions
 workflow builds the binary and container image, then deploys the charts when
 changes reach `main`.
 

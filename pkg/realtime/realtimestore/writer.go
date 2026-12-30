@@ -600,6 +600,7 @@ func cloneRealtimeJourney(journey *ctdf.RealtimeJourney) *ctdf.RealtimeJourney {
 	if err := json.Unmarshal(encoded, &clone); err != nil {
 		return journey
 	}
+	clone.SourceTripID = journey.SourceTripID
 	clone.VehicleRefs = maps.Clone(journey.VehicleRefs)
 	clone.VehicleRefObservedAt = maps.Clone(journey.VehicleRefObservedAt)
 	if journey.Journey != nil && clone.Journey != nil {
