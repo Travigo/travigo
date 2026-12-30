@@ -59,12 +59,9 @@ func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
 		return "", err
 	}
 	if extended {
-		for profile := range railAssessments(&w) {
-			extra := packStopAccess(profile)
-			out, err = extra.MarshalMsg(out)
-			if err != nil {
-				return "", err
-			}
+		out, err = appendRailStopAccess(out, &w)
+		if err != nil {
+			return "", err
 		}
 	}
 	if len(stop.Services) > 0 {
@@ -108,15 +105,8 @@ func decodeRailStopCache(raw string) *ctdf.Stop {
 		return nil
 	}
 	if extended {
-		for profile := range railAssessments(&wire) {
-			var extra cachewire.StopAccess
-			remainder, err = extra.UnmarshalMsg(remainder)
-			if err != nil {
-				return nil
-			}
-			unpackStopAccess(profile, &extra)
-		}
-		if !hasStopAccessDetails(&wire) {
+		remainder, err = readRailStopAccess(remainder, &wire)
+		if err != nil {
 			return nil
 		}
 	}
@@ -479,6 +469,36 @@ func railAssessments(stop *cachewire.RailStop) iter.Seq[*cachewire.Accessibility
 			}
 		}
 	}
+}
+
+// An extended record stores one set of details per non-nil assessment,
+// in the same order as the stop and its platforms in the original record.
+func appendRailStopAccess(out []byte, wire *cachewire.RailStop) ([]byte, error) {
+	for profile := range railAssessments(wire) {
+		extra := packStopAccess(profile)
+		var err error
+		out, err = extra.MarshalMsg(out)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func readRailStopAccess(data []byte, wire *cachewire.RailStop) ([]byte, error) {
+	for profile := range railAssessments(wire) {
+		var extra cachewire.StopAccess
+		var err error
+		data, err = extra.UnmarshalMsg(data)
+		if err != nil {
+			return nil, err
+		}
+		unpackStopAccess(profile, &extra)
+	}
+	if !hasStopAccessDetails(wire) {
+		return nil, fmt.Errorf("extended rail stop has no accessibility details")
+	}
+	return data, nil
 }
 
 func hasStopAccessDetails(stop *cachewire.RailStop) bool {

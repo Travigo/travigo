@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/dataimporter/datasets"
@@ -24,9 +25,7 @@ func TestImportStopAccessibility(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	client, err := mongo.Connect(ctx, options.Client().ApplyURI(uri))
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	db := client.Database("travigo_txc_" + primitive.NewObjectID().Hex())
 	previous := database.Instance
 	database.Instance = &database.MongoInstance{Client: client, Database: db}
@@ -40,14 +39,10 @@ func TestImportStopAccessibility(t *testing.T) {
 	dataset := datasets.DataSet{Identifier: "test"}
 
 	fixture, err := os.Open("../dataimporter/formats/transxchange/testdata/stop-accessibility-2.5.xml")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	defer fixture.Close()
 	var doc transxchange.TransXChange
-	if err := doc.ParseFile(fixture); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, doc.ParseFile(fixture))
 	stops := db.Collection("stops_raw")
 	const id = "gb-atco-9990TEST0001"
 	prior := ctdf.Stop{
@@ -56,9 +51,8 @@ func TestImportStopAccessibility(t *testing.T) {
 		DataSource:        &ctdf.DataSourceReference{DatasetID: "naptan"},
 		Accessibility:     &ctdf.AccessibilityProfile{WheelchairAccess: "yes", EscalatorFreeAccess: "partial", AssistanceAvailable: "yes", AssistanceAvailabilityCondition: "Available if booked"},
 	}
-	if _, err := stops.InsertOne(ctx, prior); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stops.InsertOne(ctx, prior)
+	require.NoError(t, err)
 
 	// An assessment isn't a stop. The other source may not have arrived yet.
 	doc.StopPoints = append(doc.StopPoints, &transxchange.StopPoint{
@@ -66,38 +60,37 @@ func TestImportStopAccessibility(t *testing.T) {
 	})
 	importDoc := func(snapshot string) {
 		t.Helper()
-		if _, err := doc.Import(dataset, &ctdf.DataSourceReference{DatasetID: dataset.Identifier, Timestamp: snapshot}); err != nil {
-			t.Fatal(err)
-		}
+		_, err := doc.Import(dataset, &ctdf.DataSourceReference{DatasetID: dataset.Identifier, Timestamp: snapshot})
+		require.NoError(t, err)
 	}
 	stage := db.Collection("stops_staging")
 	link := func() *ctdf.AccessibilityProfile {
 		t.Helper()
-		if err := copyCollection(stops.Name(), stage.Name()); err != nil {
-			t.Fatal(err)
-		}
-		if err := NewLinker[*ctdf.Stop]("stop", stopLinkPipeline()).mergeStaged(ctx, stops, stage); err != nil {
-			t.Fatal(err)
-		}
-		if n, err := stage.CountDocuments(ctx, bson.M{}); err != nil || n != 1 {
-			t.Fatalf("got %d stops: %v", n, err)
-		}
+		require.NoError(t, copyCollection(stops.Name(), stage.Name()))
+		linker := NewLinker[*ctdf.Stop]("stop", stopLinkPipeline())
+		require.NoError(t, linker.mergeStaged(ctx, stops, stage))
+		n, err := stage.CountDocuments(ctx, bson.M{})
+		require.NoError(t, err)
+		require.Equal(t, int64(1), n)
+
 		var result ctdf.Stop
-		if err := stage.FindOne(ctx, bson.M{}).Decode(&result); err != nil {
-			t.Fatal(err)
-		}
-		if result.PrimaryName != prior.PrimaryName || result.DataSource == nil || result.DataSource.DatasetID != "naptan" {
-			t.Fatalf("stop ownership changed: %+v", result)
-		}
+		require.NoError(t, stage.FindOne(ctx, bson.M{}).Decode(&result))
+		require.Equal(t, prior.PrimaryName, result.PrimaryName)
+		require.NotNil(t, result.DataSource)
+		require.Equal(t, prior.DataSource.DatasetID, result.DataSource.DatasetID)
+		require.NotNil(t, result.Accessibility)
 		return result.Accessibility
 	}
 
 	importDoc("first")
 	profile := link()
-	if profile == nil || profile.WheelchairAccess != "no" || profile.EscalatorFreeAccess != "partial" || profile.StepFreeAccess != "yes" ||
-		profile.NumberOfSteps == nil || *profile.NumberOfSteps != 0 || len(profile.AssistanceTimes) != 2 || profile.AssistanceAvailable != "partial" {
-		t.Fatalf("expected TxC overrides and NaPTAN escalator status, got %+v", profile)
-	}
+	require.Equal(t, ctdf.AccessibilityStatusNo, profile.WheelchairAccess)
+	require.Equal(t, prior.Accessibility.EscalatorFreeAccess, profile.EscalatorFreeAccess)
+	require.Equal(t, ctdf.AccessibilityStatusYes, profile.StepFreeAccess)
+	require.NotNil(t, profile.NumberOfSteps)
+	require.Zero(t, *profile.NumberOfSteps)
+	require.Len(t, profile.AssistanceTimes, 2)
+	require.Equal(t, ctdf.AccessibilityStatusPartial, profile.AssistanceAvailable)
 
 	// An additional file in this snapshot only replaces the fields it supplies.
 	doc.StopPoints = []*transxchange.StopPoint{{AtcoCode: " 9990TEST0001 ", StopAccessibility: &transxchange.StopAccessibility{
@@ -105,19 +98,21 @@ func TestImportStopAccessibility(t *testing.T) {
 	}}}
 	importDoc("first")
 	profile = link()
-	if profile == nil || profile.WheelchairAccess != "no" || profile.AssistanceAvailable != "no" || profile.AssistanceAvailabilityCondition != "" || profile.Note != "$literal text" {
-		t.Fatalf("incorrect merge across archive members: %+v", profile)
-	}
+	require.Equal(t, ctdf.AccessibilityStatusNo, profile.WheelchairAccess)
+	require.Equal(t, ctdf.AccessibilityStatusNo, profile.AssistanceAvailable)
+	require.Empty(t, profile.AssistanceAvailabilityCondition)
+	require.Equal(t, "$literal text", profile.Note)
 
 	// A new snapshot can withdraw earlier overrides without losing the
 	// original NaPTAN assessment. A linked stop still resolves by raw ATCO.
 	doc.StopPoints[0].StopAccessibility = &transxchange.StopAccessibility{StepFreeAccess: "false"}
 	importDoc("next")
-	if _, err := stops.InsertOne(ctx, ctdf.Stop{PrimaryIdentifier: "other", OtherIdentifiers: []string{id}, DataSource: &ctdf.DataSourceReference{DatasetID: "other"}}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = stops.InsertOne(ctx, ctdf.Stop{PrimaryIdentifier: "other", OtherIdentifiers: []string{id}, DataSource: &ctdf.DataSourceReference{DatasetID: "other"}})
+	require.NoError(t, err)
 	profile = link()
-	if profile == nil || profile.WheelchairAccess != "yes" || profile.StepFreeAccess != "no" || profile.Note != "" || len(profile.AssistanceTimes) != 0 || profile.AssistanceAvailabilityCondition != "Available if booked" {
-		t.Fatalf("stale or missing assessment after refresh: %+v", profile)
-	}
+	require.Equal(t, prior.Accessibility.WheelchairAccess, profile.WheelchairAccess)
+	require.Equal(t, ctdf.AccessibilityStatusNo, profile.StepFreeAccess)
+	require.Empty(t, profile.Note)
+	require.Empty(t, profile.AssistanceTimes)
+	require.Equal(t, prior.Accessibility.AssistanceAvailabilityCondition, profile.AssistanceAvailabilityCondition)
 }

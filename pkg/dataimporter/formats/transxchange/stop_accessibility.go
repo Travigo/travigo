@@ -55,6 +55,22 @@ type assistanceDay struct {
 	}
 }
 
+func (source assistanceDay) toCTDF() ctdf.AssistanceDay {
+	day := ctdf.AssistanceDay{Timebands: source.Timebands}
+	for _, name := range source.Days {
+		switch name.Local {
+		case "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "MondayToFriday":
+			day.Days = append(day.Days, name.Local)
+		default:
+			reportUnsupported([]xml.Name{name})
+		}
+	}
+	for _, name := range source.BankHolidays.Days {
+		day.BankHolidays = append(day.BankHolidays, name.Local)
+	}
+	return day
+}
+
 func (a *StopAccessibility) ToCTDF() *ctdf.AccessibilityProfile {
 	if a == nil {
 		return nil
@@ -78,18 +94,7 @@ func (a *StopAccessibility) ToCTDF() *ctdf.AccessibilityProfile {
 		Note:                            strings.TrimSpace(a.Note),
 	}
 	for _, source := range a.AssistanceTimes {
-		day := ctdf.AssistanceDay{Timebands: source.Timebands}
-		for _, name := range source.Days {
-			switch name.Local {
-			case "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "MondayToFriday":
-				day.Days = append(day.Days, name.Local)
-			default:
-				reportUnsupported([]xml.Name{name})
-			}
-		}
-		for _, name := range source.BankHolidays.Days {
-			day.BankHolidays = append(day.BankHolidays, name.Local)
-		}
+		day := source.toCTDF()
 		if len(day.Days)+len(day.Timebands)+len(day.BankHolidays) > 0 {
 			p.AssistanceTimes = append(p.AssistanceTimes, day)
 		}
@@ -139,6 +144,8 @@ func reportUnsupported(names []xml.Name) {
 // arrived yet, and the stop's owner must remain free to replace its record.
 func (doc *TransXChange) storeStopAccessibility(source *ctdf.DataSourceReference) error {
 	batch := database.NewCollectionBatch(source.GetImportContext(), database.GetCollection(database.StopAccessibilityCollectionName), 1000, 8<<20)
+	// Treat imported values as data, even when a field starts with "$".
+	literal := func(value any) bson.M { return bson.M{"$literal": value} }
 	for _, stop := range doc.StopPoints {
 		code := strings.TrimSpace(stop.AtcoCode)
 		if code == "" {
@@ -156,17 +163,17 @@ func (doc *TransXChange) storeStopAccessibility(source *ctdf.DataSourceReference
 		if err != nil {
 			return err
 		}
-		sameImport := bson.M{"$eq": bson.A{"$datasource.timestamp", bson.M{"$literal": source.Timestamp}}}
+		sameImport := bson.M{"$eq": bson.A{"$datasource.timestamp", literal(source.Timestamp)}}
 		parts := bson.A{bson.M{"$cond": bson.A{sameImport, "$accessibility", bson.M{}}}}
 		if profile.AssistanceAvailable != "" {
 			// The condition describes that particular availability value.
 			// A new "none" must not retain a prior "Available if booked".
 			parts = append(parts, bson.M{"assistanceavailabilitycondition": ""})
 		}
-		parts = append(parts, bson.M{"$literal": bson.Raw(fields)})
+		parts = append(parts, literal(bson.Raw(fields)))
 		update := mongo.Pipeline{bson.D{{Key: "$set", Value: bson.M{
-			"datasource":    bson.M{"$literal": source},
-			"stopref":       bson.M{"$literal": ref},
+			"datasource":    literal(source),
+			"stopref":       literal(ref),
 			"accessibility": bson.M{"$mergeObjects": parts},
 		}}}}
 		model := mongo.NewUpdateOneModel().SetFilter(bson.M{"_id": key}).SetUpdate(update).SetUpsert(true)
