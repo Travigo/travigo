@@ -541,7 +541,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllines
 - identifier: "schedule-kyotobus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261220"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLines.zip?date=20261230"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -552,7 +552,7 @@ datasets:
 # ODPT resource key: schedule:kyotobus:alllinesanotherversion
 - identifier: "schedule-kyotobus-alllinesanotherversion"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261220"
+  source: "https://api.odpt.org/api/v4/files/odpt/KyotoBus/AllLinesAnotherversion.zip?date=20261230"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -838,7 +838,7 @@ datasets:
 # ODPT resource key: schedule:suonadaferry:alllines
 - identifier: "schedule-suonadaferry-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/SuonadaFerry/AllLines.zip?date=20260723"
+  source: "https://api.odpt.org/api/v4/files/odpt/SuonadaFerry/AllLines.zip?date=20260901"
   datasetsize: "small"
   supportedobjects:
     stops: true
