@@ -17,6 +17,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/departuregraph"
+	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
@@ -239,4 +240,73 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 	for _, scenario := range []string{"missed connection", "already departed", "cancelled feeder"} {
 		mock.Run(scenario, func(mt *mtest.T) { run(mt, scenario) })
 	}
+}
+
+func TestRecoveryReloadsAmendmentAndBoardsLaterLiveVisit(t *testing.T) {
+	mock := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mock.Run("cancelled first visit and retimed second visit", func(mt *mtest.T) {
+		mr := miniredis.RunT(mt.T)
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		oldDB, oldRedis := database.Instance, redis_client.Client
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		redis_client.Client = client
+		mt.Cleanup(func() { database.Instance = oldDB; redis_client.Client = oldRedis; client.Close() })
+		at := func(minute int) time.Time { return time.Date(2026, 12, 15, 10, minute, 0, 0, time.UTC) }
+		path := func(from, to string, dep, arr int) *ctdf.JourneyPathItem {
+			return &ctdf.JourneyPathItem{OriginStopRef: from, DestinationStopRef: to, OriginDepartureTime: ctdf.ServiceTimeAt(10, dep, 0), DestinationArrivalTime: ctdf.ServiceTimeAt(10, arr, 0)}
+		}
+		base := ctdf.Journey{PrimaryIdentifier: "train", Calls: ctdf.JourneyCallsFromLegs(path("a", "c", 0, 40))}
+		amendment := ctdf.Journey{PrimaryIdentifier: "change", Expiry: time.Now().Add(time.Hour), DataSource: &ctdf.DataSourceReference{DatasetID: railutils.DarwinAmendmentDataset},
+			Calls: ctdf.JourneyCallsFromLegs(path("a", "b", 0, 10), path("b", "a", 10, 19), path("a", "c", 20, 40))}
+		liveJourney := base
+		liveJourney.ApplyRouteAmendment(&amendment)
+		live := &ctdf.RealtimeJourney{PrimaryIdentifier: "live", JourneyRunDate: ctdf.DateOf(at(0)), ModificationDateTime: time.Now(), Journey: &liveJourney}
+		live.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", JourneyStopIndex: 0, Cancelled: true})
+		live.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", JourneyStopIndex: 2})
+		if err := realtimestore.SaveRealtimeJourney(mt.Context(), live); err != nil {
+			mt.Fatal(err)
+		}
+		doc := func(j ctdf.Journey) bson.D {
+			raw, err := bson.Marshal(j)
+			if err != nil {
+				mt.Fatal(err)
+			}
+			var d bson.D
+			if err := bson.Unmarshal(raw, &d); err != nil {
+				mt.Fatal(err)
+			}
+			return d
+		}
+		attempts := 0
+		transport := recoveryPlanTransport(func(r *http.Request) (*http.Response, error) {
+			attempts++
+			var req departuregraph.PlanRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				return nil, err
+			}
+			leg := departuregraph.PlanLeg{Type: ctdf.JourneyPlanRouteItemTypeJourney, JourneyRef: "train", AmendmentRef: "change", ServiceDate: "2026-12-15", OriginStopRef: "a", DestinationStopRef: "c", StartTime: at(0), ArrivalTime: at(40), JourneyDestinationStopIndex: 3}
+			docs := []bson.D{doc(base), doc(amendment)}
+			if attempts > 1 {
+				if len(req.ExcludedRuns) != 0 || len(req.ExcludedBoardings) != 1 || req.ExcludedBoardings[0] != (departuregraph.AmendedBoarding{AmendmentRef: "change", Index: 0}) {
+					mt.Fatalf("wrong exclusions: %+v", req)
+				}
+				leg.JourneyOriginStopIndex = 2
+				leg.StartTime = at(21)
+				amendment.Calls[2].Departure = ctdf.ServiceTimeAt(10, 21, 0)
+				docs = []bson.D{doc(amendment)}
+			}
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+"."+database.JourneysCollectionName, mtest.FirstBatch, docs...), mtest.CreateCursorResponse(0, mt.DB.Name()+".service_alerts", mtest.FirstBatch))
+			body, _ := json.Marshal(departuregraph.PlanResponse{Plans: []departuregraph.Plan{{StartTime: leg.StartTime, ArrivalTime: leg.ArrivalTime, Legs: []departuregraph.PlanLeg{leg}}}})
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: r}, nil
+		})
+		source := Source{JourneyGraph: departuregraph.NewClient("http://journey-graph", &http.Client{Transport: transport})}
+		result, err := source.JourneyPlanQuery(query.JourneyPlan{OriginStop: &ctdf.Stop{PrimaryIdentifier: "a"}, DestinationStop: &ctdf.Stop{PrimaryIdentifier: "c"}, StartDateTime: at(-5), Count: 1, MaxExpandedLabels: 100})
+		if err != nil || attempts != 2 || len(result.JourneyPlans) != 1 {
+			mt.Fatalf("attempts=%d result=%+v err=%v", attempts, result, err)
+		}
+		item := result.JourneyPlans[0].RouteItems[0]
+		if !item.AmendedPath || item.JourneyOriginStopIndex != 2 || !item.StartTime.Equal(at(21)) || item.Journey.PrimaryIdentifier != "train" {
+			mt.Fatalf("wrong boarding: %+v", item)
+		}
+	})
 }

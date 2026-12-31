@@ -52,7 +52,14 @@ type DatedJourneyRef struct {
 	ServiceDate string `json:"serviceDate"`
 }
 
+// AmendmentRef includes the service date. Index identifies a single visit.
+type AmendedBoarding struct {
+	AmendmentRef string `json:"amendmentRef"`
+	Index        int    `json:"index"`
+}
+
 type PlanRequest struct {
+	ExcludedBoardings         []AmendedBoarding `json:"excludedBoardings,omitempty"`
 	ExcludedRuns              []DatedJourneyRef `json:"excludedRuns,omitempty"`
 	OriginRefs                []string          `json:"originRefs,omitempty"`
 	OriginLocation            *PlanLocation     `json:"originLocation,omitempty"`
@@ -92,6 +99,7 @@ type PlanLeg struct {
 	Type                        ctdf.JourneyPlanRouteItemType `json:"type"`
 	ServiceDate                 string                        `json:"serviceDate,omitempty"`
 	JourneyRef                  string                        `json:"journeyRef,omitempty"`
+	AmendmentRef                string                        `json:"amendmentRef,omitempty"`
 	JourneyOriginStopIndex      int                           `json:"journeyOriginStopIndex,omitempty"`
 	JourneyDestinationStopIndex int                           `json:"journeyDestinationStopIndex,omitempty"`
 	TransferType                ctdf.StopTransferType         `json:"transferType,omitempty"`
@@ -174,6 +182,7 @@ type planLabel struct {
 }
 
 type planQueue struct {
+	amendments          planAmendments
 	labels              []*planLabel
 	data                *graphData
 	baseTime            time.Time
@@ -185,6 +194,7 @@ type planQueue struct {
 	destinationPatterns []uint64
 	excludedJourneys    map[string]bool
 	excludedRuns        map[dayKey]map[string]bool
+	excludedBoardings   map[AmendedBoarding]bool
 	routeNodes          []compactRouteNode
 	journeyScratch      map[journeyDayKey]departureEntry
 	clockLocations      map[stringID]*time.Location
@@ -320,10 +330,20 @@ func (g *Graph) Plan(ctx context.Context, request PlanRequest) (PlanResponse, er
 	sharedQueue := newPlanQueue(data, request.StartDateTime, destinationNodes, request.DestinationLocation)
 	// Build the corridor once up to the request's largest vehicle-leg limit and
 	// reuse it across all iterative rounds.
-	sharedQueue.corridor = data.planCorridor(destinationNodes, config.maxVehicleLegs)
+	amendments := data.amendments.Load()
+	if amendments != nil {
+		sharedQueue.amendments = *amendments
+	}
+	sharedQueue.corridor = data.amendedCorridor(destinationNodes, config.maxVehicleLegs, amendments)
 	sharedQueue.excludedJourneys = make(map[string]bool, len(request.ExcludedJourneyRefs))
 	for _, ref := range request.ExcludedJourneyRefs {
 		sharedQueue.excludedJourneys[ref] = true
+	}
+	if len(request.ExcludedBoardings) > 0 {
+		sharedQueue.excludedBoardings = make(map[AmendedBoarding]bool, len(request.ExcludedBoardings))
+		for _, boarding := range request.ExcludedBoardings {
+			sharedQueue.excludedBoardings[boarding] = true
+		}
 	}
 	if len(request.ExcludedRuns) > 0 {
 		sharedQueue.excludedRuns = make(map[dayKey]map[string]bool)
@@ -889,9 +909,34 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 			continue
 		}
 		excludedRuns := queue.excludedRuns[day]
+		superseded := queue.amendments.superseded[day]
 		aliasStart, aliasEnd := d.StopAliasOffsets[current.stop], d.StopAliasOffsets[current.stop+1]
 		for _, alias := range d.StopAliases[aliasStart:aliasEnd] {
 			bucketKey := bucketKey{Day: day, StopRef: alias}
+			for _, entry := range queue.amendments.departures[bucketKey] {
+				key := journeyDayKey{Day: day, Journey: entry.journey()}
+				if len(queue.excludedBoardings) > 0 && queue.excludedBoardings[AmendedBoarding{AmendmentRef: queue.amendments.routes[key].ref, Index: int(entry.pathIndex())}] {
+					continue
+				}
+				record := d.Journeys[entry.journey()]
+				ref := d.stringView(record.PrimaryID)
+				if queue.excludedJourneys[ref] || excludedRuns[ref] ||
+					current.requiredRoute != 0 && current.requiredRoute != record.ServiceRef ||
+					current.requiredTrip != 0 && current.requiredTrip != record.PrimaryID {
+					continue
+				}
+				departure := planServiceTime(dayKeyDate(day, queue.clockLocation(record.DepartureTimezone)), entry.departureSeconds(), record.Flags&journeyUsesGTFSClock != 0)
+				if departure.Before(currentArrival) || departure.After(searchEnd) {
+					continue
+				}
+				if current.lastLegWasJourney && (current.hasLastJourney && current.lastJourney == entry.journey() ||
+					departure.Before(currentArrival.Add(time.Duration(sameStopChangeSeconds(rules, record))*time.Second))) {
+					continue
+				}
+				if existing, ok := journeys[key]; !ok || entry.departureSeconds() < existing.departureSeconds() {
+					journeys[key] = entry
+				}
+			}
 			bucket, exists := d.DepartureBuckets[bucketKey]
 			if !exists || bucket.GroupCount == 0 {
 				continue
@@ -947,13 +992,16 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 					if int(entry.journey()) >= len(d.Journeys) {
 						continue
 					}
+					if _, replaced := queue.amendments.routes[journeyDayKey{Day: day, Journey: entry.journey()}]; replaced {
+						continue
+					}
 					record := d.Journeys[entry.journey()]
 					if current.requiredRoute != 0 && current.requiredRoute != record.ServiceRef || current.requiredTrip != 0 && current.requiredTrip != record.PrimaryID {
 						continue
 					}
-					if len(queue.excludedJourneys)+len(excludedRuns) > 0 {
+					if len(queue.excludedJourneys)+len(excludedRuns)+len(superseded) > 0 {
 						ref := d.stringView(record.PrimaryID)
-						if queue.excludedJourneys[ref] || excludedRuns[ref] {
+						if queue.excludedJourneys[ref] || excludedRuns[ref] || superseded[ref] {
 							continue
 						}
 					}
@@ -1008,8 +1056,9 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 		record := d.Journeys[active.Journey]
 		serviceDate := dayKeyDate(active.Day, queue.clockLocation(record.DepartureTimezone))
 		gtfsClock := record.Flags&journeyUsesGTFSClock != 0
+		route := queue.route(active)
 		boardingIndex := int(boarding.pathIndex())
-		if boardingIndex < 0 || boardingIndex >= int(record.PathCount) {
+		if boardingIndex < 0 || boardingIndex >= len(route.templates) {
 			continue
 		}
 		departure := planServiceTime(serviceDate, boarding.departureSeconds(), gtfsClock)
@@ -1017,8 +1066,8 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 			continue
 		}
 		startOffset := departure.Sub(queue.baseTime)
-		for index := boardingIndex; index < int(record.PathCount); index++ {
-			tmpl := d.PathTemplates[record.TemplateStart+uint32(index)]
+		for index := boardingIndex; index < len(route.templates); index++ {
+			tmpl := route.templates[index]
 			if !canAlightAt(tmpl.DestinationActivity) {
 				continue
 			}
@@ -1026,7 +1075,7 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 			if !exists {
 				continue
 			}
-			times := d.PathTimes[record.PathStart+uint32(index)]
+			times := route.times[index]
 			arrival := planServiceTime(serviceDate, times.DestinationArrival, gtfsClock)
 			if arrival.Before(departure) {
 				arrival = planServiceTime(serviceDate, times.DestinationArrival+serviceDaySeconds, gtfsClock)
@@ -1212,8 +1261,9 @@ func routeNodeSignature(d *graphData, queue *planQueue, parentSig uint64, node c
 	switch node.kind {
 	case routeNodeJourney:
 		record := d.Journeys[node.journey]
-		originTmpl := d.PathTemplates[record.TemplateStart+uint32(node.originPathIdx)]
-		destTmpl := d.PathTemplates[record.TemplateStart+uint32(node.destPathIdx)]
+		route := queue.route(journeyDayKey{Day: node.serviceDay, Journey: node.journey})
+		originTmpl := route.templates[node.originPathIdx]
+		destTmpl := route.templates[node.destPathIdx]
 		sig = hashSignatureString(sig, string(ctdf.JourneyPlanRouteItemTypeJourney))
 		sig = hashSignatureString(sig, d.stringView(record.PrimaryID))
 		sig = hashSignatureString(sig, "")
@@ -1253,11 +1303,13 @@ func materializePlan(d *graphData, queue *planQueue, label *planLabel, egressLeg
 		switch node.kind {
 		case routeNodeJourney:
 			record := d.Journeys[node.journey]
-			originTmpl := d.PathTemplates[record.TemplateStart+uint32(node.originPathIdx)]
-			destTmpl := d.PathTemplates[record.TemplateStart+uint32(node.destPathIdx)]
+			route := queue.route(journeyDayKey{Day: node.serviceDay, Journey: node.journey})
+			originTmpl := route.templates[node.originPathIdx]
+			destTmpl := route.templates[node.destPathIdx]
 			leg = PlanLeg{
 				Type:                        ctdf.JourneyPlanRouteItemTypeJourney,
 				JourneyRef:                  d.stringValue(record.PrimaryID),
+				AmendmentRef:                route.ref,
 				ServiceDate:                 dayKeyDate(node.serviceDay, time.UTC).Format(ctdf.YearMonthDayFormat),
 				JourneyOriginStopIndex:      int(node.originPathIdx),
 				JourneyDestinationStopIndex: int(node.destPathIdx) + 1,

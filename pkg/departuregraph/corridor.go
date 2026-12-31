@@ -27,6 +27,7 @@ type corridorCacheEntry struct {
 }
 
 func (d *graphData) clearStaticRoutingIndexesLocked() {
+	d.amendments.Store(nil)
 	d.StaticRoutingReady = false
 	d.ReverseTransferOffsets = nil
 	d.ReverseTransferOrigins = nil
@@ -328,6 +329,10 @@ func offsetsForCounts(counts []uint32) []uint32 {
 }
 
 func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs int) []uint8 {
+	return d.amendedCorridor(destinations, maxVehicleLegs, d.amendments.Load())
+}
+
+func (d *graphData) amendedCorridor(destinations map[uint32]bool, maxVehicleLegs int, a *planAmendments) []uint8 {
 	if !d.StaticRoutingReady || len(destinations) == 0 || maxVehicleLegs < 0 || maxVehicleLegs >= int(unreachableCorridorRides) {
 		return nil
 	}
@@ -346,7 +351,7 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		key.Multiple = string(encoded)
 	}
 	d.corridorMu.Lock()
-	if entry := d.corridors[key]; entry != nil && entry.maxVehicleLegs >= uint8(maxVehicleLegs) {
+	if entry := d.corridors[key]; entry != nil && d.amendments.Load() == a && entry.maxVehicleLegs >= uint8(maxVehicleLegs) {
 		d.corridorClock++
 		entry.lastUsed = d.corridorClock
 		result := entry.minimumRides
@@ -356,7 +361,7 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 	d.corridorMu.Unlock()
 
 	started := time.Now()
-	minimumRides := d.buildPlanCorridor(destinations, maxVehicleLegs)
+	minimumRides := d.buildPlanCorridor(destinations, maxVehicleLegs, a)
 	reachableStops := 0
 	for _, rides := range minimumRides {
 		if rides != unreachableCorridorRides {
@@ -371,6 +376,9 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 		Msg("Journey graph static corridor built")
 	d.corridorMu.Lock()
 	defer d.corridorMu.Unlock()
+	if d.amendments.Load() != a {
+		return minimumRides
+	}
 	if d.corridors == nil {
 		d.corridors = make(map[corridorKey]*corridorCacheEntry, maximumCachedCorridors)
 	}
@@ -390,7 +398,7 @@ func (d *graphData) planCorridor(destinations map[uint32]bool, maxVehicleLegs in
 	return minimumRides
 }
 
-func (d *graphData) buildPlanCorridor(destinations map[uint32]bool, maxVehicleLegs int) []uint8 {
+func (d *graphData) buildPlanCorridor(destinations map[uint32]bool, maxVehicleLegs int, a *planAmendments) []uint8 {
 	minimumRides := make([]uint8, len(d.Stops))
 	patternRides := make([]uint8, len(d.StaticPatterns))
 	for index := range minimumRides {
@@ -422,6 +430,16 @@ func (d *graphData) buildPlanCorridor(destinations map[uint32]bool, maxVehicleLe
 			}
 			if rides == maxVehicleLegs {
 				continue
+			}
+			if a != nil {
+				for _, origins := range a.origins[stop] {
+					for _, origin := range origins {
+						if minimumRides[origin] > uint8(rides+1) {
+							minimumRides[origin] = uint8(rides + 1)
+							buckets[rides+1] = append(buckets[rides+1], origin)
+						}
+					}
+				}
 			}
 			for index := d.ArrivalPatternOffsets[stop]; index < d.ArrivalPatternOffsets[stop+1]; index++ {
 				arrival := d.ArrivalPatterns[index]

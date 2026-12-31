@@ -192,7 +192,8 @@ func TestWebPlannerSheriffViewUsesSummaries(t *testing.T) {
 		OriginStop: ctdf.Stop{PrimaryIdentifier: "origin", PrimaryName: "Origin", OtherIdentifiers: []string{"unused"}},
 		JourneyPlans: []ctdf.JourneyPlan{{
 			RouteItems: []ctdf.JourneyPlanRouteItem{{
-				Type: ctdf.JourneyPlanRouteItemTypeJourney,
+				Type:        ctdf.JourneyPlanRouteItemTypeJourney,
+				AmendedPath: true,
 				Journey: &ctdf.Journey{
 					PrimaryIdentifier: "journey-1",
 					Service:           &ctdf.Service{PrimaryIdentifier: "service-1", ServiceName: "A", TransportType: ctdf.TransportTypeRail},
@@ -208,6 +209,9 @@ func TestWebPlannerSheriffViewUsesSummaries(t *testing.T) {
 	plans := result["JourneyPlans"].([]interface{})
 	item := plans[0].(map[string]interface{})["RouteItems"].([]interface{})[0].(map[string]interface{})
 	requireKeys(t, item, "OriginStop", "Journey", "JourneyOriginStopIndex", "JourneyDestinationStopIndex", "ChangeSeconds")
+	if item["AmendedPath"] != true {
+		t.Fatal("missing amended path for monitoring")
+	}
 	journey := item["Journey"].(map[string]interface{})
 	requireKeys(t, journey, "PrimaryIdentifier", "Service")
 	forbidKeys(t, journey, "Path", "Track", "DetailedRailInformation", "DataSource")

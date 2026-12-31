@@ -147,7 +147,8 @@ type staticPatternRecord struct {
 }
 
 type graphData struct {
-	mu sync.RWMutex
+	amendments atomic.Pointer[planAmendments]
+	mu         sync.RWMutex
 	// Checkpoints retain immutable array prefixes. Appends can continue, while
 	// compaction and topology replacement wait here before taking mu.
 	pendingGTFSClocks   []uint64
@@ -365,6 +366,9 @@ func (g *Graph) Start(ctx context.Context) {
 		}
 	}
 	go g.run(ctx, restored)
+	if _, ok := g.loader.(MongoLoader); ok {
+		go g.pollAmendments(ctx)
+	}
 	if g.config.SnapshotPath != "" {
 		go g.runSnapshotter(ctx)
 	}

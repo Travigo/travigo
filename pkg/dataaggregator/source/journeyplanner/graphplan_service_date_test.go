@@ -70,3 +70,33 @@ func TestGraphCancellationChecksEachLegServiceDate(t *testing.T) {
 		}
 	})
 }
+
+func TestGraphLegUsesDatedAmendment(t *testing.T) {
+	base := &ctdf.Journey{PrimaryIdentifier: "train"}
+	change := &ctdf.Journey{PrimaryIdentifier: "change", Expiry: time.Now().Add(time.Hour), Calls: ctdf.JourneyCallsFromLegs(
+		&ctdf.JourneyPathItem{OriginStopRef: "added", DestinationStopRef: "dest", OriginDepartureTime: ctdf.ServiceTimeAt(10, 0, 0), DestinationArrivalTime: ctdf.ServiceTimeAt(11, 0, 0)},
+	)}
+	schedules := map[string]*ctdf.Journey{"train": base, "change": change}
+	start := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	leg := departuregraph.PlanLeg{
+		JourneyRef: "train", AmendmentRef: "change", OriginStopRef: "added", DestinationStopRef: "dest",
+		JourneyDestinationStopIndex: 1, StartTime: start, ArrivalTime: start.Add(time.Hour),
+	}
+	got := graphLegJourney(schedules, leg, "2026-12-15", nil)
+	if got == nil || got.PrimaryIdentifier != "train" || got.ScheduleAmendmentRef != "change" || len(got.Calls) != 2 || len(base.Calls) != 0 {
+		t.Fatalf("wrong amended journey: %+v", got)
+	}
+	leg.StartTime = start.Add(time.Minute)
+	if graphLegJourney(schedules, leg, "2026-12-15", nil) != nil {
+		t.Fatal("accepted a superseded departure time")
+	}
+	leg.StartTime = start
+	change.Calls[0].StopRef = "different"
+	if graphLegJourney(schedules, leg, "2026-12-15", nil) != nil {
+		t.Fatal("accepted a superseded call")
+	}
+	delete(schedules, "change")
+	if graphLegJourney(schedules, leg, "2026-12-15", nil) != nil {
+		t.Fatal("accepted a withdrawn amendment")
+	}
+}

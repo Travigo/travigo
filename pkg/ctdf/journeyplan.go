@@ -59,6 +59,7 @@ type JourneyPlanRouteItem struct {
 	ServiceDate                 ServiceDate              `groups:"basic,detailed,web-planner" json:",omitzero"`
 	JourneyType                 DepartureBoardRecordType `groups:"basic,detailed,web-planner" json:",omitempty"`
 	TransferType                StopTransferType         `groups:"basic,detailed,web-planner" json:",omitempty"`
+	AmendedPath                 bool                     `groups:"web-planner" bson:"-" json:",omitempty"`
 	JourneyOriginStopIndex      int                      `groups:"web-planner" bson:"-"`
 	JourneyDestinationStopIndex int                      `groups:"web-planner" bson:"-"`
 	ChangeSeconds               int                      `groups:"web-planner" bson:"-"`

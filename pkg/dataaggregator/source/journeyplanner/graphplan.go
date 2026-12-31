@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/travigo/travigo/pkg/dataaggregator/query"
 	"github.com/travigo/travigo/pkg/database"
 	"github.com/travigo/travigo/pkg/departuregraph"
+	"github.com/travigo/travigo/pkg/realtime/nationalrail/railutils"
 	"github.com/travigo/travigo/pkg/realtime/realtimestore"
 	"go.mongodb.org/mongo-driver/bson"
 )
@@ -98,9 +98,10 @@ func (s Source) planDirection(q query.JourneyPlan) (*ctdf.JourneyPlanResults, er
 
 // Only immutable schedules are reused. Each pass gets fresh realtime and alerts.
 type planSearch struct {
-	deadline  time.Time
-	schedules map[string]*ctdf.Journey
-	excluded  []departuregraph.DatedJourneyRef
+	deadline          time.Time
+	schedules         map[string]*ctdf.Journey
+	excluded          []departuregraph.DatedJourneyRef
+	excludedBoardings []departuregraph.AmendedBoarding
 }
 
 // Healthy searches keep the requested count. Only widen the graph search if
@@ -120,6 +121,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		MaxExpandedLabels:         q.MaxExpandedLabels,
 		MaxSearchDurationMillis:   int(max(1, time.Until(search.deadline).Milliseconds())),
 		ExcludedRuns:              search.excluded,
+		ExcludedBoardings:         search.excludedBoardings,
 		ExcludedJourneyRefs:       append([]string(nil), q.ExcludedJourneyRefs...),
 	}
 	if q.DestinationStop != nil {
@@ -195,7 +197,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		SearchDurationMillis:  graphResult.SearchDurationMillis,
 		FirstPlanMillis:       graphResult.FirstPlanMillis,
 	}
-	previousExclusions := len(search.excluded)
+	previousExclusions := len(search.excluded) + len(search.excludedBoardings)
 	invalidCandidates := false
 	for _, graphPlan := range graphResult.Plans {
 		plan := ctdf.JourneyPlan{
@@ -210,6 +212,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		for _, leg := range graphPlan.Legs {
 			item := ctdf.JourneyPlanRouteItem{
 				Type:                        leg.Type,
+				AmendedPath:                 leg.AmendmentRef != "",
 				JourneyOriginStopIndex:      leg.JourneyOriginStopIndex,
 				JourneyDestinationStopIndex: leg.JourneyDestinationStopIndex,
 				TransferType:                leg.TransferType,
@@ -225,7 +228,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 			if leg.JourneyRef != "" {
 				serviceDate := graphLegServiceDate(leg, request.StartDateTime)
 				item.ServiceDate, _ = ctdf.ParseServiceDate(serviceDate)
-				item.Journey = graphJourneyWithDatedRealtime(journeys[leg.JourneyRef], serviceDate, datedRealtime[serviceDate][leg.JourneyRef])
+				item.Journey = graphLegJourney(journeys, leg, serviceDate, datedRealtime[serviceDate][leg.JourneyRef])
 				item.JourneyType = ctdf.DepartureBoardRecordTypeScheduled
 				if item.Journey == nil {
 					valid = false
@@ -248,6 +251,9 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 				item.ScheduledStartTime = item.StartTime
 				item.ScheduledArrivalTime = item.ArrivalTime
 				if !applyRealtimeLegTimes(&item, leg.JourneyOriginStopIndex, leg.JourneyDestinationStopIndex) {
+					if item.AmendedPath {
+						search.excludeCancelledBoardings(item.Journey, leg)
+					}
 					valid = false
 					break
 				}
@@ -316,7 +322,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		result.SearchTruncatedReason = "post_hydration_filter"
 	}
 	nextCount := min(maximumPlannerCandidates, max(minimumPlannerRecoveryCandidates, candidateCount*2))
-	canImprove := nextCount > candidateCount || len(search.excluded) > previousExclusions
+	canImprove := nextCount > candidateCount || len(search.excluded)+len(search.excludedBoardings) > previousExclusions
 	if invalidCandidates && canImprove && attempt < maximumRealtimePlanRecoveryAttempts && ctx.Err() == nil {
 		q.MaxExpandedLabels -= graphResult.ExpandedLabels
 		if q.MaxExpandedLabels <= 0 {
@@ -342,6 +348,33 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 		return nil, fmt.Errorf("%w: every candidate plan references timetable journeys which no longer exist", departuregraph.ErrServiceUnavailable)
 	}
 	return result, nil
+}
+
+// A loop can visit the same platform again. Skip cancelled occurrences
+// before the next graph search selects the earliest boarding for this run.
+func (s *planSearch) excludeCancelledBoardings(j *ctdf.Journey, leg departuregraph.PlanLeg) {
+	live := j.RealtimeJourney
+	if live == nil {
+		return
+	}
+	for index, call := range j.StopCalls() {
+		if call.StopRef != leg.OriginStopRef {
+			continue
+		}
+		occurrence := index
+		if live.Journey != nil && live.Journey.LegCount() > 0 {
+			occurrence = remapGraphStopOccurrence(j, live.Journey, index, call.StopRef, false)
+		}
+		if occurrence < 0 {
+			continue
+		}
+		if stop := live.RealtimeStop(call.StopRef, occurrence); stop != nil && stop.IsDepartureCancelled() {
+			boarding := departuregraph.AmendedBoarding{AmendmentRef: leg.AmendmentRef, Index: index}
+			if !slices.Contains(s.excludedBoardings, boarding) {
+				s.excludedBoardings = append(s.excludedBoardings, boarding)
+			}
+		}
+	}
 }
 
 func mergePlanCandidates(previous, latest []departuregraph.Plan) []departuregraph.Plan {
@@ -493,11 +526,41 @@ func filterPlansArrivingBy(plans []departuregraph.Plan, arrivalBy time.Time) []d
 	return filtered
 }
 
+func graphLegJourney(journeys map[string]*ctdf.Journey, leg departuregraph.PlanLeg, date string, live *ctdf.RealtimeJourney) *ctdf.Journey {
+	base := graphJourneyWithDatedRealtime(journeys[leg.JourneyRef], date, live)
+	if base == nil || leg.AmendmentRef == "" {
+		return base
+	}
+	amended := journeys[leg.AmendmentRef]
+	if amended == nil || !amended.Expiry.After(time.Now()) {
+		return nil
+	}
+	// The run can change again between graph refresh and schedule hydration.
+	from, _ := amended.LegEndpoints(leg.JourneyOriginStopIndex)
+	_, to := amended.LegEndpoints(leg.JourneyDestinationStopIndex - 1)
+	if from == nil || to == nil || from.StopRef != leg.OriginStopRef || to.StopRef != leg.DestinationStopRef {
+		return nil
+	}
+	serviceDate, err := ctdf.ParseServiceDate(date)
+	location := base.ScheduleLocation(leg.StartTime.Location())
+	if err != nil || !serviceDate.Resolve(from.Departure, location, base.ClockConvention()).Equal(leg.StartTime) ||
+		!serviceDate.Resolve(to.Arrival, location, base.ClockConvention()).Equal(leg.ArrivalTime) {
+		return nil
+	}
+	copy := *base
+	copy.ApplyRouteAmendment(amended)
+	return &copy
+}
+
 func graphJourneyIdentifiers(result departuregraph.PlanResponse) []string {
 	identifiers := make([]string, 0)
 	seen := map[string]bool{}
 	for _, plan := range result.Plans {
 		for _, leg := range plan.Legs {
+			if leg.AmendmentRef != "" && !seen[leg.AmendmentRef] {
+				seen[leg.AmendmentRef] = true
+				identifiers = append(identifiers, leg.AmendmentRef)
+			}
 			if leg.JourneyRef != "" && !seen[leg.JourneyRef] {
 				seen[leg.JourneyRef] = true
 				identifiers = append(identifiers, leg.JourneyRef)
@@ -536,9 +599,12 @@ func loadSchedules(ctx context.Context, identifiers []string) (map[string]*ctdf.
 }
 
 func hydrateGraphJourneys(ctx context.Context, identifiers []string, schedules map[string]*ctdf.Journey) (map[string]*ctdf.Journey, error) {
+	journeys := make(map[string]*ctdf.Journey, len(identifiers))
 	var missing []string
 	for _, id := range identifiers {
-		if schedules[id] == nil {
+		if cached := schedules[id]; cached != nil {
+			journeys[id] = cached
+		} else {
 			missing = append(missing, id)
 		}
 	}
@@ -547,14 +613,23 @@ func hydrateGraphJourneys(ctx context.Context, identifiers []string, schedules m
 		if err != nil {
 			return nil, err
 		}
-		maps.Copy(schedules, loaded)
+		for id, j := range loaded {
+			journeys[id] = j
+			// Darwin updates the same dated document in place.
+			if j.DataSource == nil || j.DataSource.DatasetID != railutils.DarwinAmendmentDataset {
+				schedules[id] = j
+			}
+		}
 	}
-	journeys := maps.Clone(schedules)
 	if len(identifiers) == 0 {
 		return journeys, nil
 	}
 	currentIDs := make([]string, 0, len(identifiers))
 	for _, identifier := range identifiers {
+		journey := journeys[identifier]
+		if journey == nil || (journey.DataSource != nil && journey.DataSource.DatasetID == railutils.DarwinAmendmentDataset) {
+			continue
+		}
 		if !realtimestore.UsesDatedSkyssRealtime(identifier) {
 			currentIDs = append(currentIDs, identifier)
 		}
@@ -702,7 +777,7 @@ func updateRealtimeCalls(item *ctdf.JourneyPlanRouteItem, boardingIndex, destina
 	if boardingIndex < 0 || destinationIndex < 0 {
 		return false
 	}
-	// The graph indexes the imported path. Darwin indexes predictions
+	// Older graph responses index the imported path. Darwin indexes predictions
 	// against its amended path, where an inserted call shifts later stops.
 	if live := journey.RealtimeJourney.Journey; live != nil && live.LegCount() > 0 {
 		boardingIndex = remapGraphStopOccurrence(journey, live, boardingIndex, item.OriginStopRef, false)
