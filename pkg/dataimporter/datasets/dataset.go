@@ -34,6 +34,9 @@ type DataSet struct {
 
 	LinkedDataset string
 
+	// GTFSRealtimeRouteAliases maps exact publisher route IDs to the linked static GTFS IDs.
+	GTFSRealtimeRouteAliases map[string]string `yaml:"gtfsrealtimeroutealiases,omitempty" json:"-"`
+
 	OperatorAliases  map[string]string  `yaml:"-" json:"-"`
 	OperatorMetadata []OperatorMetadata `yaml:"-" json:"-"`
 

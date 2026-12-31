@@ -1,0 +1,98 @@
+identifier: fi-tampere-waltti
+region: fi
+provider:
+  name: "Nysse – Tampere"
+  website: "https://waltti.fi/en/open-data/"
+  attributiontext: "[Waltti](https://waltti.fi/en/open-data/), Nysse – Tampere, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)."
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://data.waltti.fi/tampere/api/gtfsrealtime/v1.0/feed/tripupdate"
+  refreshinterval: 60s
+  sourceauthentication:
+    basic:
+      username: providers.fi.waltti.clientId
+      password: providers.fi.waltti.clientSecret
+  linkeddataset: fi-tampere-waltti-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    servicewindowtimezone: "Europe/Helsinki"
+  # Exact trip-linked route IDs only; unmapped route-only alerts stay unresolved.
+  gtfsrealtimeroutealiases:
+    "106852": "10"
+    "206921": "20"
+    "247374": "2"
+    "306990": "30"
+    "356920": "3"
+    "4047374": "40"
+    "447374": "4"
+    "5047374": "50"
+    "56852": "5"
+    "66990": "6"
+    "7047374": "70"
+    "76921": "7"
+    "80Y6990": "80Y"
+    "8A6921": "8A"
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://data.waltti.fi/tampere/api/gtfsrealtime/v1.0/feed/vehicleposition"
+  refreshinterval: 60s
+  sourceauthentication:
+    basic:
+      username: providers.fi.waltti.clientId
+      password: providers.fi.waltti.clientSecret
+  linkeddataset: fi-tampere-waltti-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  # Exact trip-linked route IDs only; unmapped route-only alerts stay unresolved.
+  gtfsrealtimeroutealiases:
+    "106852": "10"
+    "206921": "20"
+    "247374": "2"
+    "306990": "30"
+    "356920": "3"
+    "4047374": "40"
+    "447374": "4"
+    "5047374": "50"
+    "56852": "5"
+    "66990": "6"
+    "7047374": "70"
+    "76921": "7"
+    "80Y6990": "80Y"
+    "8A6921": "8A"
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://data.waltti.fi/tampere/api/gtfsrealtime/v1.0/feed/servicealert"
+  refreshinterval: 120s
+  sourceauthentication:
+    basic:
+      username: providers.fi.waltti.clientId
+      password: providers.fi.waltti.clientSecret
+  linkeddataset: fi-tampere-waltti-gtfs-schedule
+  importdestination: realtime-queue
+  # Exact trip-linked route IDs only; unmapped route-only alerts stay unresolved.
+  gtfsrealtimeroutealiases:
+    "106852": "10"
+    "206921": "20"
+    "247374": "2"
+    "306990": "30"
+    "356920": "3"
+    "4047374": "40"
+    "447374": "4"
+    "5047374": "50"
+    "56852": "5"
+    "66990": "6"
+    "7047374": "70"
+    "76921": "7"
+    "80Y6990": "80Y"
+    "8A6921": "8A"
+  supportedobjects: {servicealerts: true}

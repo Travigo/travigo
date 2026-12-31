@@ -41,3 +41,27 @@ func TestJourneyScheduleRequiresEitherCalendar(t *testing.T) {
 		}
 	}
 }
+
+func TestIgnoreGTFSRouteScopedAgencyAndRoute(t *testing.T) {
+	ignore := datasets.IgnoreObjectServiceJourney{
+		ByOperator:    []string{"legacy-operator"},
+		ByAgencyName:  []string{"Nysse/VR"},
+		ByAgencyRoute: map[string]map[string]string{"Shared Operator": {"21901": "14"}},
+	}
+	for _, tt := range []struct {
+		operator, agency, route, name string
+		want                          bool
+	}{
+		{"legacy-operator", "Different", "1", "1", true},
+		{"new-national-id", "Nysse/VR", "99", "1", true},
+		{"shared", "Shared Operator", "21901", "14", true},
+		{"shared", "Shared Operator", "21902", "14", false},
+		{"shared", "Shared Operator", "21901", "15", false},
+		{"other", "Other Operator", "21901", "14", false},
+		{"shared", "Shared Operator", "outside-city", "Airport", false},
+	} {
+		if got := ignoreGTFSRoute(ignore, tt.operator, tt.agency, tt.route, tt.name); got != tt.want {
+			t.Errorf("ignore %+v = %v, want %v", tt, got, tt.want)
+		}
+	}
+}

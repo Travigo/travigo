@@ -527,6 +527,17 @@ func (g *Schedule) hasCalendar() bool {
 	return g.fileMap["calendar.txt"] != "" || g.fileMap["calendar_dates.txt"] != ""
 }
 
+// ignoreGTFSRoute applies operator- and agency-scoped exclusions before trips
+// are collected. Route exclusions deliberately fail open if the publisher
+// reassigns a route ID or changes the operator or service name.
+func ignoreGTFSRoute(ignore datasets.IgnoreObjectServiceJourney, operatorRef, agencyName, routeID, serviceName string) bool {
+	if util.ContainsString(ignore.ByOperator, operatorRef) || util.ContainsString(ignore.ByAgencyName, agencyName) {
+		return true
+	}
+	expected, exists := ignore.ByAgencyRoute[agencyName][routeID]
+	return exists && expected == serviceName
+}
+
 func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	if dataset.Identifier == "lv-atd-gtfs-schedule" {
 		if err := repairATDQuotes(g.fileMap); err != nil {
@@ -730,7 +741,11 @@ func (g *Schedule) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			operatorRef = fmt.Sprintf("%s-operator-%s", dataset.Identifier, r.AgencyID)
 		}
 
-		ignored := util.ContainsString(dataset.IgnoreObjects.Services.ByOperator, operatorRef)
+		agencyName := ""
+		if agency, ok := agenciesMap[r.AgencyID]; ok {
+			agencyName = g.GetTranslation("agency", "agency_name", "en", agency.Name)
+		}
+		ignored := ignoreGTFSRoute(dataset.IgnoreObjects.Services, operatorRef, agencyName, r.ID, serviceName)
 		if alias := dataset.OperatorAliases[operatorRef]; alias != "" {
 			operatorRef = alias
 		}

@@ -78,3 +78,13 @@ func TestGTFSRealtimeServiceWindowLocalMidnight(t *testing.T) {
 		}
 	}
 }
+
+func TestGTFSRealtimeRouteAlias(t *testing.T) {
+	d := datasets.DataSet{GTFSRealtimeRouteAliases: map[string]string{"806990": "80"}}
+	if got := gtfsRealtimeRouteID(d, "806990"); got != "80" {
+		t.Fatalf("route alias = %q", got)
+	}
+	if got := gtfsRealtimeRouteID(d, "unknown"); got != "unknown" {
+		t.Fatalf("unknown route altered = %q", got)
+	}
+}

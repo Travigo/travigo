@@ -14,4 +14,9 @@ type IgnoreObjects struct {
 
 type IgnoreObjectServiceJourney struct {
 	ByOperator []string
+	// ByAgencyName matches exact source GTFS agency names, before operator aliasing.
+	ByAgencyName []string
+	// ByAgencyRoute guards an exclusion using exact agency name, raw route ID
+	// and the imported service name. Shared operators retain unrelated routes.
+	ByAgencyRoute map[string]map[string]string
 }

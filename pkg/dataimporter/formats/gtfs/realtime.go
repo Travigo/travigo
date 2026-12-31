@@ -35,6 +35,13 @@ func (r *Realtime) ParseFile(reader io.Reader) error {
 	return nil
 }
 
+func gtfsRealtimeRouteID(dataset datasets.DataSet, raw string) string {
+	if mapped := dataset.GTFSRealtimeRouteAliases[raw]; mapped != "" {
+		return mapped
+	}
+	return raw
+}
+
 func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceReference) (datasets.DataImportReport, error) {
 	if !(dataset.SupportedObjects.RealtimeJourneys || dataset.SupportedObjects.ServiceAlerts) {
 		return datasets.DataImportReport{}, errors.New("This format requires realtime journeys or service alerts to be enabled")
@@ -161,7 +168,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 			for _, informedEntity := range entity.Alert.InformedEntity {
 				trip := informedEntity.GetTrip()
 				tripID := trip.GetTripId()
-				routeID := informedEntity.GetRouteId()
+				routeID := gtfsRealtimeRouteID(dataset, informedEntity.GetRouteId())
 				stopID := informedEntity.GetStopId()
 				agencyID := informedEntity.GetAgencyId()
 
@@ -273,7 +280,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 						"TripID":        tripID,
 						"TripStartDate": startDate,
 						"TripStartTime": tripStartTime,
-						"RouteID":       trip.GetRouteId(),
+						"RouteID":       gtfsRealtimeRouteID(dataset, trip.GetRouteId()),
 						"LinkedDataset": dataset.LinkedDataset,
 					},
 				},
