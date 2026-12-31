@@ -1,0 +1,41 @@
+identifier: us-ca-511-bay-area
+region: us
+provider:
+  name: "511 SF Bay"
+  website: "https://511.org/open-data/transit"
+  attributiontext: "data provided by [511.org](https://www.511.org/)"
+# Use the consolidated regional namespace for schedule and realtime IDs.
+# Default token quota: 60 requests/hour; 30 + 15 + 6 realtime requests/hour.
+sourceauthentication:
+  query:
+    api_key: providers.us.sfBay511.apiKey
+datasets:
+- identifier: gtfs-schedule
+  format: gtfs-schedule
+  source: "https://api.511.org/transit/datafeeds?operator_id=RG"
+  refreshinterval: 24h
+  datasetsize: large
+  supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://api.511.org/transit/tripupdates?agency=RG"
+  refreshinterval: 120s
+  linkeddataset: us-ca-511-bay-area-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://api.511.org/transit/vehiclepositions?agency=RG"
+  refreshinterval: 240s
+  linkeddataset: us-ca-511-bay-area-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects: {realtimejourneys: true}
+- identifier: gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://api.511.org/transit/servicealerts?agency=RG"
+  refreshinterval: 600s
+  linkeddataset: us-ca-511-bay-area-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects: {servicealerts: true}
