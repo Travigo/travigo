@@ -259,13 +259,16 @@ datasets:
           "21391": "L84"
           "21398": "97"
           "21405": "99"
-# TODO(Fintraffic): Re-enable after portal access is available. The API-key
-# registration portal currently returns a CloudFront country-block page, so we
-# cannot obtain the key needed to use the national realtime feed.
+# TODO(#197): Enable only after the registered key is active and two fresh
+# snapshots are matched to the remaining national schedule. Exclude schedules
+# superseded by the five local Waltti feeds and verify alert selector scoping.
+# Fintraffic publishes national GTFS-RT v2 (CC BY 4.0); rail SIRI is a separate
+# Digitraffic product that uses NeTEx identifiers, not this GTFS timetable.
+# https://mobility.mobility-database.fintraffic.fi/gtfs-realtime/swagger-ui/index.html
 # - identifier: gtfs-realtime
 #   format: gtfs-realtime
 #   source: "https://mobility-api.mobility-database.fintraffic.fi/gtfs-realtime/v2/"
-#   refreshinterval: 30s
+#   refreshinterval: 60s
 #   linkeddataset: fi-fintraffic-gtfs-schedule
 #   importdestination: realtime-queue
 #   supportedobjects:
@@ -274,3 +277,5 @@ datasets:
 #   sourceauthentication:
 #     header:
 #       x-api-key: providers.fi.fintraffic.apiKey
+#     headervalues:
+#       Accept: application/protobuf
