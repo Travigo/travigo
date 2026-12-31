@@ -51,7 +51,7 @@ func NotificationSubscriptionLimitForUser(_ string) int64 {
 
 func listNotificationSubscriptions(c *fiber.Ctx) error {
 	userID := c.Locals("account_userid").(string)
-	subscriptions, err := getUserNotificationSubscriptions(userID)
+	subscriptions, err := getUserNotificationSubscriptions(c.UserContext(), userID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -65,7 +65,7 @@ func listNotificationSubscriptions(c *fiber.Ctx) error {
 
 func getNotificationSubscriptionQuota(c *fiber.Ctx) error {
 	userID := c.Locals("account_userid").(string)
-	used, err := getUserNotificationSubscriptionCount(userID)
+	used, err := getUserNotificationSubscriptionCount(c.UserContext(), userID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -102,7 +102,7 @@ func createNotificationSubscription(c *fiber.Ctx) error {
 
 	collection := database.GetCollection("user_notification_subscriptions")
 	limit := NotificationSubscriptionLimitForUser(userID)
-	used, err := getUserNotificationSubscriptionCount(userID)
+	used, err := getUserNotificationSubscriptionCount(c.UserContext(), userID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -113,7 +113,7 @@ func createNotificationSubscription(c *fiber.Ctx) error {
 		})
 	}
 
-	if _, err := collection.InsertOne(context.Background(), subscription); err != nil {
+	if _, err := collection.InsertOne(c.UserContext(), subscription); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -152,7 +152,7 @@ func updateNotificationSubscription(c *fiber.Ctx) error {
 	collection := database.GetCollection("user_notification_subscriptions")
 	var subscription ctdf.UserNotificationSubscription
 	err := collection.FindOneAndUpdate(
-		context.Background(),
+		c.UserContext(),
 		bson.M{
 			"userid":            userID,
 			"primaryidentifier": identifier,
@@ -242,7 +242,7 @@ func deleteNotificationSubscription(c *fiber.Ctx) error {
 
 	collection := database.GetCollection("user_notification_subscriptions")
 	result, err := collection.DeleteOne(
-		context.Background(),
+		c.UserContext(),
 		bson.M{
 			"userid":            userID,
 			"primaryidentifier": identifier,
@@ -259,28 +259,28 @@ func deleteNotificationSubscription(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"success": true})
 }
 
-func getUserNotificationSubscriptions(userID string) ([]ctdf.UserNotificationSubscription, error) {
+func getUserNotificationSubscriptions(ctx context.Context, userID string) ([]ctdf.UserNotificationSubscription, error) {
 	cursor, err := database.GetCollection("user_notification_subscriptions").Find(
-		context.Background(),
+		ctx,
 		activeNotificationSubscriptions(userID),
 		options.Find().SetSort(bson.D{{Key: "creationdatetime", Value: -1}}),
 	)
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
 	subscriptions := []ctdf.UserNotificationSubscription{}
-	if err := cursor.All(context.Background(), &subscriptions); err != nil {
+	if err := cursor.All(ctx, &subscriptions); err != nil {
 		return nil, err
 	}
 
 	return subscriptions, nil
 }
 
-func getUserNotificationSubscriptionCount(userID string) (int64, error) {
+func getUserNotificationSubscriptionCount(ctx context.Context, userID string) (int64, error) {
 	return database.GetCollection("user_notification_subscriptions").
-		CountDocuments(context.Background(), activeNotificationSubscriptions(userID))
+		CountDocuments(ctx, activeNotificationSubscriptions(userID))
 }
 
 func buildNotificationSubscriptionQuota(userID string, used int64) notificationSubscriptionQuota {

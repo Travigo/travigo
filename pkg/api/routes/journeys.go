@@ -71,7 +71,7 @@ func getJourney(c *fiber.Ctx) error {
 			detail := *journey
 			journey = &detail
 			addedStops = applyRailDetails(c, journey, realtimeJourney)
-			hydrateJourneyReferences(journey)
+			hydrateJourneyReferences(c.UserContext(), journey)
 		}
 		if view := c.Query("view"); view == "web" || view == "" {
 			if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {

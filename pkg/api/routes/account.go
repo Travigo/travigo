@@ -31,7 +31,7 @@ func listNotificationTokens(c *fiber.Ctx) error {
 	var userPushNotificationTargets []*ctdf.UserPushNotificationTarget
 
 	userPushNotificationTargetCollection := database.GetCollection("user_push_notification_target")
-	cursor, err := userPushNotificationTargetCollection.Find(context.Background(), bson.M{"userid": userID}, options.Find().SetSort(bson.D{
+	cursor, err := userPushNotificationTargetCollection.Find(c.UserContext(), bson.M{"userid": userID}, options.Find().SetSort(bson.D{
 		{Key: "modificationdatetime", Value: -1},
 	}))
 	if err != nil {
@@ -41,7 +41,8 @@ func listNotificationTokens(c *fiber.Ctx) error {
 		})
 	}
 
-	for cursor.Next(context.Background()) {
+	defer cursor.Close(c.UserContext())
+	for cursor.Next(c.UserContext()) {
 		var userPushNotificationTarget *ctdf.UserPushNotificationTarget
 		err := cursor.Decode(&userPushNotificationTarget)
 		if err != nil {

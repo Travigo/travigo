@@ -78,7 +78,7 @@ func redisMemory(c *fiber.Ctx) error {
 		sampleLimit = parsed
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), redisMemoryTimeout)
+	ctx, cancel := context.WithTimeout(c.UserContext(), redisMemoryTimeout)
 	defer cancel()
 
 	snapshot, err := snapshotRedisMemory(ctx, sampleLimit)

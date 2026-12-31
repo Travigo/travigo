@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -89,7 +88,7 @@ func getJourneyStopDoorSide(c *fiber.Ctx) error {
 		platformSource = trainDoorPlatformScheduled
 	}
 
-	realtimeJourney, realtimeErr := realtimestore.FindCurrentForJourney(context.Background(), journey.PrimaryIdentifier)
+	realtimeJourney, realtimeErr := realtimestore.FindCurrentForJourney(c.UserContext(), journey.PrimaryIdentifier)
 	if realtimeErr != nil {
 		log.Debug().Err(realtimeErr).Str("journey", journey.PrimaryIdentifier).Msg("Could not query realtime platform for train door side")
 	} else if realtimePlatform := findRealtimePlatform(realtimeJourney, stop, visit.stopRef, visit.journeyStopIndex); realtimePlatform != "" {

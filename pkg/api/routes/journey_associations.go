@@ -147,7 +147,7 @@ func summarizeWorkings(ctx context.Context, workings []datedWorking) error {
 		}
 		ids = append(ids, working.schedule.PrimaryIdentifier)
 	}
-	stops := loadStopsByReferencesContext(ctx, originRefs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "platforms.primaryidentifier": 1, "primaryname": 1})
+	stops := loadStopsByReferences(ctx, originRefs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "platforms.primaryidentifier": 1, "primaryname": 1})
 	live, err := realtimestore.FindBoardRealtimeForJourneyIDs(ctx, ids)
 	now := time.Now()
 	for _, working := range workings {

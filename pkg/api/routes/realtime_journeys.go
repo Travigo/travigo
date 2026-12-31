@@ -82,7 +82,7 @@ func listRealtimeJourney(c *fiber.Ctx) error {
 
 	var realtimeJourneys []realtimeJourneyMinimised
 
-	realtimeJourneyResults, err := realtimestore.FindActiveWithinBounds(context.Background(), boundsQuery)
+	realtimeJourneyResults, err := realtimestore.FindActiveWithinBounds(c.UserContext(), boundsQuery)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query realtime journeys")
 		c.SendStatus(fiber.StatusInternalServerError)
@@ -90,7 +90,7 @@ func listRealtimeJourney(c *fiber.Ctx) error {
 			"error": err.Error(),
 		})
 	}
-	populateRealtimeJourneyListReferences(realtimeJourneyResults)
+	populateRealtimeJourneyListReferences(c.UserContext(), realtimeJourneyResults)
 
 	for _, realtimeJourney := range realtimeJourneyResults {
 		if realtimeJourney.IsActive() && realtimeJourney.Journey != nil {
@@ -102,7 +102,7 @@ func listRealtimeJourney(c *fiber.Ctx) error {
 	return nil
 }
 
-func populateRealtimeJourneyListReferences(realtimeJourneys []*ctdf.RealtimeJourney) {
+func populateRealtimeJourneyListReferences(ctx context.Context, realtimeJourneys []*ctdf.RealtimeJourney) {
 	operatorRefs := map[string]struct{}{}
 	serviceRefs := map[string]struct{}{}
 	for _, realtimeJourney := range realtimeJourneys {
@@ -117,8 +117,8 @@ func populateRealtimeJourneyListReferences(realtimeJourneys []*ctdf.RealtimeJour
 		}
 	}
 
-	operatorsByID := loadOperatorsByReferences(operatorRefs)
-	servicesByID := loadServicesByReferences(serviceRefs)
+	operatorsByID := loadOperatorsByReferences(ctx, operatorRefs)
+	servicesByID := loadServicesByReferences(ctx, serviceRefs)
 	for _, realtimeJourney := range realtimeJourneys {
 		if realtimeJourney == nil || realtimeJourney.Journey == nil {
 			continue
@@ -138,7 +138,7 @@ func getRealtimeJourney(c *fiber.Ctx) error {
 	}
 	identifier := c.Params("identifier")
 
-	realtimeJourney, err := realtimestore.FindByIdentifier(context.Background(), identifier)
+	realtimeJourney, err := realtimestore.FindByIdentifier(c.UserContext(), identifier)
 	if err != nil {
 		c.SendStatus(fiber.StatusNotFound)
 		return c.JSON(fiber.Map{

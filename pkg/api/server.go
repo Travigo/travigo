@@ -25,6 +25,12 @@ func newServer(login, portal fiber.Handler) *fiber.App {
 	webApp.Use(origins.coreCORS())
 	webApp.Use(http_server.NewLogger())
 	webApp.Use(compress.New(compress.Config{Level: compress.LevelBestSpeed}))
+	webApp.Use(func(c *fiber.Ctx) error {
+		ctx, cancel := context.WithCancel(c.UserContext())
+		defer cancel()
+		c.SetUserContext(ctx)
+		return c.Next()
+	})
 	webApp.Use(developerapi.CheckCredentials)
 
 	group := webApp.Group("/core")

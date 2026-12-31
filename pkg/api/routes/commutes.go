@@ -34,7 +34,7 @@ func CommutesRouter(router fiber.Router) {
 }
 
 func listCommutes(c *fiber.Ctx) error {
-	commutes, err := getUserCommutes(c.Locals("account_userid").(string))
+	commutes, err := getUserCommutes(c.UserContext(), c.Locals("account_userid").(string))
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -66,7 +66,7 @@ func createCommute(c *fiber.Ctx) error {
 		CreationDateTime:         now,
 		ModificationDateTime:     now,
 	}
-	if _, err := database.GetCollection("user_commutes").InsertOne(context.Background(), commute); err != nil {
+	if _, err := database.GetCollection("user_commutes").InsertOne(c.UserContext(), commute); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 	populateCommute(&commute)
@@ -80,7 +80,7 @@ func updateCommute(c *fiber.Ctx) error {
 	}
 	commute := ctdf.UserCommute{}
 	err := database.GetCollection("user_commutes").FindOneAndUpdate(
-		context.Background(),
+		c.UserContext(),
 		bson.M{"userid": c.Locals("account_userid").(string), "primaryidentifier": c.Params("identifier")},
 		bson.M{"$set": bson.M{
 			"name": request.Name, "originref": request.OriginRef, "destinationref": request.DestinationRef,
@@ -100,7 +100,7 @@ func updateCommute(c *fiber.Ctx) error {
 }
 
 func deleteCommute(c *fiber.Ctx) error {
-	result, err := database.GetCollection("user_commutes").DeleteOne(context.Background(), bson.M{
+	result, err := database.GetCollection("user_commutes").DeleteOne(c.UserContext(), bson.M{
 		"userid": c.Locals("account_userid").(string), "primaryidentifier": c.Params("identifier"),
 	})
 	if err != nil {
@@ -154,14 +154,14 @@ func validCommuteClockTime(value string) bool {
 	return err == nil && parsed.Format("15:04") == value
 }
 
-func getUserCommutes(userID string) ([]ctdf.UserCommute, error) {
-	cursor, err := database.GetCollection("user_commutes").Find(context.Background(), bson.M{"userid": userID}, options.Find().SetSort(bson.D{{Key: "creationdatetime", Value: -1}}))
+func getUserCommutes(ctx context.Context, userID string) ([]ctdf.UserCommute, error) {
+	cursor, err := database.GetCollection("user_commutes").Find(ctx, bson.M{"userid": userID}, options.Find().SetSort(bson.D{{Key: "creationdatetime", Value: -1}}))
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 	commutes := []ctdf.UserCommute{}
-	if err := cursor.All(context.Background(), &commutes); err != nil {
+	if err := cursor.All(ctx, &commutes); err != nil {
 		return nil, err
 	}
 	return commutes, nil

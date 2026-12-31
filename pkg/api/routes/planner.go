@@ -255,7 +255,7 @@ func getPlanBetweenStops(c *fiber.Ctx) error {
 		if len(all.ReturnJourneyPlans) > 0 {
 			all.JourneyPlans = slices.Concat(all.JourneyPlans, all.ReturnJourneyPlans)
 		}
-		hydratePlannerReferences(&all)
+		hydratePlannerReferences(c.UserContext(), &all)
 		if c.QueryBool("include_performance") {
 			plannerPerformance(c.UserContext(), all.JourneyPlans, time.Now())
 		}
