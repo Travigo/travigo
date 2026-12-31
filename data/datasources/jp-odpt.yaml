@@ -772,7 +772,7 @@ datasets:
 # ODPT resource key: schedule:sendaimunicipal:bus-realtime-information
 - identifier: "schedule-sendaimunicipal-bus-realtime-information"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20261224"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20261231"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -783,7 +783,7 @@ datasets:
 # ODPT resource key: schedule:sentetsubus:alllines
 - identifier: "schedule-sentetsubus-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/SentetsuBus/AllLines.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/SentetsuBus/AllLines.zip?date=20261231"
   datasetsize: "medium"
   supportedobjects:
     stops: true
