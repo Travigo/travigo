@@ -161,7 +161,7 @@ type StopService struct {
 }
 type ServiceRoute struct{ Origin, Destination, Description string }
 
-// StopAccess is appended only for rail stops that use the new stop fields.
+// StopAccess carries the optional fields beyond the original accessibility tuple.
 // Keep the existing Accessibility tuple and its 31 fields byte-compatible.
 type StopAccess struct {
 	AssistanceTimes              []AssistanceDay

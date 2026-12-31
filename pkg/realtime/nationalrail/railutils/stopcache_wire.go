@@ -486,7 +486,7 @@ func railAssessments(stop *cachewire.RailStop) iter.Seq[*cachewire.Accessibility
 // in the same order as the stop and its platforms in the original record.
 func appendRailStopAccess(out []byte, wire *cachewire.RailStop) ([]byte, error) {
 	for profile := range railAssessments(wire) {
-		extra := packStopAccess(profile)
+		extra := profile.StopAccess()
 		var err error
 		out, err = extra.MarshalMsg(out)
 		if err != nil {
@@ -504,7 +504,7 @@ func readRailStopAccess(data []byte, wire *cachewire.RailStop) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		unpackStopAccess(profile, &extra)
+		profile.ApplyStopAccess(&extra)
 	}
 	if !hasStopAccessDetails(wire) {
 		return nil, fmt.Errorf("extended rail stop has no accessibility details")
@@ -514,42 +514,9 @@ func readRailStopAccess(data []byte, wire *cachewire.RailStop) ([]byte, error) {
 
 func hasStopAccessDetails(stop *cachewire.RailStop) bool {
 	for a := range railAssessments(stop) {
-		if len(a.AssistanceTimes) > 0 || a.AssistanceOperatorRef != "" || a.AssistanceBookingPhoneNumber != "" ||
-			a.HighFloor != "" || a.HoistOperatingRadius != "" || a.RampBearingCapacity != "" || len(a.SuitableFor) > 0 {
+		if a.HasStopAccess() {
 			return true
 		}
 	}
 	return false
-}
-
-func packStopAccess(a *cachewire.Accessibility) cachewire.StopAccess {
-	extra := cachewire.StopAccess{
-		AssistanceOperatorRef: a.AssistanceOperatorRef, AssistanceBookingPhoneNumber: a.AssistanceBookingPhoneNumber,
-		HighFloor: a.HighFloor, HoistOperatingRadius: a.HoistOperatingRadius, RampBearingCapacity: a.RampBearingCapacity,
-		SuitableFor: a.SuitableFor,
-	}
-	for _, day := range a.AssistanceTimes {
-		d := cachewire.AssistanceDay{Days: day.Days, BankHolidays: day.BankHolidays}
-		for _, band := range day.Timebands {
-			d.Timebands = append(d.Timebands, cachewire.AssistanceTimeband(band))
-		}
-		extra.AssistanceTimes = append(extra.AssistanceTimes, d)
-	}
-	return extra
-}
-
-func unpackStopAccess(a *cachewire.Accessibility, extra *cachewire.StopAccess) {
-	a.AssistanceOperatorRef = extra.AssistanceOperatorRef
-	a.AssistanceBookingPhoneNumber = extra.AssistanceBookingPhoneNumber
-	a.HighFloor = extra.HighFloor
-	a.HoistOperatingRadius = extra.HoistOperatingRadius
-	a.RampBearingCapacity = extra.RampBearingCapacity
-	a.SuitableFor = extra.SuitableFor
-	for _, day := range extra.AssistanceTimes {
-		d := ctdf.AssistanceDay{Days: day.Days, BankHolidays: day.BankHolidays}
-		for _, band := range day.Timebands {
-			d.Timebands = append(d.Timebands, ctdf.AssistanceTimeband(band))
-		}
-		a.AssistanceTimes = append(a.AssistanceTimes, d)
-	}
 }
