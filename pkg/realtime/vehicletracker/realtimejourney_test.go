@@ -30,8 +30,8 @@ func TestTrackerUpdatePersistsLocationAndUsesTrackForHistory(t *testing.T) {
 				OriginStopRef:          "origin",
 				DestinationStopRef:     "destination",
 				DestinationStop:        &ctdf.Stop{Location: &destination},
-				OriginDepartureTime:    time.Date(0, 1, 1, 12, 0, 0, 0, time.UTC),
-				DestinationArrivalTime: time.Date(0, 1, 1, 12, 10, 0, 0, time.UTC),
+				OriginDepartureTime:    ctdf.ServiceTimeAt(12, 0, 0),
+				DestinationArrivalTime: ctdf.ServiceTimeAt(12, 10, 0),
 			}
 			if tc.hasTrack {
 				leg.Track = []ctdf.Location{origin, destination}
@@ -156,7 +156,7 @@ func TestTrackerSavesPredictionsWithoutRequiringPastStops(t *testing.T) {
 			setupIdentificationTestRedis(t)
 			ctx := context.Background()
 			day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-			clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC).Add(tc.clockShift)
+			clock := ctdf.ServiceTimeAt(10, 0, 0).Add(tc.clockShift)
 			journey := &ctdf.Journey{
 				PrimaryIdentifier: "schedule",
 				DepartureTimezone: "UTC",
@@ -168,8 +168,8 @@ func TestTrackerSavesPredictionsWithoutRequiringPastStops(t *testing.T) {
 			}
 			if tc.missingTimes {
 				for i := range journey.Calls {
-					journey.Calls[i].Arrival = time.Time{}
-					journey.Calls[i].Departure = time.Time{}
+					journey.Calls[i].Arrival = ctdf.ServiceTime{}
+					journey.Calls[i].Departure = ctdf.ServiceTime{}
 				}
 			}
 			if tc.gps {
@@ -207,7 +207,7 @@ func TestTrackerSavesPredictionsWithoutRequiringPastStops(t *testing.T) {
 			calls := []string{"a", "b", "a", "c"}
 			if tc.previousNext > 0 {
 				if err := realtimestore.SaveRealtimeJourney(ctx, &ctdf.RealtimeJourney{
-					PrimaryIdentifier: id, Journey: journey, JourneyRunDate: day,
+					PrimaryIdentifier: id, Journey: journey, JourneyRunDate: ctdf.DateOf(day),
 					NextStopRef: calls[tc.previousNext], NextStopIndex: tc.previousNext,
 					DepartedStopRef: calls[tc.previousNext-1],
 				}); err != nil {
@@ -280,14 +280,14 @@ func TestStopPredictionTimeUsesServiceDateAndTimezone(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 1, 30, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(1, 30, 0)
 	want := time.Date(2026, 3, 29, 0, 35, 0, 0, time.UTC)
-	got := stopPredictionTime(time.Unix(0, 0), clock, 300, day, location)
+	got := stopPredictionTime(time.Unix(0, 0), ctdf.DateOf(day).Resolve(clock, location, ctdf.GTFSClock), 300)
 	if !got.Equal(want) {
 		t.Fatalf("DST delay prediction = %v, want %v", got, want)
 	}
 	absolute := time.Date(2026, 3, 29, 4, 0, 0, 0, time.UTC)
-	if got := stopPredictionTime(absolute, clock, 300, day, location); !got.Equal(absolute) {
+	if got := stopPredictionTime(absolute, ctdf.DateOf(day).Resolve(clock, location, ctdf.GTFSClock), 300); !got.Equal(absolute) {
 		t.Fatalf("absolute prediction changed to %v", got)
 	}
 }
@@ -297,7 +297,7 @@ func TestTripDelayPersistsAndYieldsToProvider(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC().Truncate(time.Second)
 	date := now.Truncate(24 * time.Hour)
-	clock := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Add(now.Sub(date))
+	clock := ctdf.ServiceTimeAt(0, 0, 0).Add(now.Sub(date))
 	j := &ctdf.Journey{PrimaryIdentifier: "run", ServiceRef: "route", DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{
 		{StopRef: "A", Start: true, Departure: clock},
 		{StopRef: "B", Arrival: clock.Add(10 * time.Minute), Departure: clock.Add(11 * time.Minute)},

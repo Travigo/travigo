@@ -838,35 +838,25 @@ func (q *planQueue) clockLocation(id stringID) *time.Location {
 	return loc
 }
 
-func gtfsServiceDayStart(date time.Time) time.Time {
-	return time.Date(date.Year(), date.Month(), date.Day(), 12, 0, 0, 0, date.Location()).Add(-12 * time.Hour)
-}
-
 func planServiceTime(date time.Time, seconds int32, gtfsClock bool) time.Time {
+	convention := ctdf.LocalClock
 	if gtfsClock {
-		return gtfsServiceDayStart(date).Add(time.Duration(seconds) * time.Second)
+		convention = ctdf.GTFSClock
 	}
-	// time.Date normalizes out-of-range hours as calendar days, preserving
-	// the local wall clock for overnight CIF/TransXChange trips across DST.
-	return time.Date(date.Year(), date.Month(), date.Day(), int(seconds)/3600, int(seconds)%3600/60, int(seconds)%60, 0, date.Location())
+	return ctdf.DateOf(date).Resolve(serviceTime(seconds), date.Location(), convention)
 }
 
 func planClockBounds(day dayKey, serviceDate, from, to time.Time, gtfsClock bool) (int32, int32, bool) {
 	if gtfsClock {
-		start := gtfsServiceDayStart(serviceDate)
+		start := planServiceTime(serviceDate, 0, true)
 		return int32(from.Sub(start).Seconds()), int32(to.Sub(start).Seconds()), false
 	}
 	// Compare clock offsets in civil (not elapsed) seconds. The only
 	// nonmonotonic part is a forward timezone transition, where Go's wall
 	// clock conversion can place a nonexistent time on either side of
 	// the change. Widen the index range there and check absolute times.
-	inClock := func(instant time.Time) int32 {
-		local := instant.In(serviceDate.Location())
-		reference := dayKeyDate(day, time.UTC)
-		civil := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
-		return int32(civil.Sub(reference) / time.Second)
-	}
-	lower, upper := inClock(from), inClock(to)
+	lower := civilServiceSeconds(day, from.In(serviceDate.Location()))
+	upper := civilServiceSeconds(day, to.In(serviceDate.Location()))
 	_, firstZoneEnd := from.Add(-24 * time.Hour).ZoneBounds()
 	if !firstZoneEnd.IsZero() && !firstZoneEnd.After(to.Add(24*time.Hour)) {
 		_, oldOffset := firstZoneEnd.Add(-time.Second).Zone()
@@ -918,7 +908,8 @@ func (d *graphData) expandPlanJourneys(queue *planQueue, best *planBest, config 
 				gtfsClock := clock.Flags&journeyUsesGTFSClock != 0
 				location := queue.clockLocation(clock.DepartureTimezone)
 				localArrival := currentArrival.In(location)
-				if day < makeDayKey(localArrival.AddDate(0, 0, -1)) || day > makeDayKey(searchEnd.In(location)) {
+				// A spring GTFS day can begin on the previous civil evening.
+				if day < makeDayKey(localArrival.AddDate(0, 0, -1)) || (!gtfsClock && day > makeDayKey(searchEnd.In(location))) {
 					continue
 				}
 				serviceDate := dayKeyDate(day, location)

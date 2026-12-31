@@ -16,8 +16,8 @@ func TestBuildEffectiveFareSegmentKeepsJoinMetadataTyped(t *testing.T) {
 		ServiceRef:        "route-a",
 		OperatorRef:       "GB-TOC-AAA",
 		Calls: []ctdf.JourneyCall{
-			{StopRef: "origin", Departure: departure},
-			{StopRef: "transfer", Arrival: departure.Add(time.Hour)},
+			{StopRef: "origin", Departure: ctdf.ServiceTimeAt(departure.Clock())},
+			{StopRef: "transfer", Arrival: ctdf.ServiceTimeAt(departure.Add(time.Hour).Clock())},
 		},
 	}
 	second := &ctdf.Journey{
@@ -26,8 +26,8 @@ func TestBuildEffectiveFareSegmentKeepsJoinMetadataTyped(t *testing.T) {
 		ServiceRef:        "route-b",
 		OperatorRef:       "GB-TOC-BBB",
 		Calls: []ctdf.JourneyCall{
-			{StopRef: "transfer", Departure: departure.Add(time.Hour + 5*time.Minute)},
-			{StopRef: "destination", Arrival: departure.Add(2 * time.Hour)},
+			{StopRef: "transfer", Departure: ctdf.ServiceTimeAt(10, 5, 0)},
+			{StopRef: "destination", Arrival: ctdf.ServiceTimeAt(departure.Add(2 * time.Hour).Clock())},
 		},
 	}
 	items := []ctdf.JourneyPlanRouteItem{
@@ -85,8 +85,8 @@ func TestCalculatePlanFareUsesEachSegmentSalesValidityDate(t *testing.T) {
 			DataSource:        dataSource,
 			ServiceRef:        id + "-service",
 			Calls: []ctdf.JourneyCall{
-				{StopRef: origin, Departure: departure},
-				{StopRef: destination, Arrival: arrival},
+				{StopRef: origin, Departure: ctdf.ServiceTimeAt(departure.Clock())},
+				{StopRef: destination, Arrival: ctdf.ServiceTimeAt(arrival.Clock())},
 			},
 		}
 		return ctdf.JourneyPlanRouteItem{

@@ -55,7 +55,7 @@ func TestClientGraphWindowPreservesClockChangeOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	serviceDate := time.Date(2026, 10, 25, 0, 0, 0, 0, location)
-	clock := time.Date(0, 1, 1, 1, 30, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(1, 30, 0)
 	journey := testJourney()
 	journey.Calls = ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: "stop-a", DestinationStopRef: "stop-b", OriginDepartureTime: clock, DestinationArrivalTime: clock.Add(time.Minute)})
 	graph := New(&fakeLoader{journeys: []*ctdf.Journey{journey}}, Config{Enabled: true})

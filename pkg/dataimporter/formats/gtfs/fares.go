@@ -994,7 +994,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 				return nil, ""
 			}
 			var err error
-			start := time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)
+			start := ctdf.NewServiceTime(0)
 			if row.StartTime != "" {
 				start, err = parseGTFSTime(row.StartTime)
 			}
@@ -1006,7 +1006,7 @@ func (g *Schedule) importGTFSFaresV2(dataset datasets.DataSet, datasource *ctdf.
 				parseErr = fmt.Errorf("GTFS timeframe %s has invalid start_time %q", row.GroupID, row.StartTime)
 				return nil, ""
 			}
-			end := time.Date(0, time.January, 2, 0, 0, 0, 0, time.UTC)
+			end := ctdf.NewServiceTime(24 * time.Hour)
 			if row.EndTime != "" {
 				end, err = parseGTFSTime(row.EndTime)
 			}

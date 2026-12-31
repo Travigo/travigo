@@ -45,7 +45,7 @@ func TestExpandJourneyForFrequenciesShiftsEveryPathTime(t *testing.T) {
 	}
 
 	for index, wantMinute := range []int{10, 25, 40, 55} {
-		wantDeparture := time.Date(0, time.January, 1, 6, wantMinute, 0, 0, time.UTC)
+		wantDeparture := ctdf.ServiceTimeAt(6, wantMinute, 0)
 		if !expanded[index].DepartureTime.Equal(wantDeparture) {
 			t.Fatalf("journey %d departure = %v, want %v", index, expanded[index].DepartureTime, wantDeparture)
 		}
@@ -78,7 +78,7 @@ func TestExpandJourneyForFrequenciesSupportsServiceTimesAbove24HoursAndWindowBou
 		Calls:             ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginDepartureTime: baseDeparture}),
 	}
 
-	parse := func(value string) time.Time {
+	parse := func(value string) ctdf.ServiceTime {
 		t.Helper()
 		parsed, parseErr := parseGTFSTime(value)
 		if parseErr != nil {
@@ -95,7 +95,7 @@ func TestExpandJourneyForFrequenciesSupportsServiceTimesAbove24HoursAndWindowBou
 		t.Fatalf("expanded %d journeys, want %d", got, want)
 	}
 	for index, want := range []string{"23:30:00", "24:00:00", "24:30:00", "25:00:00", "25:30:00"} {
-		if got := expanded[index].DepartureTime.Sub(time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)); got != parseDuration(want) {
+		if got := expanded[index].DepartureTime.Offset(); got != parseDuration(want) {
 			t.Fatalf("journey %d offset = %v, want %v", index, got, parseDuration(want))
 		}
 	}
@@ -122,7 +122,7 @@ func TestParseOptionalGTFSTimeKeepsMissingTimesDistinctFromMidnight(t *testing.T
 		t.Fatalf("missing time: %v %v", missing, err)
 	}
 	midnight, err := parseOptionalGTFSTime("00:00:00")
-	if err != nil || midnight.IsZero() || midnight.Year() != 0 {
+	if err != nil || midnight.IsZero() || midnight.Offset() != 0 {
 		t.Fatalf("midnight: %v %v", midnight, err)
 	}
 	if _, err := parseOptionalGTFSTime("12:90:00"); err == nil {
@@ -135,5 +135,5 @@ func parseDuration(value string) time.Duration {
 	if err != nil {
 		panic(err)
 	}
-	return parsed.Sub(time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC))
+	return parsed.Offset()
 }

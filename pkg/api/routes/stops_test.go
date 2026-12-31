@@ -53,7 +53,7 @@ func TestStopBoardCompactRetainsOccurrenceAndServiceDate(t *testing.T) {
 	dataaggregator.GlobalAggregator = dataaggregator.Aggregator{}
 	dataaggregator.GlobalAggregator.RegisterSource(boardTestSource{
 		stop: &ctdf.Stop{Timezone: "Europe/London"}, queries: &queries,
-		items: []*ctdf.DepartureBoard{{OccurrenceIdentifier: "visit", ServiceDate: "2026-11-03", Time: time.Date(2026, 11, 4, 1, 30, 0, 0, time.UTC)}},
+		items: []*ctdf.DepartureBoard{{OccurrenceIdentifier: "visit", ServiceDate: ctdf.DateOf(time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)), Time: time.Date(2026, 11, 4, 1, 30, 0, 0, time.UTC)}},
 	})
 	app := fiber.New()
 	app.Get("/:identifier/departures", getStopDepartures)

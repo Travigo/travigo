@@ -22,9 +22,9 @@ func TestGTFSOvernightCleanup(t *testing.T) {
 		DepartureTimezone: "Europe/Warsaw",
 		Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}},
 		Calls: []ctdf.JourneyCall{
-			{Departure: time.Date(0, 1, 1, 23, 32, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 0, 12, 0, 0, time.UTC), Departure: time.Date(0, 1, 2, 0, 13, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC)},
+			{Departure: ctdf.ServiceTimeAt(23, 32, 0)},
+			{Arrival: ctdf.ServiceTimeAt(24, 12, 0), Departure: ctdf.ServiceTimeAt(24, 13, 0)},
+			{Arrival: ctdf.ServiceTimeAt(26, 26, 0)},
 		},
 	}
 	for _, id := range []string{"running", "replacement", "finished"} {

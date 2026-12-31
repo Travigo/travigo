@@ -71,7 +71,7 @@ func FindCurrentForJourneyOn(ctx context.Context, journeyID string, serviceDate 
 			return run, err
 		}
 		if run.Journey == nil || run.Journey.PrimaryIdentifier != journeyID ||
-			run.JourneyRunDate.IsZero() || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate.Format(ctdf.YearMonthDayFormat) {
+			run.JourneyRunDate.IsZero() || run.JourneyRunDate != ctdf.DateOf(serviceDate) {
 			return nil, nil
 		}
 		return run, nil
@@ -614,7 +614,7 @@ func ApplyRailDetailed(ctx context.Context, realtimeJourney *ctdf.RealtimeJourne
 			detailedRailInformation.Formations = railformation.BuildRailTrainFormations(
 				detailedRailInformation.Trains,
 				realtimeJourney.Journey,
-				realtimeJourney.JourneyRunDate,
+				realtimeJourney.JourneyRunDate.Midnight(time.UTC),
 			)
 		}
 		realtimeJourney.DetailedRailInformation = detailedRailInformation

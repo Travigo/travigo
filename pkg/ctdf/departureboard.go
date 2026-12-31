@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"iter"
 	"runtime"
 	"sort"
 	"sync/atomic"
@@ -21,7 +20,7 @@ import (
 type DepartureBoard struct {
 	JourneyStopIndex     int                      `groups:"web-board" bson:"-"`
 	OccurrenceIdentifier string                   `groups:"basic,web-board"`
-	ServiceDate          string                   `groups:"basic,web-board"`
+	ServiceDate          ServiceDate              `groups:"basic,web-board"`
 	DisplayReference     *BoardDisplayReference   `groups:"internal" json:"-" bson:"-"`
 	Journey              *Journey                 `groups:"basic,departures-llm,web-board"`
 	DestinationDisplay   string                   `groups:"basic,departures-llm,web-board"`
@@ -74,7 +73,7 @@ type DepartureBoardRealtimeLookup struct {
 
 type blockJourneyReference struct {
 	PrimaryIdentifier string
-	DepartureTime     time.Time
+	DepartureTime     ServiceTime
 }
 
 type blockEstimateCandidate struct {
@@ -160,7 +159,7 @@ func boardCallStopRef(origin, destination *JourneyCall, boardType BoardType) str
 	return origin.StopRef
 }
 
-func boardCallTime(origin, destination *JourneyCall, boardType BoardType) time.Time {
+func boardCallTime(origin, destination *JourneyCall, boardType BoardType) ServiceTime {
 	if boardType.IsArrival() {
 		return destination.Arrival
 	}
@@ -224,157 +223,12 @@ func boardEntryIsDelayed(scheduledTime, realtimeTime time.Time, cancelled bool) 
 	return !cancelled && realtimeTime.Truncate(time.Minute).After(scheduledTime.Truncate(time.Minute))
 }
 
-// Realtime run dates are service-date labels, not instants in the stop zone.
-func boardRealtimeCancelsServiceDate(realtime *RealtimeJourney, serviceDate time.Time) bool {
-	if realtime == nil || !realtime.Cancelled {
-		return false
-	}
-	return boardRealtimeMatchesServiceDate(realtime, serviceDate)
+func boardRealtimeCancelsServiceDate(realtime *RealtimeJourney, serviceDate ServiceDate) bool {
+	return boardRealtimeMatchesServiceDate(realtime, serviceDate) && realtime.Cancelled
 }
 
-func boardRealtimeMatchesServiceDate(realtime *RealtimeJourney, serviceDate time.Time) bool {
-	return realtime != nil && !realtime.JourneyRunDate.IsZero() &&
-		realtime.JourneyRunDate.Format(YearMonthDayFormat) == serviceDate.Format(YearMonthDayFormat)
-}
-
-// RealtimeTimeOnServiceDate resolves the two forms used by realtime producers:
-// date-less clock values (year 0/1) and absolute timestamps. Missing realtime
-// times fall back to the schedule rather than becoming a midnight departure.
-func RealtimeTimeOnServiceDate(scheduledTime, realtimeTime time.Time) time.Time {
-	if realtimeTime.IsZero() {
-		return scheduledTime
-	}
-
-	if realtimeTime.Year() > 1 {
-		return realtimeTime.In(scheduledTime.Location())
-	}
-
-	candidate := time.Date(
-		scheduledTime.Year(), scheduledTime.Month(), scheduledTime.Day(),
-		realtimeTime.Hour(), realtimeTime.Minute(), realtimeTime.Second(), realtimeTime.Nanosecond(),
-		scheduledTime.Location(),
-	)
-	closest := candidate
-	for _, adjacent := range []time.Time{candidate.AddDate(0, 0, -1), candidate.AddDate(0, 0, 1)} {
-		if absoluteDuration(adjacent.Sub(scheduledTime)) < absoluteDuration(closest.Sub(scheduledTime)) {
-			closest = adjacent
-		}
-	}
-
-	return closest
-}
-
-func absoluteDuration(duration time.Duration) time.Duration {
-	if duration < 0 {
-		return -duration
-	}
-	return duration
-}
-
-// serviceTimeOnDate converts a GTFS service-day time into a real date without
-// discarding the service-day overflow represented by times such as 25:30:00.
-func serviceTimeOnDate(dateTime time.Time, serviceTime time.Time) time.Time {
-	// GTFS service clocks use noon minus 12 elapsed hours as their day origin.
-	serviceDayStart := time.Date(dateTime.Year(), dateTime.Month(), dateTime.Day(), 12, 0, 0, 0, dateTime.Location()).Add(-12 * time.Hour)
-	encodedStart := time.Date(0, time.January, 1, 0, 0, 0, 0, serviceTime.Location())
-	return serviceDayStart.Add(serviceTime.Sub(encodedStart))
-}
-
-// ScheduledDepartureOnServiceDate places a journey's origin clock time in
-// the already selected service timezone and date.
-func ScheduledDepartureOnServiceDate(j *Journey, serviceDate time.Time) time.Time {
-	return boardClockTimeOnServiceDate(j, serviceDate, j.DepartureTime)
-}
-
-func boardClockTimeOnServiceDate(journey *Journey, serviceDate, clock time.Time) time.Time {
-	if clock.IsZero() {
-		return time.Time{}
-	}
-	if clock.Year() > 1 {
-		return clock.In(serviceDate.Location())
-	}
-	if journey != nil && journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
-		return serviceTimeOnDate(serviceDate, clock)
-	}
-
-	// CIF-style schedules provide local wall-clock values. Preserve that local
-	// clock on the service date; adding an elapsed duration from the GTFS
-	// service-day origin would shift calls across a DST transition.
-	// Stored Darwin amendments also use year 1 for their date-less clocks.
-	encodedStart := time.Date(clock.Year(), time.January, 1, 0, 0, 0, 0, clock.Location())
-	dayOffset := int(clock.Sub(encodedStart) / (24 * time.Hour))
-	localDate := serviceDate.AddDate(0, 0, dayOffset)
-	return time.Date(localDate.Year(), localDate.Month(), localDate.Day(), clock.Hour(), clock.Minute(), clock.Second(), clock.Nanosecond(), serviceDate.Location())
-}
-
-// boardScheduledTimeOnServiceDate resolves path times that are stored as
-// clock times and may wrap at midnight even when the feed did not encode the
-// following day as an hour value above 24. Keep the path's clock sequence
-// monotonic so an after-midnight call belongs to the date the train started.
-func boardScheduledTimeOnServiceDate(journey *Journey, pathIndex int, serviceDate time.Time, boardType BoardType) time.Time {
-	if journey == nil || pathIndex < 0 {
-		return time.Time{}
-	}
-	index := 0
-	for departure, arrival := range ScheduledLegTimesOnServiceDate(journey, serviceDate) {
-		if index == pathIndex {
-			if boardType.IsArrival() {
-				return arrival
-			}
-			return departure
-		}
-		index++
-	}
-	return time.Time{}
-}
-
-// ScheduledLegTimesOnServiceDate yields departure and arrival times in leg
-// order, preserving day rollovers across the whole journey.
-func ScheduledLegTimesOnServiceDate(journey *Journey, serviceDate time.Time) iter.Seq2[time.Time, time.Time] {
-	return func(yield func(time.Time, time.Time) bool) {
-		VisitScheduledLegs(journey, serviceDate, func(_, _ *JourneyCall, departure, arrival time.Time) bool {
-			return yield(departure, arrival)
-		})
-	}
-}
-
-// VisitScheduledLegs keeps calls and dated times aligned even across gaps.
-func VisitScheduledLegs(journey *Journey, serviceDate time.Time, visit func(*JourneyCall, *JourneyCall, time.Time, time.Time) bool) {
-	previous := time.Time{}
-	for origin, destination := range journey.LegCalls() {
-		var departure, arrival time.Time
-		for index, clock := range [3]time.Time{origin.Arrival, origin.Departure, destination.Arrival} {
-			if clock.IsZero() {
-				continue
-			}
-			at := boardClockTimeOnServiceDate(journey, serviceDate, clock)
-			for !previous.IsZero() && at.Before(previous) {
-				if clock.Year() > 1 {
-					break
-				}
-				if journey != nil && journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
-					at = at.Add(24 * time.Hour)
-				} else {
-					at = time.Date(at.Year(), at.Month(), at.Day()+1, clock.Hour(), clock.Minute(), clock.Second(), clock.Nanosecond(), at.Location())
-				}
-			}
-			previous = at
-			if index == 1 {
-				departure = at
-			} else if index == 2 {
-				arrival = at
-			}
-		}
-		if !visit(origin, destination, departure, arrival) {
-			return
-		}
-	}
-}
-
-// ScheduledTimeOnServiceDate resolves a journey call's scheduled arrival or
-// departure for a service date, including after-midnight clock times.
-func ScheduledTimeOnServiceDate(journey *Journey, pathIndex int, serviceDate time.Time, boardType BoardType) time.Time {
-	return boardScheduledTimeOnServiceDate(journey, pathIndex, serviceDate, boardType)
+func boardRealtimeMatchesServiceDate(realtime *RealtimeJourney, serviceDate ServiceDate) bool {
+	return realtime != nil && !serviceDate.IsZero() && realtime.JourneyRunDate == serviceDate
 }
 
 // BoardDestinationDisplay returns the service destination for departures and
@@ -473,6 +327,8 @@ func GenerateBoardFromJourneys(journeys []*Journey, stopRefs []string, dateTime 
 func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []string, dateTime, startTime time.Time, doEstimates bool, realtimeLookup *DepartureBoardRealtimeLookup, boardType BoardType) []*DepartureBoard {
 	generationStart := time.Now()
 	inputJourneyCount := len(journeys)
+	serviceDate := DateOf(dateTime)
+	serviceDateLabel := serviceDate.String()
 
 	// Performance Review [Set G] [PR010] [P1] (boards): Deduplication chooses the first timetable
 	// hash before realtime/cancellation lookup. Two equivalent journeys with distinct
@@ -529,7 +385,6 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 				}
 				entry := func() *DepartureBoard {
 					var stopTime time.Time
-					var scheduledStopTime time.Time
 					var realtimeStopTime time.Time
 					var stopPlatform string
 					var stopPlatformType string
@@ -540,7 +395,8 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 
 					if journey.Availability.MatchDate(dateTime) {
 						availabilityMatchedCount.Add(1)
-						scheduledStopTime = boardScheduledTimeOnServiceDate(journey, currentOccurrence, dateTime, boardType)
+						clock := boardCallTime(originCall, destinationCall, boardType)
+						scheduledStopTime := serviceDate.Resolve(clock, journey.ScheduleLocation(dateTime.Location()), journey.ClockConvention())
 						if startTime.Sub(scheduledStopTime) > 4*time.Hour {
 							tooOldSkippedCount.Add(1)
 							return nil
@@ -552,10 +408,10 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 							replacementSuppressedCount.Add(1)
 							return nil
 						}
-						if !boardRealtimeMatchesServiceDate(journey.RealtimeJourney, dateTime) {
+						if !boardRealtimeMatchesServiceDate(journey.RealtimeJourney, serviceDate) {
 							journey.RealtimeJourney = nil
 						}
-						if boardRealtimeMatchesServiceDate(prefetchedRealtimeJourney, dateTime) && (prefetchedRealtimeJourney.Cancelled || prefetchedRealtimeJourney.SuppressFromDepartures || prefetchedRealtimeJourney.HasDatedCancellationAt(time.Now()) || prefetchedRealtimeJourney.IsActive()) {
+						if boardRealtimeMatchesServiceDate(prefetchedRealtimeJourney, serviceDate) && (prefetchedRealtimeJourney.Cancelled || prefetchedRealtimeJourney.SuppressFromDepartures || prefetchedRealtimeJourney.HasDatedCancellationAt(time.Now()) || prefetchedRealtimeJourney.IsActive()) {
 							journey.RealtimeJourney = prefetchedRealtimeJourney
 							boardRealtime = prefetchedRealtimeJourney
 							prefetchedRealtimeAppliedCount.Add(1)
@@ -604,8 +460,8 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 							}
 						}
 
-						wholeJourneyCancelled := boardRealtimeCancelsServiceDate(boardRealtime, dateTime) ||
-							boardRealtimeCancelsServiceDate(prefetchedRealtimeJourney, dateTime) ||
+						wholeJourneyCancelled := boardRealtimeCancelsServiceDate(boardRealtime, serviceDate) ||
+							boardRealtimeCancelsServiceDate(prefetchedRealtimeJourney, serviceDate) ||
 							IsBoardJourneyCancelled(journey, nil, realtimeLookup.CancelledJourneyIDs)
 						if wholeJourneyCancelled {
 							departureBoardRecordType = DepartureBoardRecordTypeCancelled
@@ -616,7 +472,7 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 
 						stopTime = scheduledStopTime
 						if journey.RealtimeJourney != nil && journey.RealtimeJourney.ActivelyTracked {
-							stopTime = RealtimeTimeOnServiceDate(stopTime, realtimeStopTime)
+							stopTime = serviceDate.RealtimeTime(stopTime, realtimeStopTime)
 						}
 						delayed = boardEntryIsDelayed(scheduledStopTime, stopTime, departureBoardRecordType == DepartureBoardRecordTypeCancelled)
 
@@ -640,8 +496,8 @@ func GenerateBoardFromJourneysForServiceDate(journeys []*Journey, stopRefs []str
 
 						return &DepartureBoard{
 							JourneyStopIndex:     currentOccurrence + boardStopIndexOffset(boardType),
-							OccurrenceIdentifier: BoardOccurrenceIdentifier(journey.PrimaryIdentifier, dateTime.Format(YearMonthDayFormat), currentOccurrence+boardStopIndexOffset(boardType), boardType),
-							ServiceDate:          dateTime.Format(YearMonthDayFormat),
+							OccurrenceIdentifier: BoardOccurrenceIdentifier(journey.PrimaryIdentifier, serviceDateLabel, currentOccurrence+boardStopIndexOffset(boardType), boardType),
+							ServiceDate:          serviceDate,
 							Journey:              journey,
 							Time:                 stopTime,
 							DestinationDisplay:   destinationDisplay,
@@ -720,7 +576,7 @@ func applyBlockEstimates(entries []*DepartureBoard, dateTime time.Time, doEstima
 	}
 
 	candidates := make([]blockEstimateCandidate, 0)
-	maxDepartureByBlock := make(map[string]time.Time)
+	maxDepartureByBlock := make(map[string]ServiceTime)
 	journeyByBlock := make(map[string]*Journey)
 	for _, entry := range entries {
 		if entry == nil || entry.Journey == nil || entry.Type != DepartureBoardRecordTypeScheduled {
@@ -874,13 +730,11 @@ func BlockDelayCarriesIntoTarget(blockRealtimeJourney *RealtimeJourney, target *
 
 	blockJourney := blockRealtimeJourney.Journey
 	serviceDate := target.Time
-	if target.ServiceDate != "" {
-		if parsed, err := time.ParseInLocation(YearMonthDayFormat, target.ServiceDate, target.Time.Location()); err == nil {
-			serviceDate = parsed
-		}
+	if !target.ServiceDate.IsZero() {
+		serviceDate = target.ServiceDate.Midnight(target.Time.Location())
 	}
 
-	targetDeparture := boardScheduledTimeOnServiceDate(target.Journey, 0, serviceDate, BoardTypeDeparture)
+	targetDeparture := ScheduledTimeOnServiceDate(target.Journey, 0, serviceDate, BoardTypeDeparture)
 	lastBlockLeg := -1
 	var terminalCall *JourneyCall
 	for _, destination := range blockJourney.LegCalls() {
@@ -897,7 +751,7 @@ func BlockDelayCarriesIntoTarget(blockRealtimeJourney *RealtimeJourney, target *
 		terminalArrival = terminal.ArrivalTime
 	}
 	if terminalArrival.IsZero() {
-		terminalArrival = boardScheduledTimeOnServiceDate(blockJourney, lastBlockLeg, serviceDate, BoardTypeArrival)
+		terminalArrival = ScheduledTimeOnServiceDate(blockJourney, lastBlockLeg, serviceDate, BoardTypeArrival)
 		if !terminalArrival.IsZero() {
 			terminalArrival = terminalArrival.Add(blockRealtimeJourney.Offset)
 		}

@@ -365,7 +365,7 @@ func preserveMatchingJourneyTrackRefs(existing *ctdf.Journey, replacement *ctdf.
 }
 
 func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trainDef *TrainDefinitionSet) *ctdf.Journey {
-	departureTime, _ := time.Parse("1504", util.TrimString(trainDef.OriginLocation.PublicDepartureTime, 4))
+	departureTime, _ := ctdf.ParseClock("1504", util.TrimString(trainDef.OriginLocation.PublicDepartureTime, 4))
 
 	// List of passenger stops
 	// Start with the origin location
@@ -386,7 +386,8 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 	// Add all the intermediate stops that are actual passenger stations
 	for _, location := range trainDef.IntermediateLocations {
 		tiploc := normaliseTIPLOC(location.Location)
-		if location.PublicArrivalTime == "0000" {
+		activity, passenger := location.passengerActivity()
+		if !passenger {
 			if tiploc != "" {
 				index := len(passengerStops)
 				passingPaths[index] = append(passingPaths[index], "gb-tiploc-"+tiploc)
@@ -394,17 +395,21 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 			continue
 		}
 
+		// A pickup-only or set-down-only call has just one public time.
+		// Use it on both legs so an unpublished 0000 cannot advance the day.
+		arrival, departure := location.PublicArrivalTime, location.PublicDepartureTime
+		if activity == "U" && isPlaceholderTime(arrival) {
+			arrival = departure
+		}
+		if activity == "D" && isPlaceholderTime(departure) {
+			departure = arrival
+		}
 		passengerStops = append(passengerStops, BasicLocation{
-			Location: tiploc,
-
-			ScheduledDepartureTime: location.ScheduledDepartureTime,
-			PublicDepartureTime:    location.PublicDepartureTime,
-
-			ScheduledArrivalTime: location.ScheduledArrivalTime,
-			PublicArrivalTime:    location.PublicArrivalTime,
-
-			Platform: location.Platform,
-			Activity: location.Activity,
+			Location:            tiploc,
+			PublicArrivalTime:   arrival,
+			PublicDepartureTime: departure,
+			Platform:            location.Platform,
+			Activity:            activity,
 		})
 	}
 
@@ -426,6 +431,19 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 	// Generate a CTDF path from the passenger stops
 	path := make([]*ctdf.JourneyPathItem, 0, len(passengerStops)-1)
 
+	// CIF clocks wrap at midnight. Advance in timetable order before skipping
+	// unresolved stops, so later calls keep their service-day offsets.
+	previous := departureTime
+	nextTime := func(raw string) ctdf.ServiceTime {
+		clock, err := ctdf.ParseClock("1504", util.TrimString(raw, 4))
+		if err != nil {
+			return ctdf.ServiceTime{}
+		}
+		previous = clock.AfterRollover(previous)
+		return previous
+	}
+	arrival := departureTime
+
 	// TODO(high-risk): each iteration calls c.getStopFromTIPLOC for both the origin and
 	// destination stop, which on a cache miss issues one (or two) synchronous MongoDB FindOne queries.
 	// Across all journeys this is a large number of round-trips. A high-impact optimisation would be to
@@ -439,18 +457,13 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 		originPassengerStop := passengerStops[i-1]
 		originTIPLOC := originPassengerStop.Location
 		originStop := c.getStopFromTIPLOC(originTIPLOC)
-		// TODO(medium-risk): time.Parse("1504", ...) is re-run for every path segment and the
-		// same stop's times are parsed twice (once as a destination, once as the next segment's origin).
-		// A per-journey cache keyed by the trimmed time string could remove redundant parses, but doing so
-		// safely requires careful handling of the empty/"0000" cases and the discarded parse errors to
-		// guarantee byte-identical output, so it is deferred rather than applied speculatively.
-		originArrivalTime, _ := time.Parse("1504", util.TrimString(originPassengerStop.PublicArrivalTime, 4))
-		originDepartureTime, _ := time.Parse("1504", util.TrimString(originPassengerStop.PublicDepartureTime, 4))
+		originArrivalTime := arrival
+		originDepartureTime := nextTime(originPassengerStop.PublicDepartureTime)
 
 		destinationPassengerStop := passengerStops[i]
 		destinationTIPLOC := destinationPassengerStop.Location
 		destinationStop := c.getStopFromTIPLOC(destinationTIPLOC)
-		destinationArrivalTime, _ := time.Parse("1504", util.TrimString(destinationPassengerStop.PublicArrivalTime, 4))
+		arrival = nextTime(destinationPassengerStop.PublicArrivalTime)
 
 		if originStop == nil {
 			//log.Error().Str("tiploc", originTIPLOC).Msg("Unknown stop")
@@ -473,7 +486,7 @@ func (c *CommonInterfaceFormat) CreateJourneyFromTraindef(journeyID string, trai
 
 			DestinationStop:        destinationStop,
 			DestinationStopRef:     destinationStop.PrimaryIdentifier,
-			DestinationArrivalTime: destinationArrivalTime,
+			DestinationArrivalTime: arrival,
 			DestinationPlatform:    strings.TrimSpace(destinationPassengerStop.Platform),
 
 			OriginActivity:      convertStopActivity(originPassengerStop.Activity),
@@ -746,7 +759,7 @@ func (c *CommonInterfaceFormat) referencedTIPLOCs() map[string]struct{} {
 		}
 		add(strings.TrimSpace(trainDef.OriginLocation.Location))
 		for _, location := range trainDef.IntermediateLocations {
-			if location.PublicArrivalTime != "0000" {
+			if _, passenger := location.passengerActivity(); passenger {
 				add(normaliseTIPLOC(location.Location))
 			}
 		}
@@ -754,6 +767,23 @@ func (c *CommonInterfaceFormat) referencedTIPLOCs() map[string]struct{} {
 	}
 
 	return tiplocs
+}
+
+// CIF also uses 0000 for passing points. A passenger activity distinguishes
+// a genuine midnight call, including one with no dwell time.
+func (l *IntermediateLocation) passengerActivity() (string, bool) {
+	for code := range strings.FieldsSeq(l.Activity) {
+		switch code {
+		case "T", "U", "D":
+			return code, true
+		}
+	}
+	return l.Activity, !isPlaceholderTime(l.PublicArrivalTime) || !isPlaceholderTime(l.PublicDepartureTime)
+}
+
+// Only check for placeholders on clocks the activity does not advertise.
+func isPlaceholderTime(value string) bool {
+	return value == "" || util.TrimString(value, 4) == "0000"
 }
 
 func normaliseTIPLOC(tiploc string) string {
@@ -768,21 +798,17 @@ func convertStopActivity(activity string) []ctdf.JourneyPathItemActivity {
 	trimmedActivity := strings.TrimSpace(activity)
 	activityList := []ctdf.JourneyPathItemActivity{}
 	switch trimmedActivity {
-	case "TB":
+	case "TB", "U":
 		activityList = []ctdf.JourneyPathItemActivity{
 			ctdf.JourneyPathItemActivityPickup,
 		}
-	case "TF":
+	case "TF", "D":
 		activityList = []ctdf.JourneyPathItemActivity{
 			ctdf.JourneyPathItemActivitySetdown,
 		}
 	case "T":
 		activityList = []ctdf.JourneyPathItemActivity{
 			ctdf.JourneyPathItemActivityPickup,
-			ctdf.JourneyPathItemActivitySetdown,
-		}
-	case "D":
-		activityList = []ctdf.JourneyPathItemActivity{
 			ctdf.JourneyPathItemActivitySetdown,
 		}
 	}

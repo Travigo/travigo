@@ -4,8 +4,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
+	"go.mongodb.org/mongo-driver/bson"
 )
 
 func journeyWithLegs(legs ...*ctdf.JourneyPathItem) *ctdf.Journey {
@@ -19,7 +21,10 @@ func TestReferencedTIPLOCsMatchesJourneyStopSelection(t *testing.T) {
 				OriginLocation: OriginLocation{Location: " ORIGIN "},
 				IntermediateLocations: []*IntermediateLocation{
 					{Location: "MIDWAYA2", PublicArrivalTime: "1200"},
+					{Location: "ZERO", PublicArrivalTime: "0000", PublicDepartureTime: "0000", Activity: "T"},
+					{Location: "UP", PublicArrivalTime: "0000", PublicDepartureTime: "1410", Activity: "U"},
 					{Location: "PASS   ", PublicArrivalTime: "0000"},
+					{Location: "PASS2", PublicArrivalTime: "0000", PublicDepartureTime: "0000", Activity: "OP"},
 				},
 				TerminatingLocation: TerminatingLocation{Location: " TERMINA3"},
 			},
@@ -30,6 +35,8 @@ func TestReferencedTIPLOCsMatchesJourneyStopSelection(t *testing.T) {
 	want := map[string]struct{}{
 		"ORIGIN":  {},
 		"MIDWAYA": {},
+		"ZERO":    {},
+		"UP":      {},
 		"TERMINA": {},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -113,6 +120,79 @@ func TestCreateJourneyStoresPassingPathBetweenCalls(t *testing.T) {
 		if got := journey.Leg(i).PassingPath; !reflect.DeepEqual(got, want) {
 			t.Fatalf("leg %d passing path = %v, want %v", i, got, want)
 		}
+	}
+}
+
+func TestCIFOvernightCallsStoreDayOffsets(t *testing.T) {
+	previousCache := stopTIPLOCCache
+	t.Cleanup(func() { stopTIPLOCCache = previousCache })
+	stopTIPLOCCache = map[string]*ctdf.Stop{
+		"START": {PrimaryIdentifier: "start"},
+		"MID":   {PrimaryIdentifier: "mid"},
+		"END":   {PrimaryIdentifier: "end"},
+	}
+	for _, tc := range []struct {
+		arrival, departure, wantArrival, wantDeparture string
+	}{
+		{"2359", "0000", "23:59:00", "24:00:00"},
+		{"0000", "0000", "24:00:00", "24:00:00"},
+		{"0000", "0002", "24:00:00", "24:02:00"},
+		{"0010", "0011", "24:10:00", "24:11:00"},
+	} {
+		t.Run(tc.arrival+"-"+tc.departure, func(t *testing.T) {
+			journey := (&CommonInterfaceFormat{}).CreateJourneyFromTraindef("test", &TrainDefinitionSet{
+				OriginLocation: OriginLocation{Location: "START", PublicDepartureTime: "2355"},
+				IntermediateLocations: []*IntermediateLocation{
+					{Location: "MID", PublicArrivalTime: tc.arrival, PublicDepartureTime: tc.departure, Activity: "T"},
+				},
+				TerminatingLocation: TerminatingLocation{Location: "END", PublicArrivalTime: "0230"},
+			})
+			if len(journey.Calls) != 3 {
+				t.Fatalf("passenger calls = %v", journey.GetStopRefs())
+			}
+			mid := journey.Calls[1]
+			if mid.Arrival.String() != tc.wantArrival || mid.Departure.String() != tc.wantDeparture {
+				t.Fatalf("middle call = %v–%v, want %s–%s", mid.Arrival, mid.Departure, tc.wantArrival, tc.wantDeparture)
+			}
+			data, err := bson.Marshal(journey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored := bson.Raw(data).Lookup("calls", "2", "arrival").Time()
+			if !stored.Equal(time.Date(0, 1, 2, 2, 30, 0, 0, time.UTC)) {
+				t.Fatalf("stored final arrival = %v, want 02:30 on day two", stored)
+			}
+			// London moves to BST overnight. The train still arrives at 02:30 local time.
+			serviceDay := time.Date(2026, 3, 28, 0, 0, 0, 0, time.UTC)
+			got := ctdf.ScheduledTimeOnServiceDate(journey, 1, serviceDay, ctdf.BoardTypeArrival)
+			if !got.Equal(time.Date(2026, 3, 29, 1, 30, 0, 0, time.UTC)) {
+				t.Errorf("arrival = %v", got)
+			}
+		})
+	}
+}
+
+func TestCIFUnpublishedTimesDoNotRollOver(t *testing.T) {
+	previousCache := stopTIPLOCCache
+	t.Cleanup(func() { stopTIPLOCCache = previousCache })
+	stopTIPLOCCache = map[string]*ctdf.Stop{
+		"START": {PrimaryIdentifier: "start"},
+		"UP":    {PrimaryIdentifier: "up"},
+		"DOWN":  {PrimaryIdentifier: "down"},
+		"END":   {PrimaryIdentifier: "end"},
+	}
+	journey := (&CommonInterfaceFormat{}).CreateJourneyFromTraindef("test", &TrainDefinitionSet{
+		OriginLocation: OriginLocation{Location: "START", PublicDepartureTime: "1300"},
+		IntermediateLocations: []*IntermediateLocation{
+			{Location: "UP", PublicArrivalTime: "0000", PublicDepartureTime: "1310", Activity: "U X"},
+			{Location: "DOWN", PublicArrivalTime: "1320", PublicDepartureTime: "0000", Activity: "K D"},
+		},
+		TerminatingLocation: TerminatingLocation{Location: "END", PublicArrivalTime: "1330"},
+	})
+	if len(journey.Calls) != 4 || journey.Calls[1].Arrival != ctdf.ServiceTimeAt(13, 10, 0) ||
+		journey.Calls[2].Departure != ctdf.ServiceTimeAt(13, 20, 0) || journey.Calls[3].Arrival != ctdf.ServiceTimeAt(13, 30, 0) ||
+		journey.Calls[1].Allows(ctdf.JourneyPathItemActivitySetdown) || journey.Calls[2].Allows(ctdf.JourneyPathItemActivityPickup) {
+		t.Fatalf("unexpected calls %+v", journey.Calls)
 	}
 }
 

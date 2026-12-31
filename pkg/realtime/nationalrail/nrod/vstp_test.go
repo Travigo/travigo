@@ -84,7 +84,7 @@ func TestVSTPCancellationStoresDayInstanceAlerts(t *testing.T) {
 		if err != nil {
 			mt.Fatal(err)
 		}
-		if !realtime.Cancelled || realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != firstRun.Format(ctdf.YearMonthDayFormat) {
+		if !realtime.Cancelled || realtime.JourneyRunDate.String() != firstRun.Format(ctdf.YearMonthDayFormat) {
 			mt.Fatalf("unexpected realtime run: %#v", realtime)
 		}
 	})

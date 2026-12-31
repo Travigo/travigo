@@ -17,7 +17,7 @@ func TestSkyssCancellationLifecycleKeepsDatedBoardState(t *testing.T) {
 	// when this test runs, and tests an announcement well before departure.
 	now := time.Now().UTC().Truncate(time.Second)
 	serviceDate, _ := time.Parse("2006-01-02", now.AddDate(0, 0, 1).Format("2006-01-02"))
-	localClock := time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)
+	localClock := ctdf.ServiceTimeAt(9, 0, 0)
 	service := &ctdf.Service{PrimaryIdentifier: "SKY:Line:4", ServiceName: "4"}
 	schedule := &ctdf.Journey{PrimaryIdentifier: "no-entur-gtfs-schedule-journey-SKY:ServiceJourney:lifecycle", DepartureTimezone: "UTC", Service: service,
 		Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}},

@@ -12,12 +12,12 @@ func TestOvernightRunBeforeMidnight(t *testing.T) {
 	trip := &ctdf.Journey{
 		DataSource:        &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"},
 		DepartureTimezone: "Europe/Warsaw",
-		DepartureTime:     time.Date(0, 1, 1, 23, 32, 0, 0, time.UTC),
+		DepartureTime:     ctdf.ServiceTimeAt(23, 32, 0),
 		Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-12-26"}}},
 		Calls: []ctdf.JourneyCall{
-			{Departure: time.Date(0, 1, 1, 23, 32, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 0, 12, 0, 0, time.UTC), Departure: time.Date(0, 1, 2, 0, 13, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC)},
+			{Departure: ctdf.ServiceTimeAt(23, 32, 0)},
+			{Arrival: ctdf.ServiceTimeAt(24, 12, 0), Departure: ctdf.ServiceTimeAt(24, 13, 0)},
+			{Arrival: ctdf.ServiceTimeAt(26, 26, 0)},
 		},
 	}
 	expiry := time.Date(2026, 12, 27, 2, 26, 0, 0, time.UTC)
@@ -46,16 +46,16 @@ func TestOvernightRunBeforeMidnight(t *testing.T) {
 
 func TestOvernightRunCurrentDateControls(t *testing.T) {
 	now := time.Date(2026, 12, 26, 22, 50, 0, 0, time.UTC)
-	departure := time.Date(0, 1, 1, 22, 0, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(22, 0, 0)
 	for _, tc := range []struct {
 		name            string
-		first, end      time.Time
+		first, end      ctdf.ServiceTime
 		exclude, retain bool
 	}{
-		{"finished-daytime", departure, time.Date(0, 1, 1, 22, 55, 0, 0, time.UTC), false, false},
-		{"grace-across-midnight", departure, time.Date(0, 1, 1, 23, 20, 0, 0, time.UTC), false, true},
-		{"missing-origin", time.Time{}, time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC), false, false},
-		{"excluded-service-date", departure, time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC), true, false},
+		{"finished-daytime", departure, ctdf.ServiceTimeAt(22, 55, 0), false, false},
+		{"grace-across-midnight", departure, ctdf.ServiceTimeAt(23, 20, 0), false, true},
+		{"missing-origin", ctdf.ServiceTime{}, ctdf.ServiceTimeAt(26, 26, 0), false, false},
+		{"excluded-service-date", departure, ctdf.ServiceTimeAt(26, 26, 0), true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			trip := &ctdf.Journey{DataSource: &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"}, DepartureTimezone: "Europe/Warsaw", DepartureTime: tc.first, Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-12-26"}}}, Calls: []ctdf.JourneyCall{{Departure: departure}, {Arrival: tc.end}}}

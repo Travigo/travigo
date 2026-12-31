@@ -41,7 +41,7 @@ type Journey struct {
 	WheelchairAccessible int8                  `groups:"detailed,web-journey,web-planner" bson:",omitempty"`
 	Accessibility        *AccessibilityProfile `groups:"detailed,web-journey,web-planner" bson:",omitempty"`
 	BikesAllowed         int8                  `groups:"detailed" bson:",omitempty"`
-	DepartureTime        time.Time             `groups:"basic,departures-llm,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
+	DepartureTime        ServiceTime           `groups:"basic,departures-llm,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
 	DepartureTimezone    string                `groups:"basic,departureboard-cache,web-journey,web-planner,web-saved" bson:",omitempty"`
 
 	Track               []Location           `groups:"detailed,web-journey" bson:"-"`
@@ -129,31 +129,21 @@ func (j *Journey) GenerateFunctionalHash(includeAvailabilityCondition bool) stri
 		first.WriteString(value)
 		second.WriteString(value)
 	}
-	writeTime := func(value time.Time) {
-		year, month, day := value.Date()
-		hour, minute, second := value.Clock()
-		binary.LittleEndian.PutUint64(buffer[:8], uint64(int64(year)))
-		buffer[8], buffer[9], buffer[10] = byte(month), byte(day), byte(hour)
-		buffer[11], buffer[12] = byte(minute), byte(second)
-		write(buffer[:13])
-		binary.LittleEndian.PutUint32(buffer[:4], uint32(value.Nanosecond()))
-		write(buffer[:4])
-		// GoString distinguishes the UTC and Local singleton locations from
-		// other locations, even if they have the same name.
-		buffer[0] = 0
-		if value.Location() == time.UTC {
-			buffer[0] = 1
-		} else if value.Location() == time.Local {
-			buffer[0] = 2
+	writeTime := func(value ServiceTime) {
+		binary.LittleEndian.PutUint64(buffer[:8], uint64(value.offset))
+		buffer[8] = 0
+		if value.valid {
+			buffer[8] = 1
 		}
-		write(buffer[:1])
-		writeString(value.Location().String())
+		write(buffer[:9])
 	}
 
 	writeString(j.ServiceRef)
 	writeString(j.DestinationDisplay)
 	writeString(j.Direction)
-	writeString(j.DepartureTime.String())
+	writeString(j.DepartureTimezone)
+	write([]byte{byte(j.ClockConvention())})
+	writeTime(j.DepartureTime)
 
 	// TODO: REVERT THE CHAGES TO THIS LINE
 	// BUT THINK ABOUT IT - WE SHOULD ALWAYS IGNORE AVAILABILITY CONDITIONS WHEN FINDING IDENTICAL JOURNEYS
@@ -218,10 +208,10 @@ type JourneyPathItem struct {
 
 	Distance int `groups:"basic"`
 
-	OriginArrivalTime      time.Time `groups:"basic,departureboard-cache,web-journey"`
-	DestinationArrivalTime time.Time `groups:"basic,departureboard-cache,web-journey"`
+	OriginArrivalTime      ServiceTime `groups:"basic,departureboard-cache,web-journey"`
+	DestinationArrivalTime ServiceTime `groups:"basic,departureboard-cache,web-journey"`
 
-	OriginDepartureTime time.Time `groups:"basic,departureboard-cache,web-journey"`
+	OriginDepartureTime ServiceTime `groups:"basic,departureboard-cache,web-journey"`
 
 	DestinationDisplay string `groups:"basic,departureboard-cache"`
 

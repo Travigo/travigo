@@ -81,7 +81,7 @@ func TestPlanWidensAfterLiveValidationDiscardsCandidates(t *testing.T) {
 					dep := start.Add(time.Duration(j+1) * time.Minute)
 					arr := dep.Add(time.Hour)
 					plans = append(plans, departuregraph.Plan{StartTime: dep, ArrivalTime: arr, Legs: []departuregraph.PlanLeg{{Type: ctdf.JourneyPlanRouteItemTypeJourney, JourneyRef: ref, OriginStopRef: "origin", DestinationStopRef: "dest", StartTime: dep, ArrivalTime: arr}}})
-					journey := ctdf.Journey{PrimaryIdentifier: ref, Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: "origin", DestinationStopRef: "dest", OriginDepartureTime: dep, DestinationArrivalTime: arr})}
+					journey := ctdf.Journey{PrimaryIdentifier: ref, Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: "origin", DestinationStopRef: "dest", OriginDepartureTime: ctdf.ServiceTimeAt(dep.Clock()), DestinationArrivalTime: ctdf.ServiceTimeAt(arr.Clock())})}
 					b, err := bson.Marshal(journey)
 					if err != nil {
 						return nil, err
@@ -146,10 +146,10 @@ func TestPlanRecoveryKeepsTrainBoardableFromAnEarlierFeeder(t *testing.T) {
 		journeyFor := func(l departuregraph.PlanLeg) *ctdf.Journey {
 			return &ctdf.Journey{PrimaryIdentifier: l.JourneyRef, Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
 				OriginStopRef: l.OriginStopRef, DestinationStopRef: l.DestinationStopRef,
-				OriginDepartureTime: l.StartTime, DestinationArrivalTime: l.ArrivalTime,
+				OriginDepartureTime: ctdf.ServiceTimeAt(l.StartTime.Clock()), DestinationArrivalTime: ctdf.ServiceTimeAt(l.ArrivalTime.Clock()),
 			})}
 		}
-		rt := &ctdf.RealtimeJourney{PrimaryIdentifier: "late-feeder-live", JourneyRunDate: at(0), ModificationDateTime: time.Now(), Journey: journeyFor(fastFeeder)}
+		rt := &ctdf.RealtimeJourney{PrimaryIdentifier: "late-feeder-live", JourneyRunDate: ctdf.DateOf(at(0)), ModificationDateTime: time.Now(), Journey: journeyFor(fastFeeder)}
 		switch scenario {
 		case "missed connection":
 			// One minute is insufficient for this same-stop change.

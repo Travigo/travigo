@@ -43,7 +43,7 @@ type TrainStatusTiming struct {
 	Delayed string `xml:"delayed,attr"`
 }
 
-func (t *TrainStatusTiming) GetTiming() (time.Time, error) {
+func (t *TrainStatusTiming) GetTiming() (ctdf.ServiceTime, error) {
 	var statusTimeString string
 
 	if t.ET != "" {
@@ -61,11 +61,10 @@ func (t *TrainStatusTiming) GetTiming() (time.Time, error) {
 	}
 
 	if statusTimeString == "" {
-		return time.Time{}, errors.New("Cannot find time")
+		return ctdf.ServiceTime{}, errors.New("missing Darwin time")
 	}
 
-	statusTime, err := time.Parse("15:04", statusTimeString)
-	return statusTime, err
+	return ctdf.ParseClock("15:04", statusTimeString)
 }
 
 type TrainStatusPlatform struct {
@@ -92,21 +91,11 @@ func darwinArrival(run *ctdf.RealtimeJourney, index int, timing *TrainStatusTimi
 	if !actual {
 		raw = timing.ET
 	}
-	clock, err := time.Parse("15:04", raw)
-	if err != nil {
+	clock, err := ctdf.ParseClock("15:04", raw)
+	if err != nil || darwinFeedLocation == nil || recorded.IsZero() {
 		return journeyperformance.Observation{}, false
 	}
-	loc, err := time.LoadLocation("Europe/London")
-	if err != nil {
-		return journeyperformance.Observation{}, false
-	}
-	local := recorded.In(loc)
-	at := time.Date(local.Year(), local.Month(), local.Day(), clock.Hour(), clock.Minute(), 0, 0, loc)
-	if at.Sub(local) > 12*time.Hour {
-		at = at.AddDate(0, 0, -1)
-	} else if local.Sub(at) > 12*time.Hour {
-		at = at.AddDate(0, 0, 1)
-	}
+	at := clock.Nearest(recorded.In(darwinFeedLocation))
 	if actual {
 		if at.After(recorded.Add(time.Minute)) {
 			return journeyperformance.Observation{}, false
@@ -114,4 +103,28 @@ func darwinArrival(run *ctdf.RealtimeJourney, index int, timing *TrainStatusTimi
 		return journeyperformance.NewActualObservation(run, index, journeyperformance.EventArrival, at, "Darwin", dataset, "reported_actual", "", recorded, recorded)
 	}
 	return journeyperformance.NewArrivalEstimate(run, index, at, recorded, "Darwin", dataset, journeyperformance.EvidenceForecast)
+}
+
+// Actuals are closest to the report. Estimates are closest to the dated
+// timetable call, which may be on the next day of an overnight run.
+func (t *TrainStatusTiming) instant(run *ctdf.RealtimeJourney, index int, side ctdf.BoardType, recorded time.Time) (time.Time, error) {
+	clock, err := t.GetTiming()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if darwinFeedLocation == nil {
+		return time.Time{}, errors.New("missing Darwin timezone")
+	}
+	reference := recorded.In(darwinFeedLocation)
+	actual := !t.ATRemoved && (t.AT != "" || t.ATMIN != "")
+	if !actual || recorded.IsZero() {
+		if side.IsArrival() {
+			index--
+		}
+		day := run.JourneyRunDate.Midnight(darwinFeedLocation)
+		if scheduled := ctdf.ScheduledTimeOnServiceDate(run.Journey, index, day, side); !scheduled.IsZero() {
+			reference = scheduled
+		}
+	}
+	return clock.Nearest(reference), nil
 }

@@ -234,7 +234,7 @@ func (m *TrustMovement) Process(stompClient *StompClient) {
 		Msg("Train movement")
 }
 
-func performanceCallForMovement(journey *ctdf.Journey, locationStop *ctdf.Stop, eventType, timestampGBTT string, runDate time.Time) (int, string) {
+func performanceCallForMovement(journey *ctdf.Journey, locationStop *ctdf.Stop, eventType, timestampGBTT string, runDate ctdf.ServiceDate) (int, string) {
 	if journey == nil || locationStop == nil || runDate.IsZero() {
 		return -1, ""
 	}
@@ -253,7 +253,7 @@ func performanceCallForMovement(journey *ctdf.Journey, locationStop *ctdf.Stop, 
 		}
 	}
 	gbttTime, gbttIsInstant := trustGBTTTime(timestampGBTT)
-	serviceDate := time.Date(runDate.Year(), runDate.Month(), runDate.Day(), 0, 0, 0, 0, location)
+	serviceDate := runDate.Midnight(location)
 	type candidate struct {
 		callIndex int
 		scheduled time.Time

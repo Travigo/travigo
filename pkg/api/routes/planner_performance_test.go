@@ -26,9 +26,9 @@ func TestPerformancePairsObservedCallsAcrossMidnight(t *testing.T) {
 		journeyperformance.CallKey(2, fp): {CallIndex: 2, ScheduleFingerprint: fp, Arrival: observed(at.Add(time.Hour))},
 	}}
 	plan := ctdf.JourneyPlan{RouteItems: []ctdf.JourneyPlanRouteItem{
-		{Journey: a, ServiceDate: "2026-12-25", JourneyDestinationStopIndex: 1},
+		{Journey: a, ServiceDate: ctdf.DateOf(now), JourneyDestinationStopIndex: 1},
 		{TotalDurationSeconds: 120},
-		{Journey: b, ServiceDate: "2026-12-26", JourneyDestinationStopIndex: 2},
+		{Journey: b, ServiceDate: ctdf.DateOf(now.AddDate(0, 0, 1)), JourneyDestinationStopIndex: 2},
 	}}
 	refs := map[*ctdf.Journey]string{a: fp, b: fp}
 	q.compare(&plan, refs, now)

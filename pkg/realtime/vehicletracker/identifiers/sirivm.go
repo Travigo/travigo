@@ -448,14 +448,7 @@ func exactSiriDepartureMatchAtStops(candidates siriJourneyCandidates, aimed time
 			continue
 		}
 		departures := siriDeparturesAtEndpoints(journey, origin, destination)
-		exactAtStop := false
-		for _, departure := range departures {
-			if sameSiriScheduleMinute(departure, aimed, journey.DepartureTimezone) {
-				exactAtStop = true
-				break
-			}
-		}
-		if !exactAtStop {
+		if !siriScheduleMatches(journey, candidates.day, aimed, 0, departures...) {
 			continue
 		}
 		matched++
@@ -537,56 +530,42 @@ func parseSiriDateTime(value string) (time.Time, error) {
 	return time.Parse(ctdf.XSDDateTimeFormat, strings.TrimSpace(value))
 }
 
-func sameSiriScheduleMinute(scheduleTime, aimed time.Time, timezone string) bool {
-	if scheduleTime.IsZero() || aimed.IsZero() {
-		return false
-	}
-	if timezone != "" {
-		if location, err := ScheduleLocation(timezone); err == nil {
-			aimed = aimed.In(location)
+// Compare the aimed departure in the timetable's clock. The two occurrences
+// of a repeated local hour have different elapsed offsets in GTFS.
+func siriAimedOffset(journey *ctdf.Journey, day ctdf.ServiceDate, aimed time.Time) time.Duration {
+	if journey.DepartureTimezone != "" {
+		if loc, err := ScheduleLocation(journey.DepartureTimezone); err == nil {
+			aimed = aimed.In(loc)
 		}
 	}
-	return scheduleTime.Hour() == aimed.Hour() && scheduleTime.Minute() == aimed.Minute()
-}
-
-func anySiriScheduleMinute(scheduleTimes []time.Time, aimed time.Time, timezone string) bool {
-	for _, scheduleTime := range scheduleTimes {
-		if sameSiriScheduleMinute(scheduleTime, aimed, timezone) {
-			return true
-		}
+	if journey.ClockConvention() == ctdf.GTFSClock && !day.IsZero() {
+		start := day.Resolve(ctdf.NewServiceTime(0), aimed.Location(), ctdf.GTFSClock)
+		return aimed.Sub(start)
 	}
-	return false
+	return ctdf.ServiceTimeAt(aimed.Clock()).Offset()
 }
 
-func anySiriScheduleWithinMinutes(scheduleTimes []time.Time, aimed time.Time, timezone string, allowance int) bool {
+// Endpoint matching uses the clock alone. A dated arrival can then resolve
+// an ambiguity between the same minute on consecutive days.
+func clockDifference(left, right time.Duration) time.Duration {
+	delta := (left - right).Abs() % (24 * time.Hour)
+	return min(delta, 24*time.Hour-delta)
+}
+
+func siriScheduleMatches(journey *ctdf.Journey, day ctdf.ServiceDate, aimed time.Time, allowance int, clocks ...ctdf.ServiceTime) bool {
 	if aimed.IsZero() {
 		return false
 	}
-	if timezone != "" {
-		if location, err := ScheduleLocation(timezone); err == nil {
-			aimed = aimed.In(location)
-		}
-	}
-	aimedMinutes := aimed.Hour()*60 + aimed.Minute()
-	for _, scheduleTime := range scheduleTimes {
-		if scheduleTime.IsZero() {
-			continue
-		}
-		scheduleMinutes := scheduleTime.Hour()*60 + scheduleTime.Minute()
-		difference := aimedMinutes - scheduleMinutes
-		if difference > 720 {
-			difference -= 1440
-		} else if difference < -720 {
-			difference += 1440
-		}
-		if difference <= allowance && difference >= -allowance {
+	offset := siriAimedOffset(journey, day, aimed.Truncate(time.Minute))
+	for _, clock := range clocks {
+		if !clock.IsZero() && clockDifference(offset, clock.Offset().Truncate(time.Minute)) <= time.Duration(allowance)*time.Minute {
 			return true
 		}
 	}
 	return false
 }
 
-func siriDeparturesAtEndpoints(journey *ctdf.Journey, origin, destination string) []time.Time {
+func siriDeparturesAtEndpoints(journey *ctdf.Journey, origin, destination string) []ctdf.ServiceTime {
 	if journey == nil {
 		return nil
 	}
@@ -604,11 +583,11 @@ func siriDeparturesAtEndpoints(journey *ctdf.Journey, origin, destination string
 			}
 		}
 		if !journey.DepartureTime.IsZero() {
-			return []time.Time{journey.DepartureTime}
+			return []ctdf.ServiceTime{journey.DepartureTime}
 		}
 		return nil
 	}
-	var departures []time.Time
+	var departures []ctdf.ServiceTime
 	for index, call := range journey.Calls {
 		if call.StopRef != origin {
 			continue
@@ -708,6 +687,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 		checkArrival = false
 	}
 
+	day := ctdf.DateOf(SiriServiceDate(i.IdentifyingInformation["FramedVehicleJourneyDate"], i.CurrentTime))
 	if len(journeys) == 0 {
 		return nil, errSiriJourney
 	} else if len(journeys) == 1 {
@@ -721,7 +701,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 				return nil, errSiriMany
 			}
 			departures := siriDeparturesAtEndpoints(journeys[0], originRef, destinationRef)
-			if !anySiriScheduleWithinMinutes(departures, aimedTime, journeys[0].DepartureTimezone, 5) {
+			if !siriScheduleMatches(journeys[0], day, aimedTime, 5, departures...) {
 				return nil, errSiriNoTime
 			}
 		}
@@ -738,7 +718,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 
 		// Filter based on exact time
 		for _, journey := range journeys {
-			if anySiriScheduleMinute(siriDeparturesAtEndpoints(journey, originRef, destinationRef), departure, journey.DepartureTimezone) {
+			if siriScheduleMatches(journey, day, departure, 0, siriDeparturesAtEndpoints(journey, originRef, destinationRef)...) {
 				timeFilteredJourneys = append(timeFilteredJourneys, journey)
 			}
 		}
@@ -757,13 +737,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 					continue
 				}
 
-				localAimed := departure
-				if journey.DepartureTimezone != "" {
-					if location, err := ScheduleLocation(journey.DepartureTimezone); err == nil {
-						localAimed = localAimed.In(location)
-					}
-				}
-				if anySiriScheduleWithinMinutes(departures, localAimed, journey.DepartureTimezone, allowedMinuteOffset) {
+				if siriScheduleMatches(journey, day, departure, allowedMinuteOffset, departures...) {
 					timeFilteredJourneys = append(timeFilteredJourneys, journey)
 				}
 			}
@@ -788,7 +762,6 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 		if err != nil || !arrival.After(departure) {
 			return nil, errSiriMany
 		}
-		day := SiriServiceDate(i.IdentifyingInformation["FramedVehicleJourneyDate"], i.CurrentTime)
 		match := uniqueSiriArrival(timeFilteredJourneys, originRef, destinationRef, day, departure, arrival)
 		if match == nil {
 			return nil, ErrSiriArrivalAmbiguous
@@ -799,7 +772,7 @@ func (i *SiriVM) narrowJourneys(journeys []*ctdf.Journey, includeAvailabilityCon
 
 // Resolve both clocks on the service date. A 00:10 and a 24:10 departure
 // have the same wall clock and may even have the same journey duration.
-func uniqueSiriArrival(journeys []*ctdf.Journey, origin, destination string, day, departure, arrival time.Time) *ctdf.Journey {
+func uniqueSiriArrival(journeys []*ctdf.Journey, origin, destination string, day ctdf.ServiceDate, departure, arrival time.Time) *ctdf.Journey {
 	departure = departure.Truncate(time.Minute)
 	arrival = arrival.Truncate(time.Minute)
 	var match *ctdf.Journey
@@ -808,7 +781,7 @@ func uniqueSiriArrival(journeys []*ctdf.Journey, origin, destination string, day
 		if err != nil {
 			return nil
 		}
-		serviceDate := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc)
+		serviceDate := day.Midnight(loc)
 		fromOrigin, matched, missingTime := false, false, false
 		ctdf.VisitScheduledLegs(journey, serviceDate, func(from, to *ctdf.JourneyCall, dep, arr time.Time) bool {
 			if from.Start {

@@ -193,8 +193,8 @@ func TestFareRailConditionsMarkMatchedMinimumFareRestriction(t *testing.T) {
 	journey := &ctdf.Journey{
 		DepartureTimezone: "UTC",
 		Calls: []ctdf.JourneyCall{
-			{StopRef: "from", Departure: departure},
-			{StopRef: "to", Arrival: departure.Add(time.Hour)},
+			{StopRef: "from", Departure: ctdf.ServiceTimeAt(departure.Clock())},
+			{StopRef: "to", Arrival: ctdf.ServiceTimeAt(departure.Add(time.Hour).Clock())},
 		},
 	}
 	item := ctdf.JourneyPlanRouteItem{

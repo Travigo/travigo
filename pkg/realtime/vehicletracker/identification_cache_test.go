@@ -187,7 +187,7 @@ func TestSiriArrivalTieDoesNotFallBackToGPS(t *testing.T) {
 		mt.Cleanup(func() { database.Instance = old })
 
 		operator := mt.Name() + time.Now().String()
-		departure := time.Date(0, 1, 1, 12, 35, 0, 0, time.UTC)
+		departure := ctdf.ServiceTimeAt(12, 35, 0)
 		trip := func(id string, minutes int) bson.D {
 			return bson.D{
 				{Key: "primaryidentifier", Value: id},
@@ -341,7 +341,7 @@ func TestMissRetryAndOwnershipExpiry(t *testing.T) {
 
 func TestTripDelayAndPositionEvidence(t *testing.T) {
 	date := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 23, 55, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(23, 55, 0)
 	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{{StopRef: "A", Start: true, Departure: clock}, {StopRef: "B", End: true, Arrival: clock.Add(10 * time.Minute)}}}
 	now := date.Add(24 * time.Hour)
 	zero := int32(0)
@@ -475,7 +475,7 @@ func TestGTFSUndatedRunThroughCache(t *testing.T) {
 		old := database.Instance
 		database.Instance = &database.MongoInstance{Database: mt.DB, Client: mt.Client}
 		defer func() { database.Instance = old }()
-		clock := time.Date(0, 1, 1, 23, 0, 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(23, 0, 0)
 		row := bson.D{
 			{Key: "primaryidentifier", Value: "night"},
 			{Key: "departuretimezone", Value: "America/New_York"},

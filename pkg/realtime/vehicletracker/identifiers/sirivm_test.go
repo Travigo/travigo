@@ -307,12 +307,12 @@ func TestSiriJourneyUsesDatedReferenceWithoutUndatedReference(t *testing.T) {
 
 func TestSiriIntermediateStopAndTimezoneDepartureMatching(t *testing.T) {
 	day := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	scheduled := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	scheduled := ctdf.ServiceTimeAt(10, 0, 0)
 	journey := &ctdf.Journey{
-		PrimaryIdentifier: "intermediate-run", DepartureTime: time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC),
+		PrimaryIdentifier: "intermediate-run", DepartureTime: ctdf.ServiceTimeAt(8, 0, 0),
 		DepartureTimezone: "Europe/London", Direction: "false",
 		Calls: []ctdf.JourneyCall{
-			{StopRef: "a", Start: true, Departure: time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)},
+			{StopRef: "a", Start: true, Departure: ctdf.ServiceTimeAt(8, 0, 0)},
 			{StopRef: "b", Arrival: scheduled.Add(20 * time.Minute), Departure: scheduled},
 			{StopRef: "c", End: true, Arrival: scheduled.Add(30 * time.Minute)},
 		},
@@ -328,7 +328,7 @@ func TestSiriIntermediateStopAndTimezoneDepartureMatching(t *testing.T) {
 	if got := exactSiriDepartureMatchAtStops(candidates, aimed, "outbound", "a", "c"); got != nil {
 		t.Fatalf("first-stop departure should not match intermediate aimed time: %q", got.PrimaryIdentifier)
 	}
-	if sameSiriScheduleMinute(scheduled, day.Add(10*time.Hour), journey.DepartureTimezone) {
+	if siriScheduleMatches(journey, ctdf.DateOf(day), day.Add(10*time.Hour), 0, scheduled) {
 		t.Fatal("10:00Z in July should not match a 10:00 London timetable departure")
 	}
 	if !journeyCallsConnect(journey, 1, "c") {
@@ -563,7 +563,7 @@ func TestSiriExactDepartureAcceptsOvernightClockAndRejectsAmbiguity(t *testing.T
 
 func TestSiriAimedArrivalBreaksOnlyExactDepartureTies(t *testing.T) {
 	// WMBL 94 has three active timetables for the 12:35 departure.
-	departure := time.Date(0, 1, 1, 12, 35, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(12, 35, 0)
 	trip := func(id string, minutes int) *ctdf.Journey {
 		return &ctdf.Journey{
 			PrimaryIdentifier: id, Direction: "0", DepartureTime: departure, DepartureTimezone: "Europe/London",
@@ -577,10 +577,10 @@ func TestSiriAimedArrivalBreaksOnlyExactDepartureTies(t *testing.T) {
 	tied := trip("tie", 49)
 	tied.DestinationDisplay = "other"
 	missing := trip("missing", 50)
-	missing.Calls[1].Arrival = time.Time{}
+	missing.Calls[1].Arrival = ctdf.ServiceTime{}
 	missingDeparture := trip("missing-departure", 49)
 	missingDeparture.Calls[0].Arrival = departure
-	missingDeparture.Calls[0].Departure = time.Time{}
+	missingDeparture.Calls[0].Departure = ctdf.ServiceTime{}
 	info := map[string]string{
 		"OriginRef": "a", "DestinationRef": "b", "DirectionRef": "outbound",
 		"OriginAimedDepartureTime": "2026-12-30T12:35:00Z", "FramedVehicleJourneyDate": "2026-12-30",
@@ -627,9 +627,9 @@ func TestSiriAimedArrivalBreaksOnlyExactDepartureTies(t *testing.T) {
 }
 
 func TestSiriAimedArrivalUsesConnectedCallsAndLocalTime(t *testing.T) {
-	dep := time.Date(0, 1, 1, 23, 45, 0, 0, time.UTC)
+	dep := ctdf.ServiceTimeAt(23, 45, 0)
 	arr := dep.Add(30 * time.Minute)
-	trip := func(id string, arrival time.Time) *ctdf.Journey {
+	trip := func(id string, arrival ctdf.ServiceTime) *ctdf.Journey {
 		return &ctdf.Journey{PrimaryIdentifier: id, DepartureTimezone: "Europe/London", Calls: []ctdf.JourneyCall{
 			{StopRef: "a", Start: true, Departure: dep},
 			{StopRef: "b", Arrival: arrival},
@@ -651,7 +651,7 @@ func TestSiriAimedArrivalUsesConnectedCallsAndLocalTime(t *testing.T) {
 
 func TestSiriArrivalRespectsFramedServiceDay(t *testing.T) {
 	trip := func(id string, hour, minutes int) *ctdf.Journey {
-		dep := time.Date(0, 1, 1, hour, 10, 0, 0, time.UTC)
+		dep := ctdf.ServiceTimeAt(hour, 10, 0)
 		return &ctdf.Journey{PrimaryIdentifier: id, DepartureTimezone: "Europe/London", DepartureTime: dep,
 			Calls: []ctdf.JourneyCall{
 				{StopRef: "a", Start: true, Departure: dep},
@@ -676,7 +676,7 @@ func TestSiriArrivalRespectsFramedServiceDay(t *testing.T) {
 func TestSiriAmbiguousJourneysDoNotTreatMissingTimeAsMidnight(t *testing.T) {
 	day := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	journey := func(id string, hour int) *ctdf.Journey {
-		departure := time.Date(0, time.January, 1, hour, 0, 0, 0, time.UTC)
+		departure := ctdf.ServiceTimeAt(hour, 0, 0)
 		arrival := departure.Add(20 * time.Minute)
 		return &ctdf.Journey{
 			PrimaryIdentifier: id,
@@ -710,7 +710,7 @@ func TestSiriAmbiguousJourneysDoNotTreatMissingTimeAsMidnight(t *testing.T) {
 }
 
 func TestSiriSingletonStopCandidateStillRequiresMatchingDeparture(t *testing.T) {
-	departure := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(10, 0, 0)
 	journey := &ctdf.Journey{
 		PrimaryIdentifier: "single-run",
 		DepartureTimezone: "UTC",
@@ -1010,7 +1010,7 @@ func TestSiriPackedCandidatesKeepDatedCallPaths(t *testing.T) {
 }
 
 func BenchmarkSiriStopDeparture(b *testing.B) {
-	clock := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(8, 0, 0)
 	calls := make([]ctdf.JourneyCall, 60)
 	for i := range calls {
 		calls[i] = ctdf.JourneyCall{StopRef: "intermediate", Arrival: clock, Departure: clock, Start: i == 0, End: i == len(calls)-1}
@@ -1029,7 +1029,7 @@ func BenchmarkSiriStopDeparture(b *testing.B) {
 				if name == "first" || row == nil {
 					row = &siriStopCandidate{timesBudget: siriStopCandidateCacheMaxBytes, Calls: bson.RawValue{Type: typ, Value: raw}}
 				}
-				if ok, err := row.matchesExactDeparture(clock, "UTC", "a", "b"); err != nil || !ok {
+				if ok, err := row.matchesExactDeparture(time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC), ctdf.ServiceDate{}, "a", "b"); err != nil || !ok {
 					b.Fatal(ok, err)
 				}
 			}
@@ -1049,7 +1049,7 @@ func TestSiriProjectionConcurrentPathDecode(t *testing.T) {
 			from, to string
 			want     bool
 		}{{"a", "b", true}, {"b", "a", false}, {"a", "c", false}} {
-			if ok, err := row.matchesExactDeparture(clock, "UTC", tc.from, tc.to); err != nil || ok != tc.want {
+			if ok, err := row.matchesExactDeparture(clock, ctdf.DateOf(clock), tc.from, tc.to); err != nil || ok != tc.want {
 				t.Errorf("%s to %s: %v %v", tc.from, tc.to, ok, err)
 			}
 		}
@@ -1088,7 +1088,7 @@ func TestSiriTimeProjectionRejectsInvalidCall(t *testing.T) {
 			t.Fatal(err)
 		}
 		row := &siriStopCandidate{Calls: bson.RawValue{Type: typ, Value: raw}}
-		if _, err := row.matchesExactDeparture(time.Now(), "UTC", "a", "b"); err == nil {
+		if _, err := row.matchesExactDeparture(time.Now(), ctdf.ServiceDate{}, "a", "b"); err == nil {
 			t.Errorf("accepted invalid call %#v", bad)
 		}
 	}
@@ -1123,4 +1123,23 @@ func TestBusySiriStopIntersectionIsDated(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSiriMatchesGTFSOnBothSidesOfLondonClockChange(t *testing.T) {
+	day := time.Date(2026, 10, 25, 0, 0, 0, 0, time.UTC)
+	candidates := siriJourneyCandidates{day: ctdf.DateOf(day)}
+	for hour, id := range []string{"first", "second"} {
+		candidates.available = append(candidates.available, &ctdf.Journey{
+			PrimaryIdentifier: id, DepartureTimezone: "Europe/London",
+			DataSource:    &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"},
+			DepartureTime: ctdf.ServiceTimeAt(hour, 30, 0),
+		})
+	}
+	for i, want := range candidates.available {
+		// Both instants read 01:30 on the station clock.
+		aimed := day.Add(time.Duration(i)*time.Hour + 30*time.Minute)
+		if got := exactSiriDepartureMatch(candidates, aimed, ""); got != want {
+			t.Fatalf("aimed %v matched %v, want %s", aimed, got, want.PrimaryIdentifier)
+		}
+	}
 }

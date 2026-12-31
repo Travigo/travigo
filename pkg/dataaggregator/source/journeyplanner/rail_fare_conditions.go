@@ -631,7 +631,7 @@ func fareTimeRestrictionMatches(catalogue *fareCatalogue, segment effectiveFareS
 		} else {
 			known = true
 		}
-		candidates := []time.Time{}
+		candidates := []ctdf.ServiceTime{}
 		switch restriction.Event {
 		case "A":
 			candidates = append(candidates, call.Arrival)
@@ -647,7 +647,7 @@ func fareTimeRestrictionMatches(catalogue *fareCatalogue, segment effectiveFareS
 			}
 			hasCandidateTime = true
 			timeFound = true
-			match, hasTime := fareClockWithin(candidate, journey.DepartureTimezone, restriction.TimeFrom, restriction.TimeTo)
+			match, hasTime := fareClockWithin(candidate, restriction.TimeFrom, restriction.TimeTo)
 			if !hasTime {
 				return false, false
 			}
@@ -706,14 +706,9 @@ func fareJourneyCallMatchesNLC(catalogue *fareCatalogue, call *ctdf.JourneyCall,
 	return slices.Contains(codes.nlc, strings.ToUpper(strings.TrimSpace(nlc))), true
 }
 
-func fareClockWithin(value time.Time, timezone string, from, to int) (bool, bool) {
+func fareClockWithin(value ctdf.ServiceTime, from, to int) (bool, bool) {
 	if value.IsZero() {
 		return false, false
-	}
-	if timezone != "" {
-		if location, err := time.LoadLocation(timezone); err == nil {
-			value = value.In(location)
-		}
 	}
 	minutes := value.Hour()*60 + value.Minute()
 	if from <= to {

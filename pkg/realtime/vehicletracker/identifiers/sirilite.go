@@ -155,7 +155,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 		query["calls.stopref"] = fmt.Sprintf("%s-stop-%s", linkedDataset, origin)
 	}
 	projection := bson.M{
-		"primaryidentifier": 1, "availability": 1, "departuretimezone": 1,
+		"primaryidentifier": 1, "availability": 1, "departuretimezone": 1, "datasource.originalformat": 1,
 		"calls.stopref": 1, "calls.arrival": 1, "calls.departure": 1,
 	}
 	const candidateLimit = 1000
@@ -186,12 +186,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 		if journey.Availability != nil && !journey.Availability.MatchDate(serviceDate) {
 			continue
 		}
-		location := departure.Location()
-		if journey.DepartureTimezone != "" {
-			if timezone, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-				location = timezone
-			}
-		}
+		aimed := siriAimedOffset(&journey, ctdf.DateOf(serviceDate), departure.Truncate(time.Second))
 		for _, call := range journey.Calls {
 			if origin := info["OriginRef"]; origin != "" && call.StopRef != fmt.Sprintf("%s-stop-%s", linkedDataset, origin) {
 				continue
@@ -203,7 +198,7 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 			if scheduledDeparture.IsZero() {
 				continue
 			}
-			difference := clockDifference(departure.In(location), scheduledDeparture.In(location))
+			difference := clockDifference(aimed, scheduledDeparture.Offset().Truncate(time.Second))
 			if difference > 2*time.Minute {
 				continue
 			}
@@ -223,17 +218,4 @@ func (r *SiriLite) identifyJourneyByServiceAndDeparture() (string, error) {
 		return "", errGTFSJourneyNotFound
 	}
 	return bestID, nil
-}
-
-func clockDifference(left, right time.Time) time.Duration {
-	leftSeconds := left.Hour()*3600 + left.Minute()*60 + left.Second()
-	rightSeconds := right.Hour()*3600 + right.Minute()*60 + right.Second()
-	difference := time.Duration(leftSeconds-rightSeconds) * time.Second
-	if difference < 0 {
-		difference = -difference
-	}
-	if difference > 12*time.Hour {
-		difference = 24*time.Hour - difference
-	}
-	return difference
 }

@@ -17,7 +17,7 @@ func TestGraphRealtimeRequiresMatchingServiceDateAndKeepsOvernightClock(t *testi
 	journey := &ctdf.Journey{DepartureTimezone: "Europe/London", Calls: ctdf.JourneyCallsFromLegs(
 		&ctdf.JourneyPathItem{OriginStopRef: "origin", DestinationStopRef: "dest"},
 	)}
-	live := &ctdf.RealtimeJourney{JourneyRunDate: date}
+	live := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(date)}
 	live.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "origin", DepartureTime: time.Date(0, 1, 2, 0, 30, 0, 0, time.UTC)})
 	live.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "dest", JourneyStopIndex: 1, ArrivalTime: time.Date(1, 1, 1, 0, 50, 0, 0, time.UTC)})
 	journey.RealtimeJourney = live
@@ -27,7 +27,7 @@ func TestGraphRealtimeRequiresMatchingServiceDateAndKeepsOvernightClock(t *testi
 	}
 	item := ctdf.JourneyPlanRouteItem{
 		Journey:     graphJourneyOnServiceDate(journey, "2026-12-15"),
-		ServiceDate: "2026-12-15", OriginStopRef: "origin", DestinationStopRef: "dest",
+		ServiceDate: ctdf.DateOf(date), OriginStopRef: "origin", DestinationStopRef: "dest",
 		StartTime: date.Add(24*time.Hour + 25*time.Minute), ArrivalTime: date.Add(24*time.Hour + 45*time.Minute),
 	}
 	if !applyRealtimeLegTimes(&item, 0, 1) {
@@ -36,7 +36,7 @@ func TestGraphRealtimeRequiresMatchingServiceDateAndKeepsOvernightClock(t *testi
 	if !item.StartTime.Equal(date.Add(24*time.Hour+30*time.Minute)) || !item.ArrivalTime.Equal(date.Add(24*time.Hour+50*time.Minute)) {
 		t.Fatalf("wrong overnight realtime times: %s to %s", item.StartTime, item.ArrivalTime)
 	}
-	live.JourneyRunDate = time.Time{}
+	live.JourneyRunDate = ctdf.ServiceDate{}
 	if graphJourneyOnServiceDate(journey, "2026-12-15").RealtimeJourney != nil {
 		t.Fatal("undated prediction should not attach to a dated trip")
 	}

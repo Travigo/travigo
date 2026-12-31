@@ -593,6 +593,8 @@ func TestGTFSRetainsUntimedServiceChanges(t *testing.T) {
 			}
 		} else if len(u.StopUpdates) != 1 || !u.StopUpdates[0].ExcludeForecast || u.StopUpdates[0].StopSequence != 7 || u.IdentifyingInformation[vehicletracker.GTFSSkippedKey(0)] != "true" {
 			t.Fatal(u)
+		} else if !u.StopUpdates[0].ArrivalTime.IsZero() || !u.StopUpdates[0].DepartureTime.IsZero() {
+			t.Fatal("untimed stop acquired a timestamp")
 		}
 	}
 }

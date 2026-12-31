@@ -220,7 +220,7 @@ func TestApplyRealtimeLegTimesDirectionalCancellationAllowsThroughRide(t *testin
 			{"b", "c", 1, 2, !tc.cancelDeparture},
 			{"a", "c", 0, 2, true},
 		} {
-			item := &ctdf.JourneyPlanRouteItem{Journey: journey, OriginStopRef: leg.from, DestinationStopRef: leg.to, ServiceDate: serviceDate.Format(ctdf.YearMonthDayFormat),
+			item := &ctdf.JourneyPlanRouteItem{Journey: journey, OriginStopRef: leg.from, DestinationStopRef: leg.to, ServiceDate: ctdf.DateOf(serviceDate),
 				StartTime: serviceDate.Add(10 * time.Hour), ArrivalTime: serviceDate.Add(11 * time.Hour)}
 			if got := applyRealtimeLegTimes(item, leg.start, leg.end); got != leg.want {
 				t.Errorf("arrivalCancelled=%v departureCancelled=%v: %s→%s accepted = %v, want %v", tc.cancelArrival, tc.cancelDeparture, leg.from, leg.to, got, leg.want)
@@ -289,9 +289,9 @@ func TestArrivalWalkOnlyAndSharedLabelBudget(t *testing.T) {
 }
 
 func TestMonitorKeepsCancelledArrivalDespiteLateDeparture(t *testing.T) {
-	at := time.Date(1, 1, 1, 10, 0, 0, 0, time.UTC)
+	at := ctdf.ServiceTimeAt(10, 0, 0)
 	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{OriginStopRef: "a", DestinationStopRef: "b", OriginDepartureTime: at, DestinationArrivalTime: at.Add(time.Minute)}), RealtimeJourney: &ctdf.RealtimeJourney{Stops: map[string]*ctdf.RealtimeJourneyStops{}}}
-	j.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", DepartureTime: at.Add(time.Hour)})
+	j.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", DepartureTime: time.Date(2026, 12, 23, 11, 0, 0, 0, time.UTC)})
 	j.RealtimeJourney.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalCancelled: true})
 	status, err := monitorLeg(j, ctdf.MonitorLeg{Origin: "a", Destination: "b", Alight: 1, ServiceDate: "2026-12-23"}, false)
 	if err != nil || !status.Cancelled {

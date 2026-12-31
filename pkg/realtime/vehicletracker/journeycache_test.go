@@ -237,7 +237,7 @@ func TestCompactJourneyCacheReusesEvictedSchedules(t *testing.T) {
 }
 
 func BenchmarkCompactJourneyRestore(b *testing.B) {
-	clock := time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(9, 0, 0)
 	journey := ctdf.Journey{PrimaryIdentifier: "bench", Calls: make([]ctdf.JourneyCall, 60)}
 	for i := range journey.Calls {
 		journey.Calls[i] = ctdf.JourneyCall{StopRef: strconv.Itoa(i), Start: i == 0, End: i == 59, Arrival: clock, Departure: clock, HasGTFSStopSequence: true, GTFSStopSequence: i + 1}
@@ -250,7 +250,7 @@ func BenchmarkCompactJourneyRestore(b *testing.B) {
 	cache.keepPackedLocked("bench", s2.Encode(nil, raw), len(journey.Calls))
 	b.ReportAllocs()
 	for b.Loop() {
-		entry, err := cache.getCachedTrackedJourney("bench", clock)
+		entry, err := cache.getCachedTrackedJourney("bench", time.Time{})
 		if err != nil || len(entry.Journey.Calls) != 60 {
 			b.Fatal(err)
 		}
@@ -261,7 +261,7 @@ func BenchmarkCompactJourneyRestore(b *testing.B) {
 }
 
 func TestPackedJourneyMatchesBSON(t *testing.T) {
-	clock := time.Date(0, 1, 1, 23, 55, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(23, 55, 0)
 	journey := ctdf.Journey{PrimaryIdentifier: "trip", DepartureTimezone: "Europe/London", OtherIdentifiers: map[string]string{"BlockNumber": "bus"}, Calls: []ctdf.JourneyCall{
 		{Start: true, StopRef: "A", Departure: clock, Outgoing: &ctdf.JourneyLeg{Distance: 432, TrackRef: "track", PassingPath: []string{"via"}, OriginFareLocationRef: "zone"}},
 		{StopRef: "B", Arrival: clock.Add(time.Hour), GTFSStopSequence: 42, HasGTFSStopSequence: true, Platform: "2", End: true},
@@ -315,7 +315,7 @@ func TestStopViewUpgradePreservesReadersAndExpiry(t *testing.T) {
 }
 
 func BenchmarkTrackedJourneyDecode(b *testing.B) {
-	clock := time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(9, 0, 0)
 	journey := ctdf.Journey{PrimaryIdentifier: "trip", Calls: make([]ctdf.JourneyCall, 60)}
 	for i := range journey.Calls {
 		journey.Calls[i] = ctdf.JourneyCall{StopRef: "stop-" + strconv.Itoa(i), Start: i == 0, End: i == 59, Arrival: clock, Departure: clock, Outgoing: &ctdf.JourneyLeg{TrackRef: "track", Distance: 50}}

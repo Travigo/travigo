@@ -77,49 +77,29 @@ var daysOfWeek = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"
 // per rule per journey during departure board generation (hundreds of thousands
 // of times, concurrently), and rule values repeat heavily, so caching the parse
 // avoids re-parsing the same date strings over and over.
-var parsedDateCache sync.Map // string -> time.Time
+var parsedDateCache sync.Map // string -> ServiceDate
 
-func parseYearMonthDay(value string) time.Time {
+func parseYearMonthDay(value string) ServiceDate {
 	if cached, ok := parsedDateCache.Load(value); ok {
-		return cached.(time.Time)
+		return cached.(ServiceDate)
 	}
 
-	parsed, _ := time.Parse(YearMonthDayFormat, value)
+	parsed, _ := ParseServiceDate(value)
 	parsedDateCache.Store(value, parsed)
 	return parsed
 }
 
-func datesMatch(a time.Time, b time.Time) bool {
-	return a.Year() == b.Year() && a.Month() == b.Month() && a.Day() == b.Day()
-}
-
 func checkRule(rule *AvailabilityRule, dateTime time.Time) bool {
-	dayOfWeek := daysOfWeek[dateTime.Weekday()]
-
 	switch rule.Type {
 	case AvailabilityDayOfWeek:
-		return rule.Value == dayOfWeek
+		return rule.Value == daysOfWeek[dateTime.Weekday()]
 	case AvailabilityDate:
-		ruleDateTime := parseYearMonthDay(rule.Value)
-		return datesMatch(ruleDateTime, dateTime)
+		return DateOf(dateTime) == parseYearMonthDay(rule.Value)
 	case AvailabilityDateRange:
-		splitDateRange := strings.Split(rule.Value, ":")
-
-		var startDate time.Time
-		if splitDateRange[0] == "" {
-			startDate = parseYearMonthDay("0-0-0")
-		} else {
-			startDate = parseYearMonthDay(splitDateRange[0])
-		}
-
-		var endDate time.Time
-		if splitDateRange[1] == "" {
-			endDate = parseYearMonthDay("3022-12-24")
-		} else {
-			endDate = parseYearMonthDay(splitDateRange[1])
-		}
-
-		return (dateTime.After(startDate) && dateTime.Before(endDate)) || datesMatch(startDate, dateTime) || datesMatch(endDate, dateTime)
+		start, end, ok := strings.Cut(rule.Value, ":")
+		day := DateOf(dateTime)
+		return ok && (start == "" || !day.Before(parseYearMonthDay(start))) &&
+			(end == "" || !parseYearMonthDay(end).Before(day))
 	case AvailabilityMatchAll:
 		return true
 	case "":

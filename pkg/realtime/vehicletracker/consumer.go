@@ -447,7 +447,7 @@ func (consumer *BatchConsumer) recordActualStopObservations(journeyID string, ev
 		PrimaryIdentifier: journeyID,
 		Journey:           cachedJourney.Journey,
 		Service:           cachedJourney.Journey.Service,
-		JourneyRunDate:    serviceDate,
+		JourneyRunDate:    ctdf.DateOf(serviceDate),
 	}
 	return queueActualStopObservations(context.Background(), actualJourney, cachedJourney.StopOccurrences,
 		event.VehicleLocationUpdate.ActualStopUpdates, event, currentTime)
@@ -966,7 +966,7 @@ func identifyGTFS(event *VehicleUpdateEvent, info map[string]string, m *identifi
 	id, err := r.IdentifyJourney()
 	if err == nil {
 		if !r.ServiceDate.IsZero() {
-			u.Timeframe = r.ServiceDate.Format(ctdf.YearMonthDayFormat)
+			u.Timeframe = r.ServiceDate.String()
 		}
 		if m != nil {
 			if m.undated || !r.ServiceDate.IsZero() {

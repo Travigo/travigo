@@ -104,7 +104,7 @@ func (a *TrustActivation) Process(stompClient *StompClient) {
 			DataSource: datasource,
 
 			Journey:        journey,
-			JourneyRunDate: journeyDate,
+			JourneyRunDate: ctdf.DateOf(journeyDate),
 			Service:        journey.Service,
 
 			Stops: map[string]*ctdf.RealtimeJourneyStops{},

@@ -19,7 +19,7 @@ var nottinghamJourneyRef = regexp.MustCompile(`^[0-9]+-(NT[A-Za-z0-9]+)-(Out|In)
 
 type bodsDeparture struct {
 	origin, destination, direction string
-	clock                          time.Time
+	clock                          ctdf.ServiceTime
 	brighton                       bool
 }
 
@@ -95,11 +95,11 @@ func parseBODSDeparture(s identifiers.SiriVM, day time.Time) (bodsDeparture, boo
 	default:
 		return dep, false
 	}
-	clock, err := time.Parse("1504", hhmm)
+	clock, err := ctdf.ParseClock("1504", hhmm)
 	if err != nil || len(hhmm) != 4 {
 		return dep, false
 	}
-	dep.clock = clock.AddDate(0, 0, offset)
+	dep.clock = clock.Add(time.Duration(offset) * 24 * time.Hour)
 	return dep, true
 }
 
@@ -121,7 +121,7 @@ func (d bodsDeparture) lookup(s identifiers.SiriVM, day time.Time) (*ctdf.Journe
 		query["originstoprefs"], query["destinationstoprefs"] = d.origin, d.destination
 	}
 	projection := bson.M{
-		"_id": 0, "primaryidentifier": 1, "availability": 1, "departuretimezone": 1, "trackref": 1,
+		"_id": 0, "primaryidentifier": 1, "availability": 1, "departuretimezone": 1, "trackref": 1, "datasource.originalformat": 1,
 		"calls.stopref": 1, "calls.start": 1, "calls.end": 1, "calls.arrival": 1, "calls.departure": 1, "calls.outgoing.trackref": 1,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

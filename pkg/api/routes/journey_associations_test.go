@@ -157,7 +157,7 @@ func TestJourneyWorkingRealtimeDetail(t *testing.T) {
 		}
 		now := time.Now()
 		departure := now.In(location).Truncate(time.Minute).Add(30 * time.Minute)
-		clock := time.Date(0, time.January, 1, departure.Hour(), departure.Minute(), 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(departure.Hour(), departure.Minute(), 0)
 		day := departure.Format(ctdf.YearMonthDayFormat)
 		matches := workingCalendar(departure.Weekday().String())
 		const source = "gb-rail-P57642:261214:P"
@@ -172,9 +172,9 @@ func TestJourneyWorkingRealtimeDetail(t *testing.T) {
 			{"live cancelled", "cancelled", func(rt *ctdf.RealtimeJourney) { rt.Cancelled = true; rt.ActivelyTracked = false }},
 			{"different day", "", func(rt *ctdf.RealtimeJourney) {
 				rt.Cancelled = true
-				rt.JourneyRunDate = rt.JourneyRunDate.AddDate(0, 0, -1)
+				rt.JourneyRunDate = ctdf.DateOf(departure.AddDate(0, 0, -1))
 			}},
-			{"undated", "", func(rt *ctdf.RealtimeJourney) { rt.JourneyRunDate = time.Time{} }},
+			{"undated", "", func(rt *ctdf.RealtimeJourney) { rt.JourneyRunDate = ctdf.ServiceDate{} }},
 			{"stale estimate", "", func(rt *ctdf.RealtimeJourney) { rt.ModificationDateTime = now.Add(-65 * time.Minute) }},
 			{"stale cancellation", "", func(rt *ctdf.RealtimeJourney) {
 				rt.Cancelled = true
@@ -183,7 +183,7 @@ func TestJourneyWorkingRealtimeDetail(t *testing.T) {
 			}},
 			{"dated cancellation alert", "cancelled", func(rt *ctdf.RealtimeJourney) {
 				rt.Cancelled = true
-				rt.JourneyRunDate = rt.JourneyRunDate.AddDate(0, 0, -1)
+				rt.JourneyRunDate = ctdf.DateOf(departure.AddDate(0, 0, -1))
 			}},
 			{"different date alert", "", nil},
 			{"missing origin update", "", func(rt *ctdf.RealtimeJourney) { delete(rt.Stops, "ely") }},
@@ -195,7 +195,7 @@ func TestJourneyWorkingRealtimeDetail(t *testing.T) {
 				if tc.change != nil {
 					rt := &ctdf.RealtimeJourney{
 						PrimaryIdentifier: "working", Journey: &ctdf.Journey{PrimaryIdentifier: target},
-						JourneyRunDate: departure, ActivelyTracked: true, ModificationDateTime: now,
+						JourneyRunDate: ctdf.DateOf(departure), ActivelyTracked: true, ModificationDateTime: now,
 						Stops: map[string]*ctdf.RealtimeJourneyStops{"ely": {StopRef: "ely", DepartureTime: departure.Add(8 * time.Minute), TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture}},
 					}
 					tc.change(rt)
@@ -274,7 +274,7 @@ func TestWorkingHistoricalCrossesMidnight(t *testing.T) {
 	working := datedWorking{date: "2026-12-15", schedule: &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "ely"}}}}
 	summary := &ctdf.JourneyWorkingSummary{ScheduledDeparture: &scheduled}
 	live := &ctdf.RealtimeJourney{
-		JourneyRunDate: scheduled, ModificationDateTime: now, ActivelyTracked: true,
+		JourneyRunDate: ctdf.DateOf(scheduled), ModificationDateTime: now, ActivelyTracked: true,
 		Stops: map[string]*ctdf.RealtimeJourneyStops{"ely": {StopRef: "ely", DepartureTime: actual, TimeType: ctdf.RealtimeJourneyStopTimeHistorical}},
 	}
 	workingRealtime(summary, working, live, now)

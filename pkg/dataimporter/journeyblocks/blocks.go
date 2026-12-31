@@ -17,7 +17,7 @@ import (
 type key struct{ operator, block string }
 type trip struct {
 	id             string
-	start, end     time.Time
+	start, end     ctdf.ServiceTime
 	calendar       *ctdf.Availability
 	previous, next string
 	seen           bool

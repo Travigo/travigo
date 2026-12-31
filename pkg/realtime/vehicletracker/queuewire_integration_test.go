@@ -45,8 +45,8 @@ func TestRealtimeQueueConsumesBinaryActualAndRejectsLegacyJSON(t *testing.T) {
 		date := now.Format("2006-01-02")
 		actual := time.Date(now.Year(), now.Month(), now.Day(), 12, 1, 0, 0, time.UTC)
 		journey := &ctdf.Journey{PrimaryIdentifier: "schedule-trip", ServiceRef: "service", DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{
-			{Start: true, StopRef: "origin", Departure: time.Date(0, 1, 1, 11, 50, 0, 0, time.UTC)},
-			{End: true, StopRef: "terminal", Arrival: time.Date(0, 1, 1, 12, 0, 0, 0, time.UTC)},
+			{Start: true, StopRef: "origin", Departure: ctdf.ServiceTimeAt(11, 50, 0)},
+			{End: true, StopRef: "terminal", Arrival: ctdf.ServiceTimeAt(12, 0, 0)},
 		}}
 		actualEvent := &VehicleUpdateEvent{
 			LocalID: "feed-trip", MessageType: VehicleUpdateEventTypeTrip, SourceType: "siri-lite",

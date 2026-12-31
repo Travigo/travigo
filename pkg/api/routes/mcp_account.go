@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/recover"
@@ -99,7 +98,7 @@ func compactSavedObjects(saved []*ctdf.SavedObject) []fiber.Map {
 					result["origin_stop_id"] = j.Calls[0].StopRef
 				}
 				if !j.DepartureTime.IsZero() {
-					result["departure"] = j.DepartureTime.Format(time.TimeOnly)
+					result["departure"] = j.DepartureTime.String()
 				}
 			}
 		}

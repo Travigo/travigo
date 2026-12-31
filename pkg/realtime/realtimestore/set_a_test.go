@@ -8,9 +8,9 @@ import (
 )
 
 func TestDelayPartialLegacyLoopStops(t *testing.T) {
-	scheduled := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	scheduled := ctdf.ServiceTimeAt(10, 0, 0)
 	run := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-	j := &ctdf.RealtimeJourney{JourneyRunDate: run, Journey: &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{
+	j := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(run), Journey: &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{
 		{OriginStopRef: "a", DestinationStopRef: "b", OriginDepartureTime: scheduled, DestinationArrivalTime: scheduled.Add(time.Minute)},
 		{OriginStopRef: "b", DestinationStopRef: "a", OriginDepartureTime: scheduled.Add(time.Minute), DestinationArrivalTime: scheduled.Add(2 * time.Minute)},
 	}...)}, Stops: map[string]*ctdf.RealtimeJourneyStops{"a": {DepartureTime: run.Add(10*time.Hour + 3*time.Minute)}}}
@@ -35,9 +35,9 @@ func TestDelayPartialLegacyLoopStops(t *testing.T) {
 func BenchmarkDelaySummaries(b *testing.B) {
 	for _, n := range []int{100, 1000} {
 		for _, sparse := range []bool{false, true} {
-			scheduled := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+			scheduled := ctdf.ServiceTimeAt(10, 0, 0)
 			run := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
-			j := &ctdf.RealtimeJourney{JourneyRunDate: run, Journey: &ctdf.Journey{}, Stops: map[string]*ctdf.RealtimeJourneyStops{}}
+			j := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(run), Journey: &ctdf.Journey{}, Stops: map[string]*ctdf.RealtimeJourneyStops{}}
 			for i := 0; i <= n; i++ {
 				clock := scheduled.Add(time.Duration(i) * time.Minute)
 				j.Journey.Calls = append(j.Journey.Calls, ctdf.JourneyCall{StopRef: fmt.Sprint(i), Arrival: clock, Departure: clock, Start: i == 0, End: i == n})
@@ -78,7 +78,7 @@ func baselineRealtimeJourneyDelay(realtimeJourney *ctdf.RealtimeJourney) (time.D
 		for _, candidate := range []struct {
 			stopRef   string
 			stopIndex int
-			scheduled time.Time
+			scheduled ctdf.ServiceTime
 			actual    time.Time
 		}{
 			{stopRef: path.OriginStopRef, stopIndex: pathIndex, scheduled: path.OriginDepartureTime, actual: realtimeStopDepartureTime(realtimeJourney, path.OriginStopRef, pathIndex)},
@@ -87,7 +87,7 @@ func baselineRealtimeJourneyDelay(realtimeJourney *ctdf.RealtimeJourney) (time.D
 			if candidate.actual.IsZero() || candidate.scheduled.IsZero() {
 				continue
 			}
-			scheduled := scheduledJourneyTime(realtimeJourney.JourneyRunDate, candidate.scheduled, candidate.actual.Location())
+			scheduled := realtimeJourney.JourneyRunDate.Resolve(candidate.scheduled, candidate.actual.Location(), ctdf.LocalClock)
 			delay := candidate.actual.Sub(scheduled)
 			if delay > maximumDelay {
 				maximumDelay, delayedStop = delay, candidate.stopRef

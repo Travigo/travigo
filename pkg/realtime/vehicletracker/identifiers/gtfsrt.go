@@ -25,7 +25,7 @@ const cyprusMotionSchedules = "cy-motion-*-gtfs-schedule"
 
 type GTFSRT struct {
 	ObservedAt             time.Time
-	ServiceDate            time.Time
+	ServiceDate            ctdf.ServiceDate
 	StopDependent          bool
 	StopIDs                []string
 	IdentifyingInformation map[string]string
@@ -188,7 +188,7 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 		civilDeparture := linkedDataset == cyprusMotionSchedules || linkedDataset == "es-emt-malaga-gtfs-schedule"
 		if civilDeparture && !date.IsZero() && len(rows) == 1 {
 			start := rows[0].DepartureTime
-			if start.Year() == 0 && start.YearDay() == 2 && start.Format(time.TimeOnly) == r.IdentifyingInformation["TripStartTime"] {
+			if start.Offset()/(24*time.Hour) == 1 && start.Add(-24*time.Hour).String() == r.IdentifyingInformation["TripStartTime"] {
 				serviceDate = date.AddDate(0, 0, -1)
 			}
 		}
@@ -209,11 +209,11 @@ func (r *GTFSRT) identifyJourney(queryStage telemetry.Stage) (string, error) {
 				}
 			}
 			if !serviceDate.Equal(date) {
-				r.ServiceDate = serviceDate
+				r.ServiceDate = ctdf.DateOf(serviceDate)
 			} else if inferDay {
 				for _, j := range candidates {
 					if j.PrimaryIdentifier == id {
-						r.ServiceDate = GTFSServiceDate(j, r.ObservedAt)
+						r.ServiceDate = ctdf.DateOf(GTFSServiceDate(j, r.ObservedAt))
 						break
 					}
 				}
@@ -250,7 +250,7 @@ func (r *GTFSRT) activeTrips(rows []ctdf.Journey, date time.Time) []*ctdf.Journe
 				exact = append(exact, j)
 			}
 			start := j.DepartureTime
-			if !start.IsZero() && start.Year() == 0 && fmt.Sprintf("%02d:%02d:%02d", 24*(start.YearDay()-1)+start.Hour(), start.Minute(), start.Second()) == info["TripStartTime"] {
+			if !start.IsZero() && start.String() == info["TripStartTime"] {
 				clock = append(clock, j)
 			}
 		}
@@ -364,12 +364,14 @@ func GTFSServiceDate(j *ctdf.Journey, observed time.Time) time.Time {
 	if err != nil || observed.IsZero() {
 		return time.Time{}
 	}
-	local := observed.In(loc)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
-	day := today
+	today := ctdf.DateOf(observed.In(loc))
+	day := today.Midnight(loc)
 	best := time.Duration(1<<63 - 1)
 	for _, offset := range []int{0, -1, 1} {
-		candidate := today.AddDate(0, 0, offset)
+		candidate := today.AddDays(offset).Midnight(loc)
+		if candidate.IsZero() {
+			continue
+		}
 		var start, end time.Time
 		for departure, arrival := range ctdf.ScheduledLegTimesOnServiceDate(j, candidate) {
 			if start.IsZero() {
@@ -394,7 +396,7 @@ func GTFSServiceDate(j *ctdf.Journey, observed time.Time) time.Time {
 	if j.Availability != nil && !j.Availability.MatchDate(day) {
 		return time.Time{}
 	}
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	return ctdf.DateOf(day).Midnight(time.UTC)
 }
 
 // Keep optional route and direction scoped even when only one is supplied.

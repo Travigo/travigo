@@ -27,8 +27,8 @@ func TestTfLRealtimeRespectsSelectedWindow(t *testing.T) {
 func TestTfLCancellationLookupGroupsByOperatingDate(t *testing.T) {
 	date := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	journeys := []ctdf.RealtimeJourney{
-		{Journey: &ctdf.Journey{PrimaryIdentifier: "first"}, JourneyRunDate: date},
-		{Journey: &ctdf.Journey{PrimaryIdentifier: "second"}, JourneyRunDate: date.AddDate(0, 0, 1)},
+		{Journey: &ctdf.Journey{PrimaryIdentifier: "first"}, JourneyRunDate: ctdf.DateOf(date)},
+		{Journey: &ctdf.Journey{PrimaryIdentifier: "second"}, JourneyRunDate: ctdf.DateOf(date.AddDate(0, 0, 1))},
 		{Journey: &ctdf.Journey{PrimaryIdentifier: "unknown"}},
 	}
 	want := map[string][]string{"2026-11-03": {"first"}, "2026-11-04": {"second"}}
@@ -109,13 +109,13 @@ func TestTfLArrivalBackfillMatchesApproachAndRepeatedStop(t *testing.T) {
 	keep := tflBackfillFilter([]*ctdf.DepartureBoard{eastbound}, paths, stopIDs, ctdf.BoardTypeArrival, nil, nil, nil)
 	entry := &ctdf.DepartureBoard{
 		Time: now, Type: ctdf.DepartureBoardRecordTypeScheduled,
-		ServiceDate: now.Format(ctdf.YearMonthDayFormat), Journey: journey,
+		ServiceDate: ctdf.DateOf(now), Journey: journey,
 	}
-	entry.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(journey.PrimaryIdentifier, entry.ServiceDate, 1, ctdf.BoardTypeArrival)
+	entry.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(journey.PrimaryIdentifier, entry.ServiceDate.String(), 1, ctdf.BoardTypeArrival)
 	if !keep(entry) {
 		t.Error("the first visit approaches from the west and should retain its timetable")
 	}
-	entry.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(journey.PrimaryIdentifier, entry.ServiceDate, 4, ctdf.BoardTypeArrival)
+	entry.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(journey.PrimaryIdentifier, entry.ServiceDate.String(), 4, ctdf.BoardTypeArrival)
 	if keep(entry) {
 		t.Error("the second visit approaches from the east and should use the live cutoff")
 	}

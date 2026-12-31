@@ -8,13 +8,13 @@ import (
 )
 
 func predictionFixture(n int) *ctdf.RealtimeJourney {
-	base := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
-	j := &ctdf.RealtimeJourney{Journey: &ctdf.Journey{}, Stops: map[string]*ctdf.RealtimeJourneyStops{}}
+	base := ctdf.ServiceTimeAt(10, 0, 0)
+	j := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(time.Now()), Journey: &ctdf.Journey{}, Stops: map[string]*ctdf.RealtimeJourneyStops{}}
 	for i := 0; i <= n; i++ {
 		clock := base.Add(time.Duration(i) * time.Minute)
 		j.Journey.Calls = append(j.Journey.Calls, ctdf.JourneyCall{StopRef: fmt.Sprint(i % 5), Arrival: clock, Departure: clock, Start: i == 0, End: i == n})
 	}
-	for _, s := range estimateFutureStops(j.Journey, 0, 0) {
+	for _, s := range estimateFutureStops(j, 0, 0, time.UTC) {
 		j.Stops[ctdf.RealtimeJourneyStopKey(s.StopRef, s.JourneyStopIndex)] = s
 	}
 	return j
@@ -71,7 +71,7 @@ func BenchmarkUnchangedPredictions(b *testing.B) {
 		b.Run(fmt.Sprintf("%d/before", n), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				benchmarkPredictionSink = estimateFutureStops(j.Journey, 0, 0)
+				benchmarkPredictionSink = estimateFutureStops(j, 0, 0, time.UTC)
 			}
 		})
 		b.Run(fmt.Sprintf("%d/after", n), func(b *testing.B) {

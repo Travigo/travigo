@@ -16,8 +16,8 @@ func TestPerformanceEvidence(t *testing.T) {
 	now := time.Date(2026, 7, 1, 11, 5, 0, 0, time.UTC)
 	point := ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
 	j := &ctdf.Journey{PrimaryIdentifier: "trip", ServiceRef: "route", DepartureTimezone: "Europe/London", Calls: []ctdf.JourneyCall{
-		{Start: true, StopRef: "a", Departure: time.Date(0, 1, 1, 12, 0, 0, 0, time.UTC)},
-		{End: true, StopRef: "b", Stop: &ctdf.Stop{Location: &point}, Arrival: time.Date(0, 1, 1, 12, 10, 0, 0, time.UTC), HasGTFSStopSequence: true, GTFSStopSequence: 12},
+		{Start: true, StopRef: "a", Departure: ctdf.ServiceTimeAt(12, 0, 0)},
+		{End: true, StopRef: "b", Stop: &ctdf.Stop{Location: &point}, Arrival: ctdf.ServiceTimeAt(12, 10, 0), HasGTFSStopSequence: true, GTFSStopSequence: 12},
 	}}
 	cached := &cachedTrackedJourney{Journey: j, journeyID: "trip", StopKeys: journeyDestinationKeys(j), StopOccurrences: journeyStopOccurrences(j), GTFSStopSequences: journeyGTFSStopSequences(j), matching: journeyView{journey: j, expires: time.Now().Add(time.Hour)}}
 	consumer := &BatchConsumer{trackedJourneyCache: &trackedJourneyCache{journeyCache: map[string]*cachedTrackedJourney{"trip": cached}}}
@@ -69,7 +69,7 @@ func TestArrivalDoesNotLoadGeometry(t *testing.T) {
 	setupIdentificationTestRedis(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	point := ctdf.Location{Type: "Point", Coordinates: []float64{0.005, 51}}
-	clock := time.Date(0, 1, 1, now.Hour(), now.Minute(), now.Second(), 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(now.Hour(), now.Minute(), now.Second())
 	j := &ctdf.Journey{PrimaryIdentifier: "bus", ServiceRef: "route", DepartureTimezone: "UTC", TrackRef: "not-loaded", Calls: []ctdf.JourneyCall{
 		{Start: true, StopRef: "A", Departure: clock.Add(-time.Minute)}, {End: true, StopRef: "B", Stop: &ctdf.Stop{Location: &point}, Arrival: clock},
 	}}

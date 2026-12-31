@@ -108,7 +108,7 @@ func subwayPathJourney(id, trip string) bson.D {
 func TestRegionalTripResolution(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	trip := func(id, via, day string, delay int) bson.D {
-		clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(10, 0, 0)
 		return append(subwayJourney(id, day, false), bson.E{Key: "calls", Value: bson.A{
 			bson.M{"start": true, "stopref": "A", "departure": clock},
 			bson.M{"stopref": via, "arrival": clock.Add(time.Duration(10+delay) * time.Minute)},
@@ -159,8 +159,22 @@ func TestTripCalendarAndFrequency(t *testing.T) {
 	}
 }
 
+func TestGTFSServiceDateAfterSkippedMidnight(t *testing.T) {
+	// At 01:15 on the 7th, the trip belongs to the 6th, which had no midnight.
+	j := &ctdf.Journey{
+		DataSource:        &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"},
+		DepartureTimezone: "America/Santiago",
+		Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-09-06"}}},
+		Calls:             []ctdf.JourneyCall{{Departure: ctdf.ServiceTimeAt(25, 0, 0)}, {Arrival: ctdf.ServiceTimeAt(25, 30, 0)}},
+	}
+	observed := time.Date(2026, 9, 7, 4, 15, 0, 0, time.UTC)
+	if got := GTFSServiceDate(j, observed); got.Format(time.DateOnly) != "2026-09-06" {
+		t.Fatalf("service date = %v", got)
+	}
+}
+
 func TestRegionalSiriAndGTFSAgree(t *testing.T) {
-	clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(10, 0, 0)
 	row := func(id string) *ctdf.Journey {
 		return &ctdf.Journey{
 			PrimaryIdentifier: id, ServiceRef: id + "-route", OperatorRef: "op",

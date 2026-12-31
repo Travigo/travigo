@@ -142,7 +142,7 @@ func TestRealtimeOnlySkipsOuterHydrationButKeepsNestedTracks(t *testing.T) {
 				bson.D{{Key: "stopref", Value: "unused-destination"}, {Key: "end", Value: true}},
 			}}})
 			reply(mt, "journey_tracks", bson.D{{Key: "primaryidentifier", Value: "track"}, {Key: "track", Value: bson.A{bson.D{{Key: "type", Value: "Point"}, {Key: "coordinates", Value: bson.A{1.0, 52.0}}}}}})
-			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", JourneyRunDate: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), Cancelled: true, Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
+			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", JourneyRunDate: ctdf.DateOf(time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)), Cancelled: true, Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
 			server.Set("realtime-journey:mapping:travigo-journeyid:journey", "rt")
 			server.Set("realtime-journey:details/rt", string(payload))
 			mt.ClearEvents()

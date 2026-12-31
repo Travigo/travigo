@@ -30,7 +30,7 @@ func TestFindCurrentForSkyssJourneyOnOperatingDate(t *testing.T) {
 		date := base.AddDate(0, 0, i)
 		live := &ctdf.RealtimeJourney{
 			PrimaryIdentifier: fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, date.Format(ctdf.YearMonthDayFormat), id),
-			JourneyRunDate:    date, Journey: journey, Cancelled: i == 0, ModificationDateTime: now,
+			JourneyRunDate:    ctdf.DateOf(date), Journey: journey, Cancelled: i == 0, ModificationDateTime: now,
 		}
 		if err := SaveRealtimeJourney(ctx, live); err != nil {
 			t.Fatal(err)
@@ -46,7 +46,7 @@ func TestFindCurrentForSkyssJourneyOnOperatingDate(t *testing.T) {
 			if live != nil {
 				t.Fatalf("missing date substituted another day's run: %+v", live)
 			}
-		} else if live == nil || live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date.Format(ctdf.YearMonthDayFormat) || live.Cancelled != (i == 0) {
+		} else if live == nil || live.JourneyRunDate.String() != date.Format(ctdf.YearMonthDayFormat) || live.Cancelled != (i == 0) {
 			t.Fatalf("incorrect result for %s: %+v", date, live)
 		}
 	}

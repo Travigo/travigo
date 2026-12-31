@@ -1267,10 +1267,10 @@ func (d *graphData) compactStringsLocked(keepDays map[dayKey]bool) []stringID {
 }
 
 func rollingDates(now time.Time, behind int, ahead int) []time.Time {
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := ctdf.DateOf(now)
 	dates := make([]time.Time, 0, behind+ahead+1)
 	for offset := -behind; offset <= ahead; offset++ {
-		dates = append(dates, start.AddDate(0, 0, offset))
+		dates = append(dates, today.AddDays(offset).Midnight(now.Location()))
 	}
 	return dates
 }
@@ -1284,18 +1284,18 @@ func dayKeyDate(value dayKey, location *time.Location) time.Time {
 	year := n / 10000
 	month := time.Month((n / 100) % 100)
 	day := n % 100
-	return time.Date(year, month, day, 0, 0, 0, 0, location)
+	date := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	if location == time.UTC {
+		return date
+	}
+	return ctdf.DateOf(date).Midnight(location)
 }
 
-func serviceSeconds(value time.Time) int32 {
+func serviceSeconds(value ctdf.ServiceTime) int32 {
 	if value.IsZero() {
 		return -1 << 31
 	}
-	if value.Year() > 1 {
-		return int32(value.Hour()*3600 + value.Minute()*60 + value.Second())
-	}
-	start := time.Date(value.Year(), time.January, 1, 0, 0, 0, 0, value.Location())
-	return int32(value.Sub(start) / time.Second)
+	return int32(value.Offset() / time.Second)
 }
 
 const serviceDaySeconds = 24 * 60 * 60
@@ -1313,8 +1313,11 @@ func orderedPathTimes(departure, arrival, previous int32, havePrevious bool) pat
 	return pathTimeRecord{OriginDeparture: departure, DestinationArrival: arrival}
 }
 
-func serviceTime(seconds int32) time.Time {
-	return time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second)
+func serviceTime(seconds int32) ctdf.ServiceTime {
+	if seconds == -1<<31 {
+		return ctdf.ServiceTime{}
+	}
+	return ctdf.NewServiceTime(time.Duration(seconds) * time.Second)
 }
 
 const (
@@ -1618,6 +1621,7 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 			DepartureTimezone:  d.intern(journey.DepartureTimezone),
 			DestinationDisplay: d.intern(journey.DestinationDisplay),
 			DepartureSeconds:   serviceSeconds(journey.DepartureTime),
+			InitialArrival:     serviceSeconds(firstOrigin.Arrival),
 			PathStart:          uint32(len(d.PathTimes)),
 			PathCount:          uint32(legCount),
 			ReplacementStart:   uint32(len(d.Replacements)),
@@ -1626,15 +1630,9 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 		if journey.DepartureTime.IsZero() {
 			record.DepartureSeconds = serviceSeconds(firstOrigin.Departure)
 		}
-		if firstOrigin != nil {
-			record.InitialArrival = serviceSeconds(firstOrigin.Arrival)
-			if firstOrigin.Arrival.IsZero() {
-				record.InitialArrival = serviceSeconds(firstOrigin.Departure)
-			}
-		}
 		if journey.DataSource != nil {
 			record.DatasetID = d.intern(journey.DataSource.DatasetID)
-			if journey.DataSource.OriginalFormat == "gtfs-schedule" {
+			if journey.ClockConvention() == ctdf.GTFSClock {
 				record.Flags |= journeyUsesGTFSClock
 			}
 		}
@@ -1675,7 +1673,7 @@ func (d *graphData) addJourneyLocked(day dayKey, journey *ctdf.Journey) bool {
 	// Existing journeys from a legacy checkpoint acquire their source clock
 	// semantics when the rolling scan encounters them again.
 	if exists && d.Journeys[id].Flags&journeyUsesGTFSClock == 0 &&
-		journey.DataSource != nil && journey.DataSource.OriginalFormat == "gtfs-schedule" {
+		journey.ClockConvention() == ctdf.GTFSClock {
 		word := int(id) / 64
 		if word >= len(d.pendingGTFSClocks) {
 			d.pendingGTFSClocks = append(d.pendingGTFSClocks, make([]uint64, word+1-len(d.pendingGTFSClocks))...)
@@ -1884,7 +1882,10 @@ func filterJourneyWindow(journeys []*ctdf.Journey, stopRefs []string, serviceDat
 		}
 		var earliest int32
 		matched := false
-		for origin, _ := range journey.LegCalls() {
+		var previous ctdf.ServiceTime
+		for origin, destination := range journey.LegCalls() {
+			departure := origin.Departure.AfterRollover(previous)
+			previous = destination.Arrival.AfterRollover(departure)
 			if _, exists := requested[origin.StopRef]; !exists {
 				continue
 			}
@@ -1893,7 +1894,7 @@ func filterJourneyWindow(journeys []*ctdf.Journey, stopRefs []string, serviceDat
 			}
 			// Keep cold-fill eligibility aligned with the stored departure index
 			// before applying the candidate limit.
-			departureSeconds := serviceSeconds(origin.Departure)
+			departureSeconds := serviceSeconds(departure)
 			if hasThreshold && departureSeconds < threshold {
 				continue
 			}
@@ -1925,20 +1926,22 @@ func filterJourneyWindow(journeys []*ctdf.Journey, stopRefs []string, serviceDat
 	return filtered
 }
 
+func civilServiceSeconds(day dayKey, local time.Time) int32 {
+	// Compare calendar days without including a change in UTC offset.
+	civil := time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), local.Second(), 0, time.UTC)
+	return int32(civil.Sub(dayKeyDate(day, time.UTC)) / time.Second)
+}
+
 func serviceWindowThreshold(serviceDate time.Time, notBefore time.Time) (int32, bool) {
 	if notBefore.IsZero() {
 		return 0, false
 	}
-	location := notBefore.Location()
-	// GTFS service times are measured from local noon minus 12 elapsed hours.
-	// On DST transition days this differs from midnight and keeps this threshold
-	// consistent with the service times used to generate board entries.
-	start := time.Date(serviceDate.Year(), serviceDate.Month(), serviceDate.Day(), 12, 0, 0, 0, location).Add(-12 * time.Hour)
-	seconds := int64(notBefore.Sub(start) / time.Second)
-	if seconds < 0 {
-		seconds = 0
-	}
-	return int32(seconds), true
+	// The board index mixes provider clocks. Use the earlier threshold so
+	// neither convention loses calls before the board checks dated instants.
+	start := ctdf.DateOf(serviceDate).Resolve(ctdf.NewServiceTime(0), notBefore.Location(), ctdf.GTFSClock)
+	elapsed := int32(notBefore.Sub(start) / time.Second)
+	wall := civilServiceSeconds(makeDayKey(serviceDate), notBefore)
+	return max(0, min(elapsed, wall)), true
 }
 
 func (d *graphData) materializeJourney(id journeyID) *ctdf.Journey {
@@ -1962,8 +1965,11 @@ func (d *graphData) materializeJourney(id journeyID) *ctdf.Journey {
 	if blockNumber := d.stringValue(record.BlockNumber); blockNumber != "" {
 		journey.OtherIdentifiers = map[string]string{"BlockNumber": blockNumber}
 	}
-	if datasetID := d.stringValue(record.DatasetID); datasetID != "" {
+	if datasetID := d.stringValue(record.DatasetID); datasetID != "" || record.Flags&journeyUsesGTFSClock != 0 {
 		journey.DataSource = &ctdf.DataSourceReference{DatasetID: datasetID}
+		if record.Flags&journeyUsesGTFSClock != 0 {
+			journey.DataSource.OriginalFormat = "gtfs-schedule"
+		}
 	}
 	if record.Flags&1 != 0 {
 		journey.DetailedRailInformation = &ctdf.JourneyDetailedRail{ReplacementBus: true}
@@ -1983,12 +1989,12 @@ func (d *graphData) materializeJourney(id journeyID) *ctdf.Journey {
 			if len(journey.Calls) > 0 {
 				journey.Calls[len(journey.Calls)-1].End = true
 			}
-			originArrival := times.OriginDeparture
+			var originArrival ctdf.ServiceTime
 			if index == 0 {
-				originArrival = record.InitialArrival
+				originArrival = serviceTime(record.InitialArrival)
 			}
 			journey.Calls = append(journey.Calls, ctdf.JourneyCall{
-				StopRef: originRef, Start: true, Arrival: serviceTime(originArrival),
+				StopRef: originRef, Start: true, Arrival: originArrival,
 			})
 			origin = &journey.Calls[len(journey.Calls)-1]
 		}

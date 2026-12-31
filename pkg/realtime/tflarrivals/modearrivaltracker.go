@@ -311,7 +311,7 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 				DepartureTimezone: "Europe/London",
 			},
 			Service:        line.Service,
-			JourneyRunDate: journeyDate,
+			JourneyRunDate: ctdf.DateOf(journeyDate),
 
 			Stops: map[string]*ctdf.RealtimeJourneyStops{},
 		}
@@ -328,7 +328,7 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 		// TfL can reuse the runtime key for another trip with the same
 		// vehicle and destination. Its arrival feed has no service date.
 		if realtimeJourney.SourceTripID != "" && realtimeJourney.SourceTripID != tripID {
-			realtimeJourney.JourneyRunDate = now.In(validatedStopTimezone("Europe/London"))
+			realtimeJourney.JourneyRunDate = ctdf.DateOf(now.In(validatedStopTimezone("Europe/London")))
 			if l.Mode.ModeID == "bus" {
 				// Keep the vehicle and its enrichment, but never reconcile a new
 				// trip's predictions with the previous trip's stops.
@@ -533,7 +533,6 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 	// Work out what the departed & next stops are
 	// We find the first stop with an estimate instead of historical value and then base the departed/origin stops
 	// on the journey path item right before that one
-	// Also set the stop arrival times to be the same as the estimates
 	realtimeJourney.DepartedStopRef = ""
 	for i, item := range vehicleJourneyPath {
 		realtimeStop := realtimeJourney.RealtimeStop(item.OriginStopRef, i)
@@ -546,9 +545,6 @@ func (l *ModeArrivalTracker) tryParseGroupedArrivals(realtimeJourneyID string, p
 		}
 
 		if realtimeStop != nil {
-			item.OriginArrivalTime = realtimeStop.ArrivalTime
-			item.OriginDepartureTime = realtimeStop.DepartureTime
-
 			if realtimeJourney.DepartedStopRef == "" && realtimeStop.TimeType == ctdf.RealtimeJourneyStopTimeEstimatedFuture {
 				realtimeJourney.DepartedStopRef = referenceItem.OriginStopRef
 				realtimeJourney.DepartedStop = referenceItem.OriginStop

@@ -19,7 +19,7 @@ func TestNottinghamBODSDeparture(t *testing.T) {
 	}
 	s := identifiers.SiriVM{SourceDataset: "gb-dft-bods-sirivm-all", CurrentTime: day.Add(13 * time.Hour), IdentifyingInformation: info}
 	dep, ok := parseBODSDeparture(s, day)
-	if !ok || dep.origin != "gb-atco-3390B2" || dep.destination != "gb-atco-260007454" || dep.direction != "0" || !dep.clock.Equal(time.Date(0, 1, 1, 12, 20, 0, 0, time.UTC)) {
+	if !ok || dep.origin != "gb-atco-3390B2" || dep.destination != "gb-atco-260007454" || dep.direction != "0" || !dep.clock.Equal(ctdf.ServiceTimeAt(12, 20, 0)) {
 		t.Fatalf("unexpected Nottingham departure %+v", dep)
 	}
 	for k, v := range map[string]string{
@@ -36,7 +36,7 @@ func TestNottinghamBODSDeparture(t *testing.T) {
 	}
 	next := strings.Replace(ref, "30T12:20", "31T00:02", 1)
 	info["VehicleJourneyRef"], info["DatedVehicleJourneyRef"] = next, next
-	if d, ok := parseBODSDeparture(s, day); !ok || !d.clock.Equal(time.Date(0, 1, 2, 0, 2, 0, 0, time.UTC)) {
+	if d, ok := parseBODSDeparture(s, day); !ok || !d.clock.Equal(ctdf.ServiceTimeAt(24, 2, 0)) {
 		t.Fatalf("lost next-day offset %+v", d)
 	}
 }
@@ -51,7 +51,7 @@ func TestBrightonBODSDeparture(t *testing.T) {
 	observed := day.Add(13 * time.Hour)
 	s := identifiers.SiriVM{SourceDataset: "gb-dft-bods-sirivm-all", CurrentTime: observed, IdentifyingInformation: info}
 	dep, ok := parseBODSDeparture(s, day)
-	if !ok || !dep.clock.Equal(time.Date(0, 1, 1, 12, 53, 0, 0, time.UTC)) {
+	if !ok || !dep.clock.Equal(ctdf.ServiceTimeAt(12, 53, 0)) {
 		t.Fatal("missing ticket machine departure")
 	}
 	for _, code := range []string{"", "053", "2401", "1260", "VJ12"} {

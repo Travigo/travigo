@@ -58,7 +58,7 @@ func TestReturnDirectionAndValidity(t *testing.T) {
 	out, c := pricingTrip("A", "B")
 	back, _ := pricingTrip("B", "A")
 	back.RouteItems[0].StartTime = pricingTime.Add(5 * time.Hour)
-	back.RouteItems[0].Journey.Calls[0].Departure = back.RouteItems[0].StartTime
+	back.RouteItems[0].Journey.Calls[0].Departure = ctdf.ServiceTimeAt(back.RouteItems[0].StartTime.Clock())
 	catalogues := map[string]*fareCatalogue{"schedule": c}
 	pricingTicket(c, "out", "A", "B", 500, ctdf.FareProductTypeSingleRide)
 	pricingTicket(c, "back", "B", "A", 500, ctdf.FareProductTypeSingleRide)
@@ -169,7 +169,7 @@ func TestReturnRailcardMinimumOnOneDirection(t *testing.T) {
 	out, c := pricingTrip("A", "B")
 	back, _ := pricingTrip("B", "A")
 	back.RouteItems[0].StartTime = pricingTime.Add(5 * time.Hour)
-	back.RouteItems[0].Journey.Calls[0].Departure = back.RouteItems[0].StartTime
+	back.RouteItems[0].Journey.Calls[0].Departure = ctdf.ServiceTimeAt(back.RouteItems[0].StartTime.Clock())
 	addDayReturn(c, "A", "B", 10000)
 	c.products["SDR"].RailTicket.DiscountCategory = "02"
 	c.railStatusDiscounts = []ctdf.FareRailStatusDiscount{{StatusCode: "003", DiscountCategory: "02", Indicator: "0", PercentageTenths: 300, ClassMarkers: "YYYY"}}

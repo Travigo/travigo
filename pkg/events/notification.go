@@ -136,8 +136,9 @@ func notificationTargetURL(e *ctdf.Event, notificationMatcher ctdf.UserNotificat
 
 	path := "/journeys/" + notificationPathIdentifier(journeyIdentifier)
 	if runDate, _ := journeyBody["JourneyRunDate"].(string); runDate != "" {
-		if parsed, err := time.Parse(time.RFC3339, runDate); err == nil {
-			path += "?date=" + url.QueryEscape(parsed.Format("2006-01-02"))
+		var parsed ctdf.ServiceDate
+		if err := parsed.UnmarshalText([]byte(runDate)); err == nil && !parsed.IsZero() {
+			path += "?date=" + url.QueryEscape(parsed.String())
 		}
 	}
 
@@ -265,8 +266,9 @@ func GetNotificationData(e *ctdf.Event, notificationMatcher ctdf.UserNotificatio
 		departureTime, _ := time.Parse(time.RFC3339, journey["DepartureTime"].(string))
 		departureTimeText := departureTime.Format("15:04")
 
-		journeyRunDate, _ := time.Parse(time.RFC3339, eventBody["JourneyRunDate"].(string))
-		journeyRunDateText := journeyRunDate.Format("02/01")
+		var journeyRunDate ctdf.ServiceDate
+		_ = journeyRunDate.UnmarshalText([]byte(eventBody["JourneyRunDate"].(string)))
+		journeyRunDateText := journeyRunDate.Midnight(time.UTC).Format("02/01")
 
 		origin := journeyOriginReference(journey)
 

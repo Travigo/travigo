@@ -292,8 +292,8 @@ func stopProjectionCacheLenForTest() int {
 
 func TestServiceTimeOnDateRetainsServiceDayOffset(t *testing.T) {
 	serviceDate := time.Date(2026, time.July, 10, 0, 0, 0, 0, time.UTC)
-	encoded := time.Date(0, time.January, 2, 1, 30, 0, 0, time.UTC)
-	got := serviceTimeOnDate(serviceDate, encoded, time.UTC)
+	encoded := ctdf.ServiceTimeAt(25, 30, 0)
+	got := ctdf.DateOf(serviceDate).Resolve(encoded, time.UTC, ctdf.GTFSClock)
 	want := time.Date(2026, time.July, 11, 1, 30, 0, 0, time.UTC)
 	if !got.Equal(want) {
 		t.Fatalf("got %s, want %s", got, want)
@@ -306,24 +306,25 @@ func TestServiceTimeOnDateUsesClockChangeServiceOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	date := time.Date(2026, 3, 29, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(8, 0, 0)
 	want := time.Date(2026, 3, 29, 8, 0, 0, 0, location)
-	if got := serviceTimeOnDate(date, clock, location); !got.Equal(want) {
+	if got := ctdf.DateOf(date).Resolve(clock, location, ctdf.GTFSClock); !got.Equal(want) {
 		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 
 func TestEstimateFutureStopsAbsorbsDelayDuringScheduledDwell(t *testing.T) {
 	base := time.Date(2026, time.July, 21, 10, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(10, 0, 0)
 	paths := []*ctdf.JourneyPathItem{
-		{DestinationStopRef: "timed-stop", DestinationArrivalTime: base.Add(5 * time.Minute)},
+		{DestinationStopRef: "timed-stop", DestinationArrivalTime: clock.Add(5 * time.Minute)},
 		{
 			OriginStopRef:          "timed-stop",
-			OriginDepartureTime:    base.Add(7 * time.Minute),
+			OriginDepartureTime:    clock.Add(7 * time.Minute),
 			DestinationStopRef:     "downstream-stop",
-			DestinationArrivalTime: base.Add(12 * time.Minute),
+			DestinationArrivalTime: clock.Add(12 * time.Minute),
 		},
-		{OriginStopRef: "downstream-stop", OriginDepartureTime: base.Add(12 * time.Minute), DestinationStopRef: "terminus", DestinationArrivalTime: base.Add(18 * time.Minute)},
+		{OriginStopRef: "downstream-stop", OriginDepartureTime: clock.Add(12 * time.Minute), DestinationStopRef: "terminus", DestinationArrivalTime: clock.Add(18 * time.Minute)},
 	}
 
 	tests := []struct {
@@ -351,7 +352,7 @@ func TestEstimateFutureStopsAbsorbsDelayDuringScheduledDwell(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			stops := estimateFutureStops(&ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs(paths...)}, 0, test.offset)
+			stops := estimateFutureStops(&ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(base), Journey: &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs(paths...)}}, 0, test.offset, time.UTC)
 			if !stops[0].ArrivalTime.Equal(test.wantTimedArrival) || !stops[0].DepartureTime.Equal(test.wantTimedDeparture) {
 				t.Fatalf("timed stop = arrival %s, departure %s; want arrival %s, departure %s", stops[0].ArrivalTime, stops[0].DepartureTime, test.wantTimedArrival, test.wantTimedDeparture)
 			}

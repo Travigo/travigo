@@ -117,7 +117,7 @@ func ProcessPassengerTrainConsist(ctx context.Context, message PassengerTrainCon
 		return err
 	}
 	trains := BuildRailTrains(message)
-	runDate := realtimeJourney.JourneyRunDate
+	runDate := realtimeJourney.JourneyRunDate.Midnight(time.UTC)
 	if runDate.IsZero() {
 		runDate, _ = time.Parse("2006-01-02", identifier.StartDate)
 	}
@@ -193,7 +193,7 @@ func createRealtimeJourney(ctx context.Context, realtimeJourneyID string, identi
 		Reliability:            ctdf.RealtimeJourneyReliabilityExternalProvided,
 		DataSource:             datasource,
 		Journey:                journey,
-		JourneyRunDate:         journeyDate,
+		JourneyRunDate:         ctdf.DateOf(journeyDate),
 		Service:                journey.Service,
 		Stops:                  map[string]*ctdf.RealtimeJourneyStops{},
 	}, nil

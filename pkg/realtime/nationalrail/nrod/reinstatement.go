@@ -48,7 +48,7 @@ func (r *TrustReinstatement) Process(stompClient *StompClient) {
 		log.Warn().Str("trainid", r.TrainID).Msg("Reinstatement missing scheduled journey or service date")
 		return
 	}
-	id := railutils.CancellationAlertID(realtimeJourney.JourneyRunDate.Format("2006-01-02"), realtimeJourney.Journey.PrimaryIdentifier)
+	id := railutils.CancellationAlertID(realtimeJourney.JourneyRunDate.String(), realtimeJourney.Journey.PrimaryIdentifier)
 	if err := railutils.DeleteServiceAlert(id); err != nil {
 		return
 	}

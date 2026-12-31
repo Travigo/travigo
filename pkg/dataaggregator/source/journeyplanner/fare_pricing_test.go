@@ -31,8 +31,8 @@ func pricingTrip(stops ...string) (ctdf.JourneyPlan, *fareCatalogue) {
 			OperatorRef:       "gb-toc-XC", ServiceRef: "service",
 			DepartureTimezone: "Europe/London",
 			Calls: []ctdf.JourneyCall{
-				{StopRef: stops[i-1], Departure: start},
-				{StopRef: stop, Arrival: end},
+				{StopRef: stops[i-1], Departure: ctdf.ServiceTimeAt(start.Clock())},
+				{StopRef: stop, Arrival: ctdf.ServiceTimeAt(end.Clock())},
 			},
 		}
 		p.RouteItems = append(p.RouteItems, ctdf.JourneyPlanRouteItem{
@@ -107,8 +107,8 @@ func TestFareWalkDoesNotChangeBoardingDate(t *testing.T) {
 	item := p.RouteItems[0]
 	item.StartTime = offer.SalesValidFrom.Add(5 * time.Minute)
 	item.ArrivalTime = item.StartTime.Add(45 * time.Minute)
-	item.Journey.Calls[0].Departure = item.StartTime
-	item.Journey.Calls[1].Arrival = item.ArrivalTime
+	item.Journey.Calls[0].Departure = ctdf.ServiceTimeAt(item.StartTime.Clock())
+	item.Journey.Calls[1].Arrival = ctdf.ServiceTimeAt(item.ArrivalTime.Clock())
 	p.StartTime, p.ArrivalTime = item.StartTime, item.ArrivalTime
 	p.RouteItems = []ctdf.JourneyPlanRouteItem{item}
 	pricingExpectTotal(t, pricingQuote(p, c), 500)

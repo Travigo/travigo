@@ -7,7 +7,7 @@ import (
 )
 
 func TestScheduledLegTimesAcrossMidnightAndGap(t *testing.T) {
-	clock := func(hour, minute int) time.Time { return time.Date(1, 1, 1, hour, minute, 0, 0, time.UTC) }
+	clock := func(hour, minute int) ServiceTime { return ServiceTimeAt(hour, minute, 0) }
 	date := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
 	journey := &Journey{Calls: []JourneyCall{
 		{Start: true, Departure: clock(23, 50)},
@@ -42,9 +42,9 @@ func TestBoardUsesServiceDateForStoredDarwinAmendmentClocks(t *testing.T) {
 		Availability:      &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}},
 		Calls: testJourneyCalls(&JourneyPathItem{
 			OriginStopRef:          "cambridge-south",
-			OriginDepartureTime:    time.Date(1, 1, 1, 19, 29, 0, 0, time.UTC),
+			OriginDepartureTime:    ServiceTimeAt(19, 29, 0),
 			DestinationStopRef:     "cambridge",
-			DestinationArrivalTime: time.Date(1, 1, 2, 0, 5, 0, 0, time.UTC),
+			DestinationArrivalTime: ServiceTimeAt(24, 5, 0),
 		}),
 	}
 	for _, test := range []struct {
@@ -72,18 +72,18 @@ func TestBoardRealtimeMatchesServiceDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	serviceDate := time.Date(2026, 7, 2, 0, 30, 0, 0, london)
-	if !boardRealtimeMatchesServiceDate(&RealtimeJourney{JourneyRunDate: time.Date(2026, 7, 2, 0, 0, 0, 0, time.UTC)}, serviceDate) {
+	serviceDate := DateOf(time.Date(2026, 7, 2, 0, 30, 0, 0, london))
+	if !boardRealtimeMatchesServiceDate(&RealtimeJourney{JourneyRunDate: DateOf(time.Date(2026, 7, 2, 0, 0, 0, 0, time.UTC))}, serviceDate) {
 		t.Fatal("matching service-date label was rejected")
 	}
-	if boardRealtimeMatchesServiceDate(&RealtimeJourney{JourneyRunDate: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}, serviceDate) || boardRealtimeMatchesServiceDate(&RealtimeJourney{}, serviceDate) {
+	if boardRealtimeMatchesServiceDate(&RealtimeJourney{JourneyRunDate: DateOf(time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC))}, serviceDate) || boardRealtimeMatchesServiceDate(&RealtimeJourney{}, serviceDate) {
 		t.Fatal("different or missing run date was accepted")
 	}
 }
 
 func TestBoardPreservesRepeatedStopOccurrencesAndServiceDate(t *testing.T) {
 	serviceDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
-	clock := func(hours, minutes int) time.Time { return time.Date(0, 1, 1, hours, minutes, 0, 0, time.UTC) }
+	clock := func(hours, minutes int) ServiceTime { return ServiceTimeAt(hours, minutes, 0) }
 	journey := &Journey{
 		PrimaryIdentifier: "loop",
 		Availability:      &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}},
@@ -102,15 +102,47 @@ func TestBoardPreservesRepeatedStopOccurrencesAndServiceDate(t *testing.T) {
 		t.Fatal("occurrence IDs are missing or identical")
 	}
 	for _, entry := range entries {
-		if entry.ServiceDate != "2026-11-03" || entry.Time.Before(start) {
+		if entry.ServiceDate != DateOf(serviceDate) || entry.Time.Before(start) {
 			t.Fatalf("incorrect occurrence: %#v", entry)
+		}
+	}
+}
+
+func TestBoardResolvesOvernightCallInJourneyTimezone(t *testing.T) {
+	day := time.Date(2026, 3, 28, 0, 0, 0, 0, time.UTC)
+	// London switches to BST before this stop. CIF keeps local time, while
+	// GTFS counts elapsed hours from the start of the service day.
+	for _, tc := range []struct {
+		format  string
+		wantUTC int
+	}{
+		{"gb-cif", 1},
+		{"gtfs-schedule", 2},
+	} {
+		journey := &Journey{
+			PrimaryIdentifier: tc.format,
+			DataSource:        &DataSourceReference{OriginalFormat: tc.format},
+			DepartureTimezone: "Europe/London",
+			Availability:      &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}},
+			Calls: []JourneyCall{
+				{StopRef: "start", Start: true, Departure: ServiceTimeAt(23, 55, 0)},
+				{StopRef: "mid", Arrival: ServiceTimeAt(26, 25, 0), Departure: ServiceTimeAt(26, 30, 0)},
+				{StopRef: "end", End: true, Arrival: ServiceTimeAt(27, 0, 0)},
+			},
+		}
+		for kind, minute := range map[BoardType]int{BoardTypeDeparture: 30, BoardTypeArrival: 25} {
+			entries := GenerateBoardFromJourneysForServiceDate([]*Journey{journey}, []string{"mid"}, day, day.AddDate(0, 0, 1), false, nil, kind)
+			want := time.Date(2026, 3, 29, tc.wantUTC, minute, 0, 0, time.UTC)
+			if len(entries) != 1 || entries[0].ServiceDate != DateOf(day) || !entries[0].Time.Equal(want) {
+				t.Errorf("%s %s board = %+v, want %v on the 28 March service", tc.format, kind, entries, want)
+			}
 		}
 	}
 }
 
 func TestBoardAppliesServiceDateCancellationAlerts(t *testing.T) {
 	start := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	journey := &Journey{PrimaryIdentifier: "train", Availability: &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}}, Calls: testJourneyCalls(&JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)})}
+	journey := &Journey{PrimaryIdentifier: "train", Availability: &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}}, Calls: testJourneyCalls(&JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: ServiceTimeAt(9, 0, 0)})}
 	for offset, want := range []DepartureBoardRecordType{
 		DepartureBoardRecordTypeScheduled,
 		DepartureBoardRecordTypeCancelled,
@@ -132,14 +164,14 @@ func TestBoardAppliesServiceDateCancellationAlerts(t *testing.T) {
 
 func TestBoardDoesNotApplyAnotherRunDatesCancellation(t *testing.T) {
 	date := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
-	journey := &Journey{PrimaryIdentifier: "journey", Availability: &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}}, Calls: testJourneyCalls(&JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)})}
-	update := &RealtimeJourney{JourneyRunDate: date.AddDate(0, 0, -1), Cancelled: true}
+	journey := &Journey{PrimaryIdentifier: "journey", Availability: &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}}, Calls: testJourneyCalls(&JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: ServiceTimeAt(9, 0, 0)})}
+	update := &RealtimeJourney{JourneyRunDate: DateOf(date.AddDate(0, 0, -1)), Cancelled: true}
 	lookup := &DepartureBoardRealtimeLookup{ByJourneyID: map[string]*RealtimeJourney{"journey": update}}
 	entries := GenerateBoardFromJourneysForServiceDate([]*Journey{journey}, []string{"stop"}, date, date, false, lookup, BoardTypeDeparture)
 	if len(entries) != 1 || entries[0].Type != DepartureBoardRecordTypeScheduled {
 		t.Fatalf("other run cancellation applied: %#v", entries)
 	}
-	update.JourneyRunDate = date
+	update.JourneyRunDate = DateOf(date)
 	entries = GenerateBoardFromJourneysForServiceDate([]*Journey{journey}, []string{"stop"}, date, date, false, lookup, BoardTypeDeparture)
 	if len(entries) != 1 || entries[0].Type != DepartureBoardRecordTypeCancelled {
 		t.Fatalf("matching run cancellation missing: %#v", entries)
@@ -147,7 +179,7 @@ func TestBoardDoesNotApplyAnotherRunDatesCancellation(t *testing.T) {
 }
 
 func TestBoardPathSelectorsUseDestinationForArrivals(t *testing.T) {
-	originTime := time.Date(2026, 7, 9, 10, 0, 0, 0, time.UTC)
+	originTime := ServiceTimeAt(10, 0, 0)
 	arrivalTime := originTime.Add(12 * time.Minute)
 	origin := &JourneyCall{
 		Departure: originTime,
@@ -268,10 +300,10 @@ func TestBoardUsesDisplayedMinuteButPreservesExactPrediction(t *testing.T) {
 				Availability:      &Availability{Match: []AvailabilityRule{{Type: AvailabilityMatchAll}}},
 				Calls: testJourneyCalls(&JourneyPathItem{
 					OriginStopRef: "B17", DestinationStopRef: "terminal",
-					OriginDepartureTime: time.Date(0, 1, 1, 6, 46, 0, 0, time.UTC),
+					OriginDepartureTime: ServiceTimeAt(6, 46, 0),
 				}),
 			}
-			rt := &RealtimeJourney{Journey: &Journey{PrimaryIdentifier: j.PrimaryIdentifier}, JourneyRunDate: serviceDate, ActivelyTracked: true, ModificationDateTime: time.Now()}
+			rt := &RealtimeJourney{Journey: &Journey{PrimaryIdentifier: j.PrimaryIdentifier}, JourneyRunDate: DateOf(serviceDate), ActivelyTracked: true, ModificationDateTime: time.Now()}
 			predicted := scheduled.Add(tc.offset)
 			rt.SetRealtimeStop(&RealtimeJourneyStops{StopRef: "B17", JourneyStopIndex: 0, DepartureTime: predicted.UTC()})
 			lookup := &DepartureBoardRealtimeLookup{ByJourneyID: map[string]*RealtimeJourney{"metro": rt}}
@@ -290,7 +322,7 @@ func TestBoardUsesDisplayedMinuteButPreservesExactPrediction(t *testing.T) {
 func TestBoardRealtimeTimeOnDateFallsBackWhenTimeIsMissing(t *testing.T) {
 	scheduled := time.Date(2026, 8, 7, 23, 58, 0, 0, time.FixedZone("BST", 60*60))
 
-	if got := RealtimeTimeOnServiceDate(scheduled, time.Time{}); !got.Equal(scheduled) {
+	if got := DateOf(scheduled).RealtimeTime(scheduled, time.Time{}); !got.Equal(scheduled) {
 		t.Fatalf("missing realtime time = %v, want scheduled time %v", got, scheduled)
 	}
 }
@@ -300,7 +332,7 @@ func TestBoardRealtimeTimeOnDatePlacesDatelessClockNearestSchedule(t *testing.T)
 	scheduled := time.Date(2026, 8, 7, 23, 58, 0, 0, location)
 	datelessMidnight := time.Date(0, time.January, 1, 0, 3, 0, 0, time.UTC)
 
-	got := RealtimeTimeOnServiceDate(scheduled, datelessMidnight)
+	got := DateOf(scheduled).RealtimeTime(scheduled, datelessMidnight)
 	want := time.Date(2026, 8, 8, 0, 3, 0, 0, location)
 	if !got.Equal(want) {
 		t.Fatalf("dateless realtime time = %v, want %v", got, want)
@@ -312,16 +344,16 @@ func TestBoardRealtimeTimeOnDatePreservesAbsoluteTimestamp(t *testing.T) {
 	scheduled := time.Date(2026, 8, 7, 22, 47, 0, 0, location)
 	absoluteRealtime := time.Date(2026, 8, 7, 22, 53, 0, 0, location)
 
-	if got := RealtimeTimeOnServiceDate(scheduled, absoluteRealtime); !got.Equal(absoluteRealtime) {
+	if got := DateOf(scheduled).RealtimeTime(scheduled, absoluteRealtime); !got.Equal(absoluteRealtime) {
 		t.Fatalf("absolute realtime time = %v, want %v", got, absoluteRealtime)
 	}
 }
 
 func TestServiceTimeOnDatePreservesServiceDayOverflow(t *testing.T) {
-	serviceTime := time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC).Add(25*time.Hour + 30*time.Minute)
+	serviceTime := ServiceTimeAt(25, 30, 0)
 	date := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
 
-	got := serviceTimeOnDate(date, serviceTime)
+	got := DateOf(date).Resolve(serviceTime, date.Location(), GTFSClock)
 	want := time.Date(2026, 7, 31, 1, 30, 0, 0, time.UTC)
 	if !got.Equal(want) {
 		t.Fatalf("service time on date = %v, want %v", got, want)
@@ -343,7 +375,7 @@ func TestServiceTimeOnDateAcrossClockChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		clock, err := time.Parse("15:04", test.clock)
+		clock, err := ParseClock("15:04", test.clock)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -351,14 +383,14 @@ func TestServiceTimeOnDateAcrossClockChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := serviceTimeOnDate(date, clock); !got.Equal(want) {
+		if got := DateOf(date).Resolve(clock, date.Location(), GTFSClock); !got.Equal(want) {
 			t.Errorf("%s %s: got %s, want %s", test.day, test.clock, got, want)
 		}
 	}
 	date := time.Date(2026, 3, 29, 0, 0, 0, 0, location)
-	overflow := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC).Add(25*time.Hour + 30*time.Minute)
+	overflow := ServiceTimeAt(25, 30, 0)
 	want := time.Date(2026, 3, 30, 1, 30, 0, 0, location)
-	if got := serviceTimeOnDate(date, overflow); !got.Equal(want) {
+	if got := DateOf(date).Resolve(overflow, date.Location(), GTFSClock); !got.Equal(want) {
 		t.Errorf("overflow: got %s, want %s", got, want)
 	}
 }
@@ -502,7 +534,7 @@ func TestDeduplicateBoardEntriesPrefersFirstRecord(t *testing.T) {
 }
 
 func TestPrecedingBlockJourneyRefsUsesOnlyEarlierRunsNewestFirst(t *testing.T) {
-	base := time.Date(2026, 7, 21, 8, 0, 0, 0, time.UTC)
+	base := ServiceTimeAt(8, 0, 0)
 	blockJourneys := []blockJourneyReference{
 		{PrimaryIdentifier: "route-a-early", DepartureTime: base},
 		{PrimaryIdentifier: "route-b-current", DepartureTime: base.Add(time.Hour)},
@@ -520,20 +552,20 @@ func TestPrecedingBlockJourneyRefsUsesOnlyEarlierRunsNewestFirst(t *testing.T) {
 func TestApplyBlockRealtimeEstimatesBatchesRefsAndUsesNewestPrecedingRun(t *testing.T) {
 	base := time.Date(2026, 7, 21, 8, 0, 0, 0, time.UTC)
 	firstEntry := &DepartureBoard{
-		Journey: &Journey{PrimaryIdentifier: "target-1", DepartureTime: base.Add(2 * time.Hour)},
+		Journey: &Journey{PrimaryIdentifier: "target-1", DepartureTime: ServiceTimeAt(8, 0, 0).Add(2 * time.Hour)},
 		Time:    base.Add(2 * time.Hour),
 		Type:    DepartureBoardRecordTypeScheduled,
 	}
 	secondEntry := &DepartureBoard{
-		Journey: &Journey{PrimaryIdentifier: "target-2", DepartureTime: base.Add(3 * time.Hour)},
+		Journey: &Journey{PrimaryIdentifier: "target-2", DepartureTime: ServiceTimeAt(8, 0, 0).Add(3 * time.Hour)},
 		Time:    base.Add(3 * time.Hour),
 		Type:    DepartureBoardRecordTypeScheduled,
 	}
 	blockJourneys := map[string][]blockJourneyReference{
 		"block": {
-			{PrimaryIdentifier: "early", DepartureTime: base},
-			{PrimaryIdentifier: "current", DepartureTime: base.Add(time.Hour)},
-			{PrimaryIdentifier: "target-1", DepartureTime: base.Add(2 * time.Hour)},
+			{PrimaryIdentifier: "early", DepartureTime: ServiceTimeAt(8, 0, 0)},
+			{PrimaryIdentifier: "current", DepartureTime: ServiceTimeAt(8, 0, 0).Add(time.Hour)},
+			{PrimaryIdentifier: "target-1", DepartureTime: ServiceTimeAt(8, 0, 0).Add(2 * time.Hour)},
 		},
 	}
 

@@ -110,7 +110,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			PrimaryIdentifier: journeyID,
 			Journey:           cachedJourney.Journey,
 			Service:           cachedJourney.Journey.Service,
-			JourneyRunDate:    serviceDate,
+			JourneyRunDate:    ctdf.DateOf(serviceDate),
 		}
 		return queueActualStopObservations(ctx, actualJourney, cachedJourney.StopOccurrences, update.ActualStopUpdates, vehicleUpdateEvent, currentTime)
 	}
@@ -121,7 +121,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			PrimaryIdentifier: journeyID,
 			Journey:           cachedJourney.Journey,
 			Service:           cachedJourney.Journey.Service,
-			JourneyRunDate:    serviceDate,
+			JourneyRunDate:    ctdf.DateOf(serviceDate),
 		}
 		if err := queueActualStopObservations(ctx, actualJourney, cachedJourney.StopOccurrences, update.ActualStopUpdates, vehicleUpdateEvent, currentTime); err != nil {
 			log.Warn().Err(err).Str("journey", journeyID).Msg("Failed to queue journey performance observations")
@@ -218,6 +218,8 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		return errors.New("tracked journey has no path")
 	}
 	journeyTimezone := consumer.loadLocation(journey.DepartureTimezone)
+	day := ctdf.DateOf(serviceDate)
+	resolve := func(t ctdf.ServiceTime) time.Time { return day.Resolve(t, journeyTimezone, journey.ClockConvention()) }
 
 	if realtimeJourney == nil {
 		realtimeJourney = &ctdf.RealtimeJourney{
@@ -253,7 +255,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 	if newRealtimeJourney {
 		realtimestore.ApplyRailDetailed(ctx, realtimeJourney)
 	}
-	realtimeJourney.JourneyRunDate = serviceDate
+	realtimeJourney.JourneyRunDate = day
 	previousVehicleID := realtimeJourney.VehicleRefs[sourceDatasetID]
 	previousVehicleObservedAt := realtimeJourney.VehicleRefObservedAt[sourceDatasetID]
 	if previousVehicleID == "" && realtimeJourney.DataSource != nil && realtimeJourney.DataSource.DatasetID == sourceDatasetID {
@@ -310,8 +312,8 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		} else {
 			realtimeJourneyReliability = ctdf.RealtimeJourneyReliabilityLocationWithTrack
 		}
-		destinationArrivalTimeWithDate := stopPredictionTime(destination.Arrival, time.Time{}, 0, serviceDate, journeyTimezone)
-		originDepartureTimeWithDate := stopPredictionTime(origin.Departure, time.Time{}, 0, serviceDate, journeyTimezone)
+		destinationArrivalTimeWithDate := resolve(destination.Arrival.AfterRollover(origin.Departure))
+		originDepartureTimeWithDate := resolve(origin.Departure)
 
 		// How long it take to travel between origin & destination
 		currentPathTraversalTime := destinationArrivalTimeWithDate.Sub(originDepartureTimeWithDate)
@@ -336,9 +338,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 		// cannot leave a timed stop before its scheduled departure, so its delay
 		// can be absorbed by scheduled dwell time before calculating later calls.
 		if newRealtimeJourney || realtimeJourney.NextStopIndex != nextStopIndex || realtimeJourney.Offset != offset || futureStopsNeedRebuild(realtimeJourney, cachedJourney.StopKeys, pathIndex, offset, journeyTimezone) {
-			for _, stopUpdate := range estimateFutureStops(realtimeJourney.Journey, pathIndex, offset) {
-				stopUpdate.ArrivalTime = stopPredictionTime(stopUpdate.ArrivalTime, time.Time{}, 0, serviceDate, journeyTimezone)
-				stopUpdate.DepartureTime = stopPredictionTime(stopUpdate.DepartureTime, time.Time{}, 0, serviceDate, journeyTimezone)
+			for _, stopUpdate := range estimateFutureStops(realtimeJourney, pathIndex, offset, journeyTimezone) {
 				journeyStopUpdates[ctdf.RealtimeJourneyStopKey(stopUpdate.StopRef, stopUpdate.JourneyStopIndex)] = stopUpdate
 			}
 		}
@@ -370,9 +370,9 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 				scheduledDepartureTime = scheduledArrivalTime
 			}
 
-			arrivalTime = stopPredictionTime(arrivalTime, scheduledArrivalTime, stopUpdate.ArrivalOffset, serviceDate, journeyTimezone)
-			departureTime = stopPredictionTime(departureTime, scheduledDepartureTime, stopUpdate.DepartureOffset, serviceDate, journeyTimezone)
-			if (stopUpdate.DepartureTime.IsZero() || stopUpdate.DepartureTime.Year() == 1970) && arrivalTime.After(departureTime) && !departureTime.IsZero() {
+			arrivalTime = stopPredictionTime(arrivalTime, resolve(scheduledArrivalTime), stopUpdate.ArrivalOffset)
+			departureTime = stopPredictionTime(departureTime, resolve(scheduledDepartureTime), stopUpdate.DepartureOffset)
+			if !isRealtimePredictionTime(stopUpdate.DepartureTime) && arrivalTime.After(departureTime) && !departureTime.IsZero() {
 				departureTime = arrivalTime
 			}
 
@@ -386,10 +386,10 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourney(journeyID string, vehicl
 			}
 			key := ctdf.RealtimeJourneyStopKey(realtimeStop.StopRef, realtimeStop.JourneyStopIndex)
 			if existing := journeyStopUpdates[key]; existing != nil {
-				if realtimeStop.ArrivalTime.IsZero() || realtimeStop.ArrivalTime.Year() == 1970 {
+				if !isRealtimePredictionTime(realtimeStop.ArrivalTime) {
 					realtimeStop.ArrivalTime = existing.ArrivalTime
 				}
-				if realtimeStop.DepartureTime.IsZero() || realtimeStop.DepartureTime.Year() == 1970 {
+				if !isRealtimePredictionTime(realtimeStop.DepartureTime) {
 					realtimeStop.DepartureTime = existing.DepartureTime
 				}
 			}
@@ -591,9 +591,10 @@ func tripDelayForecast(j *ctdf.Journey, date, now time.Time, delay time.Duration
 	if err != nil {
 		loc = time.UTC
 	}
+	day := ctdf.DateOf(date)
 	for index, call := range j.StopCalls() {
-		arrival := stopPredictionTime(time.Time{}, call.Arrival, int(delay/time.Second), date, loc)
-		departure := stopPredictionTime(time.Time{}, call.Departure, int(delay/time.Second), date, loc)
+		arrival := stopPredictionTime(time.Time{}, day.Resolve(call.Arrival, loc, j.ClockConvention()), int(delay/time.Second))
+		departure := stopPredictionTime(time.Time{}, day.Resolve(call.Departure, loc, j.ClockConvention()), int(delay/time.Second))
 		if call.End {
 			departure = arrival
 		}
@@ -786,7 +787,8 @@ func stopUpdateHasTimePrediction(update VehicleLocationEventStopUpdate) bool {
 }
 
 func isRealtimePredictionTime(value time.Time) bool {
-	return !value.IsZero() && value.Year() != 1970
+	// Older queued GTFS-RT events used the Unix epoch for an absent timestamp.
+	return !value.IsZero() && !value.Equal(time.Unix(0, 0))
 }
 
 func resolveStopUpdateIndex(cachedJourney *cachedTrackedJourney, update VehicleLocationEventStopUpdate) int {
@@ -1001,39 +1003,35 @@ func queueActualStopObservations(
 	return nil
 }
 
-// GTFS omits absolute times for delay-only updates. Resolve those against the
-// service day before adding delay, keeping zero times absent and 24h+ clocks.
-func stopPredictionTime(value, scheduled time.Time, delaySeconds int, serviceDate time.Time, location *time.Location) time.Time {
-	delay := time.Duration(0)
-	if value.IsZero() || value.Year() == 1970 {
-		value = scheduled
-		delay = time.Duration(delaySeconds) * time.Second
+// A reported instant takes precedence over a delay-only prediction. Apply
+// elapsed delay to the dated schedule, including across timezone changes.
+func stopPredictionTime(value, scheduled time.Time, delaySeconds int) time.Time {
+	if isRealtimePredictionTime(value) {
+		return value
 	}
-	if value.IsZero() {
+	if scheduled.IsZero() {
 		return time.Time{}
 	}
-	if value.Year() <= 1 {
-		value = serviceTimeOnDate(serviceDate, value, location)
-	}
-	return value.Add(delay)
+	return scheduled.Add(time.Duration(delaySeconds) * time.Second)
 }
 
 // Predictions describe a call as next until its departure, including dwell.
 // If every usable time has passed, progress is uncertain and stays as stored.
 func nextStopAt(realtimeJourney *ctdf.RealtimeJourney, occurrences map[string][]int, serviceDate time.Time, location *time.Location, observedAt time.Time) int {
 	journey := realtimeJourney.Journey
+	day := ctdf.DateOf(serviceDate)
 	for index, call := range journey.StopCalls() {
-		ref, arrival, departure := call.StopRef, call.Arrival, call.Departure
-		arrival = stopPredictionTime(arrival, time.Time{}, 0, serviceDate, location)
-		departure = stopPredictionTime(departure, time.Time{}, 0, serviceDate, location)
+		ref := call.StopRef
+		arrival := day.Resolve(call.Arrival, location, journey.ClockConvention())
+		departure := day.Resolve(call.Departure, location, journey.ClockConvention())
 		stop := realtimeJourney.Stops[ctdf.RealtimeJourneyStopKey(ref, index)]
 		// Existing records can still use stop-reference keys without an index.
 		if stop == nil && len(occurrences[ref]) > 0 && occurrences[ref][0] == index {
 			stop = realtimeJourney.Stops[ref]
 		}
 		if stop != nil {
-			arrival = stopPredictionTime(stop.ArrivalTime, arrival, 0, serviceDate, location)
-			departure = stopPredictionTime(stop.DepartureTime, departure, 0, serviceDate, location)
+			arrival = stopPredictionTime(stop.ArrivalTime, arrival, 0)
+			departure = stopPredictionTime(stop.DepartureTime, departure, 0)
 		}
 		if call.End || arrival.After(departure) {
 			departure = arrival
@@ -1057,16 +1055,8 @@ func journeyStopOccurrenceIndex(journey *ctdf.Journey, stopRef string, occurrenc
 	return -1
 }
 
-func serviceTimeOnDate(serviceDate time.Time, serviceTime time.Time, location *time.Location) time.Time {
-	if location == nil {
-		location = time.Local
-	}
-	serviceDayStart := time.Date(serviceDate.Year(), serviceDate.Month(), serviceDate.Day(), 12, 0, 0, 0, location).Add(-12 * time.Hour)
-	encodedStart := time.Date(0, time.January, 1, 0, 0, 0, 0, serviceTime.Location())
-	return serviceDayStart.Add(serviceTime.Sub(encodedStart))
-}
-
-func estimateFutureStops(journey *ctdf.Journey, startIndex int, offset time.Duration) []*ctdf.RealtimeJourneyStops {
+func estimateFutureStops(run *ctdf.RealtimeJourney, startIndex int, offset time.Duration, location *time.Location) []*ctdf.RealtimeJourneyStops {
+	journey := run.Journey
 	stops := make([]*ctdf.RealtimeJourneyStops, 0, len(journey.Calls))
 	index := -1
 	for callIndex := 1; callIndex < len(journey.Calls); callIndex++ {
@@ -1078,7 +1068,7 @@ func estimateFutureStops(journey *ctdf.Journey, startIndex int, offset time.Dura
 		if index < startIndex {
 			continue
 		}
-		arrival, departure := estimatedCallTimes(journey, callIndex, &offset)
+		arrival, departure := estimatedCallTimes(run, callIndex, &offset, location)
 		stops = append(stops, &ctdf.RealtimeJourneyStops{
 			StopRef: call.StopRef, JourneyStopIndex: index + 1,
 			TimeType:    ctdf.RealtimeJourneyStopTimeEstimatedFuture,
@@ -1088,14 +1078,21 @@ func estimateFutureStops(journey *ctdf.Journey, startIndex int, offset time.Dura
 	return stops
 }
 
-func estimatedCallTimes(journey *ctdf.Journey, callIndex int, offset *time.Duration) (arrival, departure time.Time) {
+func estimatedCallTimes(run *ctdf.RealtimeJourney, callIndex int, offset *time.Duration, location *time.Location) (arrival, departure time.Time) {
+	journey := run.Journey
 	call := &journey.Calls[callIndex]
-	arrival = call.Arrival.Add(*offset).Round(time.Minute)
+	arrival = run.JourneyRunDate.Resolve(call.Arrival, location, journey.ClockConvention())
+	if !arrival.IsZero() {
+		arrival = arrival.Add(*offset).Round(time.Minute)
+	}
 	if callIndex+1 < len(journey.Calls) {
 		if call.End {
 			call = &journey.Calls[callIndex+1]
 		}
-		scheduled := call.Departure
+		scheduled := run.JourneyRunDate.Resolve(call.Departure, location, journey.ClockConvention())
+		if scheduled.IsZero() {
+			return arrival, time.Time{}
+		}
 		departure = scheduled
 		if arrival.After(departure) {
 			departure = arrival
@@ -1124,11 +1121,7 @@ func futureStopsNeedRebuild(journey *ctdf.RealtimeJourney, keys []string, start 
 		if i < start {
 			continue
 		}
-		arrival, departure := estimatedCallTimes(journey.Journey, callIndex, &offset)
-		if !journey.JourneyRunDate.IsZero() {
-			arrival = stopPredictionTime(arrival, time.Time{}, 0, journey.JourneyRunDate, location)
-			departure = stopPredictionTime(departure, time.Time{}, 0, journey.JourneyRunDate, location)
-		}
+		arrival, departure := estimatedCallTimes(journey, callIndex, &offset, location)
 		stop := journey.Stops[keys[i]]
 		if stop == nil || stop.TimeType != ctdf.RealtimeJourneyStopTimeEstimatedFuture || !stop.ArrivalTime.Equal(arrival) || !stop.DepartureTime.Equal(departure) {
 			return true

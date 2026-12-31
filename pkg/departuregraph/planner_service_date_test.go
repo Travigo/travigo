@@ -107,6 +107,24 @@ func TestPlannerDatesUseOperatingZoneAndDSTRules(t *testing.T) {
 	}
 }
 
+func TestPlannerServiceDayWithSkippedMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC)
+	g, d := newDatedPlannerGraph(t)
+	datedPlannerTrip(t, d, day, "santiago", loc.String(), "gtfs-schedule", datedPlannerLeg("origin", "dest", 9*60, 9*60+15))
+	d.completeScan([]time.Time{day})
+	want := day.Add(12 * time.Hour)
+	datedPlannerResult(t, g, want.Add(-time.Minute), "santiago", "2026-09-06", want)
+	for i, date := range rollingDates(want.In(loc), 1, 1) {
+		if date.Day() != 5+i {
+			t.Fatalf("rolling day %d = %v", i, date)
+		}
+	}
+}
+
 func TestPlannerRestoresPreviouslyUnwrappedCheckpoint(t *testing.T) {
 	_, d := newDatedPlannerGraph(t)
 	day := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
@@ -158,5 +176,61 @@ func writePlannerLegacySnapshot(t *testing.T, path string, snapshot snapshotFile
 	}
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGraphBoardRetainsClockConvention(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 3, 29, 0, 0, 0, 0, loc)
+	_, d := newDatedPlannerGraph(t)
+	for _, format := range []string{"cif", "gtfs-schedule"} {
+		datedPlannerTrip(t, d, day, format, loc.String(), format, datedPlannerLeg("origin", "dest", 30, 45))
+	}
+	d.completeScan([]time.Time{day})
+	stops := []string{"origin"}
+	journeys := d.materializeStop(makeDayKey(day), stops)
+	board := ctdf.GenerateBoardFromJourneysForServiceDate(journeys, stops, day.UTC(), day.Add(-time.Hour), false, nil, ctdf.BoardTypeDeparture)
+	want := map[string]time.Time{"gtfs-schedule": day.Add(-30 * time.Minute), "cif": day.Add(30 * time.Minute)}
+	if len(board) != len(want) {
+		t.Fatalf("expected both clock conventions, got %v", board)
+	}
+	for _, entry := range board {
+		id := entry.Journey.PrimaryIdentifier
+		if entry.ServiceDate != ctdf.DateOf(day) || !entry.Time.Equal(want[id]) {
+			t.Fatalf("%s on %s = %v, want %v", id, entry.ServiceDate, entry.Time, want[id])
+		}
+	}
+	// A GTFS-only cutoff would discard the upcoming 00:30 wall clock.
+	window := d.materializeStopWindow(makeDayKey(day), stops, day.Add(15*time.Minute), 10)
+	for _, j := range window {
+		if j.PrimaryIdentifier == "cif" {
+			return
+		}
+	}
+	t.Fatal("early candidate cutoff dropped the upcoming local departure")
+}
+
+func TestColdBoardWindowUnwrapsMidnight(t *testing.T) {
+	day := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	journey := &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs(
+		datedPlannerLeg("before", "origin", 23*60+50, 20),
+		datedPlannerLeg("origin", "dest", 25, 40),
+	)}
+	got := filterJourneyWindow([]*ctdf.Journey{journey}, []string{"origin"}, day, day.Add(24*time.Hour), 1)
+	if len(got) != 1 {
+		t.Fatal("cold window omitted the 00:25 call on day two")
+	}
+}
+
+func TestGraphKeepsMissingArrivalAtMidnightDeparture(t *testing.T) {
+	_, d := newDatedPlannerGraph(t)
+	day := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	datedPlannerTrip(t, d, day, "midnight", "UTC", "gtfs-schedule", datedPlannerLeg("origin", "dest", 0, 10))
+	first := d.materializeJourney(0).Calls[0]
+	if !first.Arrival.IsZero() || first.Departure != ctdf.NewServiceTime(0) {
+		t.Fatalf("arrival %v, departure %v", first.Arrival, first.Departure)
 	}
 }

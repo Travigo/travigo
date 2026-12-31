@@ -83,8 +83,8 @@ func constrainSIRICancellationSnapshot(cached *cachedTrackedJourney, update *Veh
 	if observedAt.IsZero() || observedAt.Before(now.Add(-SIRICancellationMaxAge)) || observedAt.After(now.Add(time.Minute)) {
 		return nil, nil
 	}
-	relevantTime := func(scheduled time.Time) bool {
-		at := stopPredictionTime(time.Time{}, scheduled, 0, serviceDate, zone)
+	relevantTime := func(scheduled ctdf.ServiceTime) bool {
+		at := ctdf.DateOf(serviceDate).Resolve(scheduled, zone, cached.Journey.ClockConvention())
 		return !at.Before(now.Add(-time.Hour)) && !at.After(now.Add(SIRICancellationMaxAge))
 	}
 	relevant := func(call *ctdf.JourneyCall) bool {
@@ -315,8 +315,8 @@ func applyDatedLifecycle(cached *cachedTrackedJourney, realtime *ctdf.RealtimeJo
 	// Retain through this dated run, capped at 48h from its service midnight.
 	var end time.Time
 	for _, call := range cached.Journey.Calls {
-		for _, scheduled := range []time.Time{call.Arrival, call.Departure} {
-			if dated := stopPredictionTime(time.Time{}, scheduled, 0, serviceDate, zone); dated.After(end) {
+		for _, scheduled := range []ctdf.ServiceTime{call.Arrival, call.Departure} {
+			if dated := ctdf.DateOf(serviceDate).Resolve(scheduled, zone, cached.Journey.ClockConvention()); dated.After(end) {
 				end = dated
 			}
 		}

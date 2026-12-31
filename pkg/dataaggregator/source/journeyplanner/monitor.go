@@ -128,7 +128,7 @@ func monitorLeg(j *ctdf.Journey, leg ctdf.MonitorLeg, blocked bool) (LegStatus, 
 	s := LegStatus{Journey: j, MonitorLeg: leg, Cancelled: blocked, Platform: origin.Platform}
 	s.ScheduledDeparture = ctdf.ScheduledTimeOnServiceDate(j, leg.Board, day, ctdf.BoardTypeDeparture)
 	s.ScheduledArrival = ctdf.ScheduledTimeOnServiceDate(j, leg.Alight-1, day, ctdf.BoardTypeArrival)
-	item := ctdf.JourneyPlanRouteItem{Journey: j, ServiceDate: leg.ServiceDate, OriginStopRef: leg.Origin, DestinationStopRef: leg.Destination, StartTime: s.ScheduledDeparture, ArrivalTime: s.ScheduledArrival}
+	item := ctdf.JourneyPlanRouteItem{Journey: j, ServiceDate: ctdf.DateOf(day), OriginStopRef: leg.Origin, DestinationStopRef: leg.Destination, StartTime: s.ScheduledDeparture, ArrivalTime: s.ScheduledArrival}
 	if live := j.RealtimeJourney; live != nil {
 		s.Cancelled = blocked || live.Cancelled || live.SuppressesBoardAt(day)
 		s.Reliability = live.Reliability

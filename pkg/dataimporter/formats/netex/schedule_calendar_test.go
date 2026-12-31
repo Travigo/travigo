@@ -64,13 +64,13 @@ func TestScheduleAvailabilityRejectsUnboundedOperatingPeriod(t *testing.T) {
 	}
 }
 
-func TestNetexPassingTimePreservesDayOffsetAndUTCClock(t *testing.T) {
+func TestNetexPassingTimePreservesDayOffset(t *testing.T) {
 	node := &xmlNode{Name: xmlName("TimetabledPassingTime"), Children: []xmlNode{{Name: xmlName("ArrivalTime"), Text: "01:10:00"}, {Name: xmlName("ArrivalDayOffset"), Text: "1"}}}
-	parsed, err := netexPassingTime(node, "ArrivalTime", "ArrivalDayOffset", time.FixedZone("test", 3600))
+	parsed, err := netexPassingTime(node, "ArrivalTime", "ArrivalDayOffset")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Day() != 2 || parsed.Hour() != 1 || parsed.Location() != time.UTC {
-		t.Fatalf("unexpected normalized schedule time: %s (%s)", parsed, parsed.Location())
+	if parsed.Offset() != 25*time.Hour+10*time.Minute {
+		t.Fatalf("unexpected schedule time: %s", parsed)
 	}
 }

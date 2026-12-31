@@ -151,11 +151,11 @@ func TestMongoDatasetScanIsScoped(t *testing.T) {
 func TestMongoJourneyRepairResolvesStoredZeroTimes(t *testing.T) {
 	journey := &ctdf.Journey{PrimaryIdentifier: "journey-1", Calls: ctdf.JourneyCallsFromLegs(
 		&ctdf.JourneyPathItem{OriginStopRef: "stop-a", DestinationStopRef: "stop-b", OriginArrivalTime: serviceTime(3600), OriginDepartureTime: serviceTime(3600), DestinationArrivalTime: serviceTime(4200)},
-		&ctdf.JourneyPathItem{OriginStopRef: "stop-b", DestinationStopRef: "stop-c", OriginArrivalTime: serviceTime(0), OriginDepartureTime: time.Time{}, DestinationArrivalTime: serviceTime(5400)},
+		&ctdf.JourneyPathItem{OriginStopRef: "stop-b", DestinationStopRef: "stop-c", OriginArrivalTime: serviceTime(0), OriginDepartureTime: ctdf.ServiceTime{}, DestinationArrivalTime: serviceTime(5400)},
 	)}
 	journey.Calls[0].Outgoing = nil
-	journey.Calls[1].Arrival = time.Time{}
-	journey.Calls[1].Departure = time.Time{}
+	journey.Calls[1].Arrival = ctdf.ServiceTime{}
+	journey.Calls[1].Departure = ctdf.ServiceTime{}
 	if err := repairMissingJourneyTimes(journey); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestMongoJourneyRecordDecodesIdentifierAndProjectedJourney(t *testing.T) {
 	journey := record.Journey
 	if record.ID != identifier || journey.PrimaryIdentifier != "journey-1" || journey.ServiceRef != "service-1" ||
 		len(journey.Calls) != 2 || journey.Calls[0].StopRef != "stop-a" || journey.Calls[1].StopRef != "stop-b" ||
-		!journey.Calls[0].Departure.Equal(departure) {
+		!journey.Calls[0].Departure.Equal(ctdf.ServiceTimeAt(25, 0, 0)) {
 		t.Fatalf("unexpected projected journey: %#v", record)
 	}
 }

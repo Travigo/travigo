@@ -3,7 +3,7 @@ package ctdf
 import "context"
 
 type DataSourceReference struct {
-	OriginalFormat      string          `groups:"internal"` // or enum (eg. NaPTAN, TransXChange)
+	OriginalFormat      string          `groups:"internal,departureboard-cache"` // or enum (eg. NaPTAN, TransXChange)
 	ProviderName        string          `groups:"detailed,web-stop-detail,web-stop-detailed,web-journey,web-service-detail,web-operator-detail"`
 	ProviderID          string          `groups:"detailed,web-stop-detail,web-stop-detailed,web-journey,web-service-detail,web-operator-detail"`
 	DatasetID           string          `groups:"detailed,departureboard-cache,web-stop-detail,web-stop-detailed,web-journey,web-service-detail,web-operator-detail"`

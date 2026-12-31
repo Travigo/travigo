@@ -46,7 +46,7 @@ type tdMapping struct {
 
 type tdAnchor struct {
 	journeyID, trainID, headcode string
-	runDate                      time.Time
+	runDate                      ctdf.ServiceDate
 	at, trustAt                  time.Time
 	leg                          int
 	area, berth                  string
@@ -141,7 +141,7 @@ func (t *tdTracker) trust(journey *ctdf.RealtimeJourney, m *TrustMovement, at ti
 	if exists && !at.After(old.trustAt) {
 		return
 	}
-	if exists && operationalStop != nil && old.trainID == m.TrainID && old.runDate.Equal(journey.JourneyRunDate) &&
+	if exists && operationalStop != nil && old.trainID == m.TrainID && old.runDate == journey.JourneyRunDate &&
 		journey.ActivelyTracked && !journey.Cancelled && m.CorrectionInd != "true" {
 		origin, _ := journey.Journey.LegEndpoints(old.leg)
 		if origin != nil && matchesPassingStop(origin.Outgoing, operationalStop) {
@@ -357,7 +357,7 @@ func (t *tdTracker) process(ctx context.Context, kind string, event tdEvent, at 
 			return
 		}
 		if candidate == nil || !candidate.ActivelyTracked || candidate.Cancelled ||
-			candidate.OtherIdentifiers["TrainID"] != a.trainID || !candidate.JourneyRunDate.Equal(a.runDate) {
+			candidate.OtherIdentifiers["TrainID"] != a.trainID || candidate.JourneyRunDate != a.runDate {
 			noteRejection("run_inactive_or_changed", id)
 			continue
 		}

@@ -60,10 +60,10 @@ func setupDetailsMigrationRedis(t *testing.T) {
 
 func migrationDetailsFixture(id string, now time.Time) *ctdf.RealtimeJourney {
 	service := &ctdf.Service{PrimaryIdentifier: "bus-service", TransportType: ctdf.TransportTypeBus}
-	departure := time.Date(0, 1, 1, 23, 58, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(23, 58, 0)
 	return &ctdf.RealtimeJourney{
 		PrimaryIdentifier: id, ActivelyTracked: true, ModificationDateTime: now, CreationDateTime: now.Add(-time.Minute),
-		TimeoutDurationMinutes: 37, VehicleRegistration: "AB12CDE", Service: service, JourneyRunDate: now.Truncate(24 * time.Hour),
+		TimeoutDurationMinutes: 37, VehicleRegistration: "AB12CDE", Service: service, JourneyRunDate: ctdf.DateOf(now.Truncate(24 * time.Hour)),
 		OtherIdentifiers: map[string]string{"codec-test": id},
 		Journey: &ctdf.Journey{PrimaryIdentifier: "scheduled-bus", ModificationDateTime: now.Add(-time.Hour), Service: service,
 			ServiceRef: service.PrimaryIdentifier, DepartureTimezone: "Europe/London",

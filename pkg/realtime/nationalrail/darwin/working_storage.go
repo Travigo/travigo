@@ -209,7 +209,7 @@ func projectDarwinWorking(ctx context.Context, edge darwinWorkingEdge, now time.
 		if run == nil || run.Journey == nil || run.JourneyRunDate.IsZero() || run.OtherIdentifiers["nationalrailrid"] != rid {
 			continue
 		}
-		date := run.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
+		date := run.JourneyRunDate.String()
 		if !strings.HasPrefix(run.PrimaryIdentifier, "gb-nationalrailrealtime-"+date+":") {
 			continue
 		}

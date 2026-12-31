@@ -24,7 +24,7 @@ func TestReinstatementClearsDatedDarwinCancellation(t *testing.T) {
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = previous })
 		day := time.Now().UTC().Truncate(24 * time.Hour)
-		run := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", JourneyRunDate: day, OtherIdentifiers: map[string]string{"TrainID": "train"}, Journey: &ctdf.Journey{PrimaryIdentifier: "scheduled"}, Cancelled: true, ModificationDateTime: time.Now()}
+		run := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", JourneyRunDate: ctdf.DateOf(day), OtherIdentifiers: map[string]string{"TrainID": "train"}, Journey: &ctdf.Journey{PrimaryIdentifier: "scheduled"}, Cancelled: true, ModificationDateTime: time.Now()}
 		if err := realtimestore.SaveRealtimeJourney(mt.Context(), run); err != nil {
 			mt.Fatal(err)
 		}

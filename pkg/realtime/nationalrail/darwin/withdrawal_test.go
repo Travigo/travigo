@@ -14,7 +14,7 @@ func TestWithdrawnActualTiming(t *testing.T) {
 		t.Fatal("withdrawn time retained")
 	}
 	timing.ET = "12:45"
-	if got, err := timing.GetTiming(); err != nil || got.Format("15:04") != "12:45" {
+	if got, err := timing.GetTiming(); err != nil || got.String() != "12:45:00" {
 		t.Fatal("replacement estimate lost")
 	}
 }

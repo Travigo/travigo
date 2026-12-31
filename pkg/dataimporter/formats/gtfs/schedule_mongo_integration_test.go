@@ -172,3 +172,42 @@ func TestGTFSJourneyBatchStoresReferencedTracksBeforeCalls(t *testing.T) {
 		t.Fatalf("journey referencing rejected track was stored: count=%d err=%v", count, err)
 	}
 }
+
+// Existing departuretime indexes must work across a rolling importer upgrade.
+func TestJourneyClockQueriesAcrossImporterVersions(t *testing.T) {
+	collection := scheduleTestDB(t).Collection("journeys")
+	ctx := t.Context()
+	if _, err := collection.Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "departuretime", Value: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	epoch := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	overnight, err := parseGTFSTime("25:30:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collection.InsertMany(ctx, []any{
+		bson.M{"primaryidentifier": "legacy", "departuretime": epoch.Add(25*time.Hour + 30*time.Minute)},
+		&ctdf.Journey{PrimaryIdentifier: "new", DepartureTime: overnight},
+		&ctdf.Journey{PrimaryIdentifier: "midnight", DepartureTime: ctdf.NewServiceTime(0)},
+		&ctdf.Journey{PrimaryIdentifier: "absent"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []any{overnight, epoch.Add(25*time.Hour + 30*time.Minute), bson.M{"$gte": ctdf.ServiceTimeAt(24, 0, 0)}} {
+		cursor, err := collection.Find(ctx, bson.M{"departuretime": query}, options.Find().SetHint("departuretime_1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var matches []ctdf.Journey
+		if err := cursor.All(ctx, &matches); err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 2 || matches[0].DepartureTime != overnight || matches[1].DepartureTime != overnight {
+			t.Fatalf("filter %v matched %+v", query, matches)
+		}
+	}
+	var early ctdf.Journey
+	if err := collection.FindOne(ctx, bson.M{"departuretime": bson.M{"$lt": overnight}}).Decode(&early); err != nil || early.PrimaryIdentifier != "midnight" || early.DepartureTime.IsZero() {
+		t.Fatalf("previous departure = %+v, %v", early, err)
+	}
+}

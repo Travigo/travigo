@@ -59,7 +59,7 @@ func getJourney(c *fiber.Ctx) error {
 		if realtimeErr != nil {
 			log.Error().Err(realtimeErr).Str("journey", journey.PrimaryIdentifier).Msg("Failed to query realtime journey")
 		}
-		if date := c.Query("date"); date != "" && realtimeJourney != nil && realtimeJourney.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date {
+		if date := c.Query("date"); date != "" && realtimeJourney != nil && realtimeJourney.JourneyRunDate.String() != date {
 			realtimeJourney = nil
 		}
 		if realtimeJourney == nil {
@@ -116,7 +116,7 @@ func getJourney(c *fiber.Ctx) error {
 				if date, err := detailServiceDate(c, journey, realtimeJourney); err == nil {
 					fields["ServiceDate"] = date.Format(ctdf.YearMonthDayFormat)
 					if loc, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-						day, _ := time.ParseInLocation(time.DateOnly, date.Format(time.DateOnly), loc)
+						day := ctdf.DateOf(date).Midnight(loc)
 						departures := make([]time.Time, 0, len(journey.Calls))
 						for departure := range ctdf.ScheduledLegTimesOnServiceDate(journey, day) {
 							departures = append(departures, departure)
@@ -142,15 +142,10 @@ func getJourney(c *fiber.Ctx) error {
 }
 
 func journeyServiceDate(c *fiber.Ctx, journey *ctdf.Journey) time.Time {
-	location := time.Local
-	if journey != nil && journey.DepartureTimezone != "" {
-		if loaded, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-			location = loaded
-		}
-	}
+	location := journey.ScheduleLocation(time.Local)
 	if date := c.Query("date"); date != "" {
-		if parsed, err := time.ParseInLocation(ctdf.YearMonthDayFormat, date, location); err == nil {
-			return parsed
+		if parsed, err := ctdf.ParseServiceDate(date); err == nil {
+			return parsed.Midnight(location)
 		}
 	}
 	return time.Now().In(location)
@@ -213,7 +208,7 @@ func findBlockJourneyEstimate(ctx context.Context, journey *ctdf.Journey, servic
 	var incoming *ctdf.RealtimeJourney
 	for _, previous := range preceding {
 		if realtime := realtimeByJourneyID[previous.PrimaryIdentifier]; realtime != nil {
-			if !realtime.JourneyRunDate.IsZero() && realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate.Format(ctdf.YearMonthDayFormat) {
+			if !realtime.JourneyRunDate.IsZero() && realtime.JourneyRunDate != ctdf.DateOf(serviceDate) {
 				continue
 			}
 			incoming = realtime
@@ -223,7 +218,7 @@ func findBlockJourneyEstimate(ctx context.Context, journey *ctdf.Journey, servic
 	if incoming == nil || incoming.Cancelled || incoming.Offset <= 0 {
 		return nil
 	}
-	target := &ctdf.DepartureBoard{Journey: journey, ServiceDate: serviceDate.Format(ctdf.YearMonthDayFormat), Time: journey.DepartureTime}
+	target := &ctdf.DepartureBoard{Journey: journey, ServiceDate: ctdf.DateOf(serviceDate), Time: ctdf.ScheduledDepartureOnServiceDate(journey, serviceDate)}
 	if !ctdf.BlockDelayCarriesIntoTarget(incoming, target) {
 		return nil
 	}
@@ -239,7 +234,7 @@ func blockRealtimeEstimate(journey *ctdf.Journey, offset time.Duration, serviceD
 	realtime := &ctdf.RealtimeJourney{
 		PrimaryIdentifier: fmt.Sprintf("block-estimate:%s:%s", journey.PrimaryIdentifier, serviceDate.Format(ctdf.YearMonthDayFormat)),
 		Journey:           &realtimeJourneySchedule,
-		JourneyRunDate:    serviceDate,
+		JourneyRunDate:    ctdf.DateOf(serviceDate),
 		ActivelyTracked:   true,
 		Offset:            offset,
 		Stops:             make(map[string]*ctdf.RealtimeJourneyStops),
@@ -301,7 +296,7 @@ func applyJourneyServiceStopNameOverrides(journey *ctdf.Journey) {
 func detailServiceDate(c *fiber.Ctx, journey *ctdf.Journey, realtime *ctdf.RealtimeJourney) (time.Time, error) {
 	date := c.Query("date")
 	if date == "" && realtime != nil && !realtime.JourneyRunDate.IsZero() {
-		date = realtime.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
+		date = realtime.JourneyRunDate.String()
 	}
 	if date == "" {
 		date = journeyServiceDate(c, journey).Format(ctdf.YearMonthDayFormat)

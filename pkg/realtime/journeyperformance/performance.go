@@ -235,7 +235,7 @@ func NewArrivalEstimate(run *ctdf.RealtimeJourney, index int, at, recorded time.
 func ServiceDay(run *ctdf.RealtimeJourney, fallback *time.Location) time.Time {
 	day := run.JourneyRunDate
 	location := performanceLocation(run.Journey.DepartureTimezone, fallback)
-	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, location)
+	return day.Midnight(location)
 }
 
 // ScheduleFingerprint identifies a specific sequence of calls and times.
@@ -244,7 +244,7 @@ func ScheduleFingerprint(journey *ctdf.Journey) string {
 	_, _ = fmt.Fprintf(hash, "%s\n%s\n", journey.PrimaryIdentifier, journey.DepartureTimezone)
 	for index, call := range journey.Calls {
 		_, _ = fmt.Fprintf(hash, "%d|%s|%s|%s|%t|%t\n", index, call.StopRef,
-			call.Arrival.Format(time.RFC3339Nano), call.Departure.Format(time.RFC3339Nano), call.Start, call.End)
+			call.Arrival.LegacyTime().Format(time.RFC3339Nano), call.Departure.LegacyTime().Format(time.RFC3339Nano), call.Start, call.End)
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
