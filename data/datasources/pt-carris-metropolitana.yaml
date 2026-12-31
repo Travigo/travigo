@@ -13,7 +13,6 @@ datasets:
 - identifier: gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: https://api.carrismetropolitana.pt/vehicles.pb
-  refreshinterval: 120s
   linkeddataset: pt-carris-metropolitana-gtfs-schedule
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
@@ -21,7 +20,6 @@ datasets:
 - identifier: gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: https://api.carrismetropolitana.pt/alerts.pb
-  refreshinterval: 120s
   linkeddataset: pt-carris-metropolitana-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects: {servicealerts: true}

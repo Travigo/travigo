@@ -268,7 +268,6 @@ datasets:
 # - identifier: gtfs-realtime
 #   format: gtfs-realtime
 #   source: "https://mobility-api.mobility-database.fintraffic.fi/gtfs-realtime/v2/"
-#   refreshinterval: 60s
 #   linkeddataset: fi-fintraffic-gtfs-schedule
 #   importdestination: realtime-queue
 #   supportedobjects:

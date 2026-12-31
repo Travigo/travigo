@@ -159,7 +159,6 @@ datasets:
 - identifier: mybas-alor-setar-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-alor-setar"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-mybas-alor-setar-gtfs-schedule
   importdestination: realtime-queue
   customconfig: {locationonly: "true"}
@@ -168,7 +167,6 @@ datasets:
 - identifier: ktmb-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/ktmb"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-ktmb-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -176,7 +174,6 @@ datasets:
 - identifier: prasarana-rapid-bus-kl-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-kl"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-prasarana-rapid-bus-kl-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -184,7 +181,6 @@ datasets:
 - identifier: prasarana-rapid-bus-mrtfeeder-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/prasarana?category=rapid-bus-mrtfeeder"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-prasarana-rapid-bus-mrtfeeder-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -192,7 +188,6 @@ datasets:
 - identifier: mybas-johor-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-johor"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-mybas-johor-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -200,7 +195,6 @@ datasets:
 - identifier: mybas-kangar-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kangar"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-mybas-kangar-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -208,7 +202,6 @@ datasets:
 - identifier: mybas-kuala-terengganu-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kuala-terengganu"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-mybas-kuala-terengganu-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -216,7 +209,6 @@ datasets:
 - identifier: mybas-kuching-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.data.gov.my/gtfs-realtime/vehicle-position/mybas-kuching"
-  refreshinterval: 120s
   linkeddataset: my-data-gov-mybas-kuching-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

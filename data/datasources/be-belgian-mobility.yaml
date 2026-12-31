@@ -48,7 +48,6 @@ datasets:
 - identifier: delijn-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/delijn/rt/trip-update?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-delijn-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -59,7 +58,6 @@ datasets:
 - identifier: delijn-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/delijn/rt/service-alert?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-delijn-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -70,7 +68,6 @@ datasets:
 - identifier: tec-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/trip-update?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-tec-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -81,7 +78,6 @@ datasets:
 - identifier: tec-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/service-alert?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-tec-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -92,7 +88,6 @@ datasets:
 - identifier: tec-gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/tec/rt/vehicle-position?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-tec-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -105,7 +100,6 @@ datasets:
 - identifier: nmbssncb-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/trip-update?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-nmbssncb-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:
@@ -116,7 +110,6 @@ datasets:
 - identifier: nmbssncb-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://api.belgianmobility.io/api/gtfs/feed/nmbssncb/rt/service-alert?format=protobuf"
-  refreshinterval: 30s
   linkeddataset: be-belgian-mobility-nmbssncb-gtfs-schedule
   importdestination: realtime-queue
   supportedobjects:

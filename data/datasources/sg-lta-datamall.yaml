@@ -22,7 +22,6 @@ datasets:
 - identifier: train-gtfs-realtime-service-alerts
   format: gtfs-realtime
   source: "https://datamall2.mytransport.sg/ltaodataservice/GTFSRealTimeTrainServiceAlerts"
-  refreshinterval: 60s
   linkeddataset: sg-lta-datamall-train-gtfs-schedule
   importdestination: realtime-queue
   customconfig:
@@ -32,7 +31,6 @@ datasets:
 - identifier: train-gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://datamall2.mytransport.sg/ltaodataservice/GTFSRealtimeTrainTripUpdates"
-  refreshinterval: 60s
   linkeddataset: sg-lta-datamall-train-gtfs-schedule
   importdestination: realtime-queue
   customconfig:

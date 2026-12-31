@@ -14,7 +14,6 @@ datasets:
 - identifier: gtfs-realtime-trip-updates
   format: gtfs-realtime
   source: "https://data.waltti.fi/oulu/api/gtfsrealtime/v1.0/feed/tripupdate"
-  refreshinterval: 60s
   sourceauthentication:
     basic:
       username: providers.fi.waltti.clientId
@@ -27,7 +26,6 @@ datasets:
 - identifier: gtfs-realtime-vehicle-positions
   format: gtfs-realtime
   source: "https://data.waltti.fi/oulu/api/gtfsrealtime/v1.0/feed/vehicleposition"
-  refreshinterval: 60s
   sourceauthentication:
     basic:
       username: providers.fi.waltti.clientId
@@ -40,7 +38,6 @@ datasets:
 - identifier: gtfs-realtime-alerts
   format: gtfs-realtime
   source: "https://data.waltti.fi/oulu/api/gtfsrealtime/v1.0/feed/servicealert"
-  refreshinterval: 120s
   sourceauthentication:
     basic:
       username: providers.fi.waltti.clientId
