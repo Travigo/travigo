@@ -151,7 +151,7 @@ func TestGraphColdFillReturnsBeforeAsynchronousInsertionCompletes(t *testing.T) 
 
 func TestGraphWindowFiltersAndSortsByDepartureAtRequestedStop(t *testing.T) {
 	serviceDate := time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)
-	serviceStart := time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)
+	serviceStart := ctdf.ServiceTimeAt(0, 0, 0)
 	journeyAt := func(identifier string, departureHour int) *ctdf.Journey {
 		return &ctdf.Journey{
 			PrimaryIdentifier: identifier,
@@ -192,7 +192,7 @@ func TestGraphWindowFiltersAndSortsByDepartureAtRequestedStop(t *testing.T) {
 
 func TestColdFillWindowSkipsNonBoardableActivitiesBeforeLimit(t *testing.T) {
 	serviceDate := time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC)
-	journeyAt := func(identifier string, departure time.Time, activity ctdf.JourneyPathItemActivity) *ctdf.Journey {
+	journeyAt := func(identifier string, departure ctdf.ServiceTime, activity ctdf.JourneyPathItemActivity) *ctdf.Journey {
 		return &ctdf.Journey{
 			PrimaryIdentifier: identifier,
 			Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}},
@@ -396,8 +396,8 @@ func TestCompactGraphReconstructsOriginArrivalsWithoutDestinationPlatforms(t *te
 	if journey == nil || journey.LegCount() != 2 {
 		t.Fatalf("unexpected materialized journey: %#v", journey)
 	}
-	if journey.Calls[0].Arrival != time.Date(0, time.January, 2, 1, 0, 0, 0, time.UTC) ||
-		journey.Calls[1].Arrival != time.Date(0, time.January, 2, 1, 20, 0, 0, time.UTC) {
+	if journey.Calls[0].Arrival != ctdf.ServiceTimeAt(25, 0, 0) ||
+		journey.Calls[1].Arrival != ctdf.ServiceTimeAt(25, 20, 0) {
 		t.Fatalf("origin arrivals not reconstructed: %#v", journey.Calls)
 	}
 	if journey.Calls[1].Platform != "2" {
@@ -614,7 +614,7 @@ func TestIncompleteCheckpointDoesNotReplaceCompleteSnapshot(t *testing.T) {
 }
 
 func testJourney() *ctdf.Journey {
-	serviceStart := time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC)
+	serviceStart := ctdf.ServiceTimeAt(0, 0, 0)
 	return &ctdf.Journey{
 		PrimaryIdentifier:   "journey-1",
 		OtherIdentifiers:    map[string]string{"BlockNumber": "block-7"},
@@ -674,7 +674,7 @@ func assertMaterializedJourney(t *testing.T, journey *ctdf.Journey) {
 	if journey.OtherIdentifiers["BlockNumber"] != "block-7" || journey.DataSource == nil || journey.DataSource.DatasetID != "dataset-1" {
 		t.Fatalf("materialized block metadata missing: %#v", journey)
 	}
-	if journey.LegCount() != 2 || journey.Calls[0].Departure.Hour() != 1 || journey.Calls[0].Departure.Day() != 2 {
+	if journey.LegCount() != 2 || journey.Calls[0].Departure.Hour() != 1 || journey.Calls[0].Departure.Offset() < 24*time.Hour {
 		t.Fatalf("service-day overflow not preserved: %#v", journey.Calls)
 	}
 	if len(journey.Calls[0].Activity) != 1 || journey.Calls[0].Activity[0] != ctdf.JourneyPathItemActivityPickup {

@@ -22,9 +22,8 @@ func RetainOvernightJourneys(ctx context.Context, source *ctdf.DataSourceReferen
 		"datasource.datasetid":      source.DatasetID,
 		"datasource.originalformat": source.OriginalFormat,
 		"datasource.timestamp":      bson.M{"$ne": source.Timestamp},
-		// GTFS encodes 24:00 as January 2 of year zero. Include the
-		// preceding hour for delayed arrivals just before midnight.
-		"calls.arrival": bson.M{"$gte": time.Date(0, 1, 1, 23, 0, 0, 0, time.UTC)},
+		// Include the preceding hour for delayed arrivals just before midnight.
+		"calls.arrival": bson.M{"$gte": ctdf.NewServiceTime(23 * time.Hour)},
 	}
 	cursor, err := raw.Find(ctx, filter, options.Find().SetProjection(bson.M{
 		// GTFS calls already encode hours beyond 24. Keep the final leg
@@ -79,22 +78,22 @@ func overnightRun(j *ctdf.Journey, now time.Time) (time.Time, time.Time) {
 	if err != nil {
 		return time.Time{}, time.Time{}
 	}
-	local := now.In(loc)
-	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	day := ctdf.DateOf(now.In(loc))
 	// The previous service date can include departures encoded after 24:00,
 	// even when those departures have not happened yet. Preserve that case.
-	yesterday := today.AddDate(0, 0, -1)
+	yesterday := day.AddDays(-1).Midnight(loc)
 	if expiry := overnightExpiry(j, yesterday); expiry.After(now) {
 		return yesterday, expiry
 	}
 	// When a refresh arrives before local midnight, retain an overnight run
 	// on today's service date only if it has already started. Do not keep
 	// removed future departures or daytime runs whose grace ends today.
+	today := day.Midnight(loc)
 	start := ctdf.ScheduledDepartureOnServiceDate(j, today)
 	if start.IsZero() || start.After(now) {
 		return time.Time{}, time.Time{}
 	}
-	if expiry := overnightExpiry(j, today); expiry.After(now) && expiry.After(today.AddDate(0, 0, 1)) {
+	if expiry := overnightExpiry(j, today); expiry.After(now) && expiry.After(day.AddDays(1).Midnight(loc)) {
 		return today, expiry
 	}
 	return time.Time{}, time.Time{}

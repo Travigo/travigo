@@ -1,6 +1,7 @@
 package journeyplanner
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,7 +71,14 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 	matchedProducts := make([]fareMatchedProduct, 0)
 	segmentOriginRef := catalogue.resolveStage(fareItemLocationRef(item, true), origin.StopRef, journey, true)
 	segmentDestinationRef := catalogue.resolveStage(fareItemLocationRef(item, false), destination.StopRef, journey, false)
-	for _, rule := range catalogue.rules {
+	wanted := ctdf.FareProductTypeSingleRide
+	if segment.returnTicket {
+		wanted = ctdf.FareProductTypeReturn
+	}
+	for ruleIndex, rule := range catalogue.rules {
+		if segment.returnTicket && len(rule.ProductRefs) == 0 && catalogue.products[rule.ProductRef].Type != wanted {
+			continue
+		}
 		if segment.railThrough && rule.RailConditions == nil {
 			continue
 		}
@@ -99,6 +107,12 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 		}
 		if ruleOrigin == nil || ruleDestination == nil {
 			continue
+		}
+		if segment.inbound {
+			// A return is issued on the outward flow. Only the fare endpoints
+			// reverse. Operator, time and train checks use the actual ride.
+			ruleOrigin, ruleDestination = ruleDestination, ruleOrigin
+			originFareLocationRef, destinationFareLocationRef = destinationFareLocationRef, originFareLocationRef
 		}
 		if rule.EmptyFieldsAreFallback {
 			if rule.NetworkRef == "" && fareRefSetIntersects(serviceNetworks, catalogue.explicitFareNetworks) {
@@ -199,8 +213,10 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 				partialReason = appendFareReason(partialReason, "A matching fare rule references a missing product or offer.")
 				continue
 			}
-			if product.Type != ctdf.FareProductTypeSingleRide {
-				excludeFare(quote, offer.PrimaryIdentifier, "not_single")
+			if product.Type != wanted {
+				if !segment.returnTicket {
+					excludeFare(quote, offer.PrimaryIdentifier, "not_single")
+				}
 				continue
 			}
 			if !fareOfferValidForProduct(offer, valuationTime, product, journey) {
@@ -275,6 +291,9 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 					conditions = append(conditions, fareRiderCondition(rider))
 				}
 			}
+			if !segment.returnTicket {
+				conditions = slices.DeleteFunc(conditions, func(c string) bool { return strings.HasPrefix(c, "Return ") || strings.HasPrefix(c, "Return:") })
+			}
 			nonStandardDiscount := rule.RailConditions != nil && rule.RailConditions.NonStandardDiscount
 			priceVariants := railFarePriceVariants(catalogue, product, offer.Price, travelDate, age, requestedRailcards, nonStandardDiscount, minimumFareApplies)
 			for _, priceVariant := range priceVariants {
@@ -300,6 +319,7 @@ func calculateFareSegment(valuationTime time.Time, segment effectiveFareSegment,
 					PurchaseURL: offer.SalesURL,
 				}
 				matchedProducts = append(matchedProducts, fareMatchedProduct{
+					ruleIndex: ruleIndex, variant: priceVariant.key, minimumAdjustment: priceVariant.minimumAdjustment,
 					alternative:          alternative,
 					legGroupRef:          rule.LegGroupRef,
 					offerRef:             offer.PrimaryIdentifier,

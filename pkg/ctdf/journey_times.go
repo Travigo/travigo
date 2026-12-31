@@ -36,7 +36,7 @@ func InterpolateMissingJourneyTimes(journey *Journey) error {
 }
 
 func interpolateJourneySegment(segment []JourneyCall) error {
-	type times struct{ arrival, departure time.Time }
+	type times struct{ arrival, departure ServiceTime }
 	calls := make([]times, len(segment))
 	for index, call := range segment {
 		calls[index] = times{call.Arrival, call.Departure}
@@ -65,7 +65,8 @@ func interpolateJourneySegment(segment []JourneyCall) error {
 			return fmt.Errorf("arrival precedes previous departure at call %d", next)
 		}
 		for index := previous + 1; index < next; index++ {
-			estimated := start.Add((end.Sub(start) / time.Duration(next-previous)) * time.Duration(index-previous)).Truncate(time.Second)
+			step := end.Sub(start) / time.Duration(next-previous)
+			estimated := NewServiceTime((start.Offset() + step*time.Duration(index-previous)).Truncate(time.Second))
 			calls[index] = times{estimated, estimated}
 		}
 		previous = next

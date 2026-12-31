@@ -10,10 +10,11 @@ import (
 )
 
 type farePriceVariant struct {
-	key           string
-	price         ctdf.FareMoney
-	conditions    []string
-	partialReason string
+	key               string
+	minimumAdjustment int64
+	price             ctdf.FareMoney
+	conditions        []string
+	partialReason     string
 }
 
 func railFarePriceVariants(catalogue *fareCatalogue, product ctdf.FareProduct, base ctdf.FareMoney, travelDate time.Time, age *int, cards []ctdf.FareRiderCategory, nonStandardDiscount, minimumFareApplies bool) []farePriceVariant {
@@ -93,6 +94,7 @@ func railFarePriceVariants(catalogue *fareCatalogue, product ctdf.FareProduct, b
 				cardVariant.price = base
 				cardVariant.partialReason = appendFareReason(cardVariant.partialReason, "A train restriction requires a railcard minimum fare, but no valid minimum-fare record was imported for this card and ticket.")
 			} else if cardVariant.price.AmountMinor < minimum.AmountPence {
+				cardVariant.minimumAdjustment = minimum.AmountPence - cardVariant.price.AmountMinor
 				cardVariant.price.AmountMinor = minimum.AmountPence
 				cardVariant.conditions = append(cardVariant.conditions, fmt.Sprintf("Railcard minimum fare applied: %d pence", minimum.AmountPence))
 			}

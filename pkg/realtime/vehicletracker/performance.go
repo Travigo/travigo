@@ -40,7 +40,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 	if journey.Availability != nil && !journey.Availability.MatchDate(date) {
 		return
 	}
-	run := &ctdf.RealtimeJourney{Journey: journey, Service: journey.Service, JourneyRunDate: date}
+	run := &ctdf.RealtimeJourney{Journey: journey, Service: journey.Service, JourneyRunDate: ctdf.DateOf(date)}
 	terminal := len(cached.StopKeys)
 	enqueue := func(index int, at, recorded time.Time, evidence string) bool {
 		obs, ok := journeyperformance.NewArrivalEstimate(run, index, at, recorded, event.SourceType, realtimeEventDatasetID(event), evidence)
@@ -84,7 +84,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 			if stop.ExcludeForecast || (!stop.HasArrivalOffset && !isRealtimePredictionTime(stop.ArrivalTime)) || performanceStopIndex(cached, stop) != terminal {
 				continue
 			}
-			if !stop.ArrivalTime.IsZero() && stop.ArrivalTime.Year() != 1970 {
+			if isRealtimePredictionTime(stop.ArrivalTime) {
 				enqueue(terminal, stop.ArrivalTime, event.RecordedAt, journeyperformance.EvidenceForecast)
 				return
 			}
@@ -98,7 +98,7 @@ func (consumer *BatchConsumer) recordVehicleArrival(id string, event *VehicleUpd
 			return
 		}
 	}
-	localDate := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, consumer.loadLocation(journey.DepartureTimezone))
+	localDate := run.JourneyRunDate.Midnight(consumer.loadLocation(journey.DepartureTimezone))
 	scheduled := ctdf.ScheduledTimeOnServiceDate(journey, terminal-1, localDate, ctdf.BoardTypeArrival)
 	if !scheduled.IsZero() {
 		enqueue(terminal, scheduled.Add(time.Duration(delay)*time.Second), event.RecordedAt, journeyperformance.EvidenceForecast)

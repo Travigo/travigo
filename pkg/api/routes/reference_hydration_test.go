@@ -40,7 +40,7 @@ func TestPlannerReferencesBatchedAcrossPlans(t *testing.T) {
 		for i := 0; i < 30; i++ {
 			plans.JourneyPlans = append(plans.JourneyPlans, ctdf.JourneyPlan{RouteItems: []ctdf.JourneyPlanRouteItem{{Journey: &ctdf.Journey{ServiceRef: "service-alias", OperatorRef: "operator-alias"}, OriginStopRef: "origin-alias", DestinationStopRef: "platform"}, {OriginStopRef: "transfer-alias", DestinationStopRef: "missing"}}})
 		}
-		hydratePlannerReferences(plans)
+		hydratePlannerReferences(t.Context(), plans)
 		events := mt.GetAllStartedEvents()
 		if len(events) != 3 {
 			mt.Fatalf("got %d database commands, want 3", len(events))
@@ -67,7 +67,7 @@ func TestBoardDisplayBatchAndProjection(t *testing.T) {
 			board = append(board, &ctdf.DepartureBoard{Journey: &ctdf.Journey{ServiceRef: "service"}, DestinationDisplay: "fallback", DisplayReference: &ctdf.BoardDisplayReference{StopRef: "platform", Arrival: i%2 == 0}})
 		}
 		board = append(board, &ctdf.DepartureBoard{Journey: &ctdf.Journey{ServiceRef: "service"}, DestinationDisplay: "origin-missing", DisplayReference: &ctdf.BoardDisplayReference{StopRef: "missing", Arrival: true}})
-		_, overrides := resolveDepartureBoardDestinationDisplays(board)
+		_, overrides := resolveDepartureBoardDestinationDisplays(t.Context(), board)
 		if overrides != 30 {
 			mt.Fatalf("got %d overrides", overrides)
 		}
@@ -81,7 +81,7 @@ func TestBoardDisplayBatchAndProjection(t *testing.T) {
 		}
 		// Reusing attached services must not trigger another service query, even for
 		// multiple entries; this fixture has no operators to hydrate.
-		hydrateDepartureBoardOperators(board)
+		hydrateDepartureBoardOperators(t.Context(), board)
 		events := mt.GetAllStartedEvents()
 		if len(events) != 2 {
 			mt.Fatalf("got %d reads, want one service and one stop batch", len(events))
@@ -107,7 +107,7 @@ func TestStopBatchPrefersPrimaryOverAlias(t *testing.T) {
 	mt.Run("primary precedence", func(mt *mtest.T) {
 		useMockReferences(mt)
 		reply(mt, "stops", bson.D{{Key: "primaryidentifier", Value: "requested"}}, bson.D{{Key: "primaryidentifier", Value: "other"}, {Key: "otheridentifiers", Value: bson.A{"requested"}}})
-		got := loadStopsByReferences(map[string]struct{}{"requested": {}, "absent": {}}, nil)
+		got := loadStopsByReferences(t.Context(), map[string]struct{}{"requested": {}, "absent": {}}, nil)
 		if got["requested"] == nil || got["requested"].PrimaryIdentifier != "requested" {
 			mt.Fatal("alias overwrote primary")
 		}
@@ -142,7 +142,7 @@ func TestRealtimeOnlySkipsOuterHydrationButKeepsNestedTracks(t *testing.T) {
 				bson.D{{Key: "stopref", Value: "unused-destination"}, {Key: "end", Value: true}},
 			}}})
 			reply(mt, "journey_tracks", bson.D{{Key: "primaryidentifier", Value: "track"}, {Key: "track", Value: bson.A{bson.D{{Key: "type", Value: "Point"}, {Key: "coordinates", Value: bson.A{1.0, 52.0}}}}}})
-			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", JourneyRunDate: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), Cancelled: true, Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
+			payload, _ := json.Marshal(&ctdf.RealtimeJourney{PrimaryIdentifier: "rt", JourneyRunDate: ctdf.DateOf(time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)), Cancelled: true, Journey: &ctdf.Journey{PrimaryIdentifier: "journey", TrackRef: "track"}})
 			server.Set("realtime-journey:mapping:travigo-journeyid:journey", "rt")
 			server.Set("realtime-journey:details/rt", string(payload))
 			mt.ClearEvents()
@@ -197,7 +197,7 @@ func TestMissingShortenedDisplayRetainsTerminalFallback(t *testing.T) {
 		useMockReferences(mt)
 		reply(mt, "stops", bson.D{{Key: "primaryidentifier", Value: "terminal"}, {Key: "primaryname", Value: "Scheduled Terminal"}})
 		item := &ctdf.DepartureBoard{Journey: &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "terminal", Start: true, End: true}}}, DisplayReference: &ctdf.BoardDisplayReference{StopRef: "missing"}}
-		resolveDepartureBoardDestinationDisplays([]*ctdf.DepartureBoard{item})
+		resolveDepartureBoardDestinationDisplays(t.Context(), []*ctdf.DepartureBoard{item})
 		if item.DestinationDisplay != "Scheduled Terminal" {
 			mt.Fatalf("terminal fallback lost: %q", item.DestinationDisplay)
 		}
@@ -219,7 +219,7 @@ func TestPlannerEndpointPrimaryIDsCannotBeOverwritten(t *testing.T) {
 					owner.Platforms = []*ctdf.StopPlatform{{PrimaryIdentifier: target}}
 				}
 				plans.JourneyPlans = []ctdf.JourneyPlan{{RouteItems: []ctdf.JourneyPlanRouteItem{{OriginStopRef: "origin", DestinationStopRef: "destination"}}}}
-				hydratePlannerReferences(plans)
+				hydratePlannerReferences(t.Context(), plans)
 				got := plans.JourneyPlans[0].RouteItems[0]
 				if got.OriginStop != &plans.OriginStop || got.DestinationStop != &plans.DestinationStop {
 					t.Fatalf("endpoint primary overwritten: origin=%+v destination=%+v", got.OriginStop, got.DestinationStop)
@@ -247,7 +247,7 @@ func TestPlannerEndpointAliasAndPlatformCannotMaskOtherPrimary(t *testing.T) {
 				endpointDoc = append(endpointDoc, bson.E{Key: "platforms", Value: bson.A{bson.D{{Key: "primaryidentifier", Value: "exact"}}}})
 			}
 			reply(mt, "stops", bson.D{{Key: "primaryidentifier", Value: "exact"}, {Key: "primaryname", Value: "Exact Stop"}}, endpointDoc)
-			hydratePlannerReferences(plans)
+			hydratePlannerReferences(t.Context(), plans)
 			got := plans.JourneyPlans[0].RouteItems[0]
 			if got.OriginStop == nil || got.OriginStop.PrimaryIdentifier != "exact" || got.OriginStop.PrimaryName != "Exact Stop" {
 				mt.Fatalf("endpoint masked exact match: %+v", got.OriginStop)

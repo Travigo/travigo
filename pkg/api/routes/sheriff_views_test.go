@@ -146,7 +146,9 @@ func TestWebViewsExposeProviderTimeout(t *testing.T) {
 }
 
 func TestWebBoardSheriffViewKeepsDisplayFieldsWithoutJourneyGraphs(t *testing.T) {
+	at := time.Date(2026, 3, 28, 23, 30, 0, 0, time.UTC)
 	board := &ctdf.DepartureBoard{
+		ServiceDate: ctdf.DateOf(at.Add(time.Hour)),
 		Journey: &ctdf.Journey{
 			PrimaryIdentifier: "journey-1",
 			OtherIdentifiers:  map[string]string{"unused": "alias"},
@@ -165,11 +167,15 @@ func TestWebBoardSheriffViewKeepsDisplayFieldsWithoutJourneyGraphs(t *testing.T)
 		DestinationDisplay: "Destination",
 		Type:               ctdf.DepartureBoardRecordTypeRealtimeTracked,
 		Platform:           "2",
-		Time:               time.Now(),
+		Time:               at,
 	}
 
 	result := marshalSheriffMap(t, []string{"web-board"}, board)
-	requireKeys(t, result, "Journey", "DestinationDisplay", "Type", "Platform", "Time")
+	requireKeys(t, result, "Journey", "DestinationDisplay", "Type", "Platform", "Time", "ServiceDate")
+	data, err := json.Marshal(result)
+	if err != nil || !strings.Contains(string(data), `"ServiceDate":"2026-03-29"`) || !strings.Contains(string(data), `"Time":"2026-03-28T23:30:00Z"`) {
+		t.Fatalf("web board date and time: %s, %v", data, err)
+	}
 	journey := result["Journey"].(map[string]interface{})
 	requireKeys(t, journey, "PrimaryIdentifier", "Service", "RealtimeJourney")
 	forbidKeys(t, journey, "OtherIdentifiers", "Path", "Track", "DataSource", "Operator")
@@ -410,7 +416,7 @@ func TestPassingPathIsStoredButExcludedFromJourneyViews(t *testing.T) {
 }
 
 func TestJourneyPathTrackDefaultsMatchSheriffCompatibility(t *testing.T) {
-	arrival := time.Date(2026, time.November, 13, 9, 0, 0, 0, time.UTC)
+	arrival := ctdf.ServiceTimeAt(9, 0, 0)
 	journey := &ctdf.Journey{
 		PrimaryIdentifier: "journey-1",
 		Calls: []ctdf.JourneyCall{
@@ -438,7 +444,7 @@ func TestJourneyPathTrackDefaultsMatchSheriffCompatibility(t *testing.T) {
 	if _, ok := leg["DestinationActivity"].([]interface{}); !ok {
 		t.Fatalf("legacy sheriff destination activity = %#v, want array", leg["DestinationActivity"])
 	}
-	if got, ok := leg["DestinationArrivalTime"].(time.Time); !ok || !got.Equal(arrival) {
+	if got, ok := leg["DestinationArrivalTime"].(ctdf.ServiceTime); !ok || !got.Equal(arrival) {
 		t.Fatalf("legacy sheriff destination arrival = %#v, want %s", leg["DestinationArrivalTime"], arrival)
 	}
 	if got := leg["DestinationPlatform"]; got != "2" {
@@ -448,7 +454,7 @@ func TestJourneyPathTrackDefaultsMatchSheriffCompatibility(t *testing.T) {
 	if got := secondLeg["OriginPlatform"]; got != "2" {
 		t.Fatalf("legacy next origin platform = %#v, want canonical platform 2", got)
 	}
-	if got, ok := secondLeg["OriginArrivalTime"].(time.Time); !ok || !got.Equal(arrival) {
+	if got, ok := secondLeg["OriginArrivalTime"].(ctdf.ServiceTime); !ok || !got.Equal(arrival) {
 		t.Fatalf("legacy next origin arrival = %#v, want canonical arrival %s", secondLeg["OriginArrivalTime"], arrival)
 	}
 	for _, side := range []struct {
@@ -487,8 +493,8 @@ func TestJourneyPathTrackDefaultsMatchSheriffCompatibility(t *testing.T) {
 	if track, exists := legacyJSONLeg["Track"]; !exists || track != nil {
 		t.Fatalf("plain JSON legacy track = %#v, want null", track)
 	}
-	if got, ok := legacyJSONLeg["DestinationArrivalTime"].(string); !ok || got != arrival.Format(time.RFC3339) {
-		t.Fatalf("plain JSON destination arrival = %#v, want %s", legacyJSONLeg["DestinationArrivalTime"], arrival.Format(time.RFC3339))
+	if got, ok := legacyJSONLeg["DestinationArrivalTime"].(string); !ok || got != "0000-01-01T09:00:00Z" {
+		t.Fatalf("plain JSON destination arrival = %#v, want %s", legacyJSONLeg["DestinationArrivalTime"], "0000-01-01T09:00:00Z")
 	}
 	if trackRef, exists := legacyJSONLeg["TrackRef"]; !exists || trackRef != "" {
 		t.Fatalf("plain JSON legacy track ref = %#v, want empty string", trackRef)
@@ -496,7 +502,7 @@ func TestJourneyPathTrackDefaultsMatchSheriffCompatibility(t *testing.T) {
 }
 
 func TestJourneyCallsFormatUsesCanonicalCallFields(t *testing.T) {
-	arrival := time.Date(2026, time.November, 13, 9, 0, 0, 0, time.UTC)
+	arrival := ctdf.ServiceTimeAt(9, 0, 0)
 	journey := &ctdf.Journey{Calls: []ctdf.JourneyCall{{
 		StopRef: "stop", Arrival: arrival, Departure: arrival.Add(time.Minute), Platform: "2",
 		Activity: []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivityPickup}, Start: true,
@@ -560,6 +566,23 @@ func TestStopSearchIncludesPlannerTimezone(t *testing.T) {
 	stop := &ctdf.Stop{PrimaryIdentifier: "PAR", Timezone: "Europe/Paris"}
 	if got := marshalSheriffMap(t, []string{"web-stop-search"}, stop)["Timezone"]; got != stop.Timezone {
 		t.Fatalf("timezone %v", got)
+	}
+}
+
+func TestPlannerReturnCoverageViews(t *testing.T) {
+	ticket := ctdf.FareTicketCoverage{FromLeg: 2, ToLeg: 2, ReturnFromLeg: 1, ReturnToLeg: 1, ProductType: ctdf.FareProductTypeReturn}
+	q := &ctdf.FareQuote{Alternatives: []ctdf.FareQuoteAlternative{{Tickets: []ctdf.FareTicketCoverage{ticket}}}}
+	r := &ctdf.JourneyPlanResults{ReturnJourneyPlans: []ctdf.JourneyPlan{{}}, RoundTrips: []ctdf.RoundTrip{{Fare: q}}}
+	for _, view := range []string{"basic", "web-planner"} {
+		data, err := json.Marshal(marshalSheriffMap(t, []string{view}, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{`"ReturnJourneyPlans"`, `"RoundTrips"`, `"OutwardIndex":0`, `"ReturnIndex":0`, `"return_from_leg":1`, `"from_leg":2`} {
+			if !strings.Contains(string(data), key) {
+				t.Fatalf("%s omitted %s: %s", view, key, data)
+			}
+		}
 	}
 }
 

@@ -41,8 +41,9 @@ type siriStopCandidate struct {
 	OperatorRef        string
 	OtherIdentifiers   map[string]string
 	Direction          string
-	DepartureTime      time.Time
+	DepartureTime      ctdf.ServiceTime
 	DepartureTimezone  string
+	DataSource         *ctdf.DataSourceReference
 	DestinationDisplay string
 	Availability       *ctdf.Availability
 	Calls              bson.RawValue
@@ -263,7 +264,7 @@ func (rows siriCandidateRows) pack() (siriCandidateRows, bool) {
 }
 
 func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, direction, origin, destination string) (siriJourneyCandidates, error) {
-	candidates := siriJourneyCandidates{count: rows.count}
+	candidates := siriJourneyCandidates{count: rows.count, day: ctdf.DateOf(date)}
 	if rows.packed != nil {
 		var decoded struct{ Rows []*siriStopCandidate }
 		raw, err := s2.Decode(nil, rows.packed)
@@ -284,7 +285,7 @@ func (rows siriCandidateRows) forStopEvent(key string, date, aimed time.Time, di
 		activeByID[row.PrimaryIdentifier] = row
 		candidates.available = append(candidates.available, &ctdf.Journey{
 			PrimaryIdentifier: row.PrimaryIdentifier, ServiceRef: row.ServiceRef, Direction: row.Direction, OperatorRef: row.OperatorRef, OtherIdentifiers: row.OtherIdentifiers,
-			DepartureTime: row.DepartureTime, DepartureTimezone: row.DepartureTimezone,
+			DepartureTime: row.DepartureTime, DepartureTimezone: row.DepartureTimezone, DataSource: row.DataSource,
 			DestinationDisplay: row.DestinationDisplay, Availability: row.Availability,
 		})
 	}
@@ -377,7 +378,7 @@ func (rows siriCandidateRows) exactStopDeparture(candidates siriJourneyCandidate
 		if row == nil {
 			return nil, fmt.Errorf("decode SIRI journey path %q: candidate row disappeared", journey.PrimaryIdentifier)
 		}
-		matches, err := row.matchesExactDeparture(aimed, journey.DepartureTimezone, origin, destination)
+		matches, err := row.matchesExactDeparture(aimed, candidates.day, origin, destination)
 		if err != nil {
 			return nil, fmt.Errorf("inspect SIRI journey path %q: %w", journey.PrimaryIdentifier, err)
 		}
@@ -393,22 +394,22 @@ func (rows siriCandidateRows) exactStopDeparture(candidates siriJourneyCandidate
 }
 
 type siriStopTimeCall struct {
-	StopRef   string    `bson:"stopref"`
-	Arrival   time.Time `bson:"arrival"`
-	Departure time.Time `bson:"departure"`
-	Start     bool      `bson:"start"`
-	End       bool      `bson:"end"`
+	StopRef   string           `bson:"stopref"`
+	Arrival   ctdf.ServiceTime `bson:"arrival"`
+	Departure ctdf.ServiceTime `bson:"departure"`
+	Start     bool             `bson:"start"`
+	End       bool             `bson:"end"`
 }
 
-func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, origin, destination string) (bool, error) {
+func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, day ctdf.ServiceDate, origin, destination string) (bool, error) {
 	row.pathMutex.Lock()
 	defer row.pathMutex.Unlock()
+	journey := &ctdf.Journey{
+		PrimaryIdentifier: row.PrimaryIdentifier, DepartureTime: row.DepartureTime,
+		DepartureTimezone: row.DepartureTimezone, DataSource: row.DataSource, Calls: row.path,
+	}
 	if row.pathLoaded {
-		journey := &ctdf.Journey{
-			PrimaryIdentifier: row.PrimaryIdentifier, DepartureTime: row.DepartureTime,
-			DepartureTimezone: row.DepartureTimezone, Calls: row.path,
-		}
-		return exactSiriDepartureMatchAtStops(siriJourneyCandidates{available: []*ctdf.Journey{journey}}, aimed, "", origin, destination) == journey, nil
+		return siriScheduleMatches(journey, day, aimed, 0, siriDeparturesAtEndpoints(journey, origin, destination)...), nil
 	}
 	if row.Calls.Type != bson.TypeArray {
 		return false, fmt.Errorf("journey has no calls array")
@@ -445,7 +446,7 @@ func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, o
 				return false, nil
 			}
 		}
-		return sameSiriScheduleMinute(row.DepartureTime, aimed, timezone), nil
+		return siriScheduleMatches(journey, day, aimed, 0, row.DepartureTime), nil
 	}
 	for index, call := range calls {
 		if call.StopRef != origin || (destination != "" && !siriStopTimeCallsConnect(calls, index, destination)) {
@@ -455,7 +456,7 @@ func (row *siriStopCandidate) matchesExactDeparture(aimed time.Time, timezone, o
 		if departure.IsZero() {
 			departure = call.Arrival
 		}
-		if sameSiriScheduleMinute(departure, aimed, timezone) {
+		if siriScheduleMatches(journey, day, aimed, 0, departure) {
 			return true, nil
 		}
 	}

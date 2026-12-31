@@ -447,7 +447,7 @@ func (consumer *BatchConsumer) recordActualStopObservations(journeyID string, ev
 		PrimaryIdentifier: journeyID,
 		Journey:           cachedJourney.Journey,
 		Service:           cachedJourney.Journey.Service,
-		JourneyRunDate:    serviceDate,
+		JourneyRunDate:    ctdf.DateOf(serviceDate),
 	}
 	return queueActualStopObservations(context.Background(), actualJourney, cachedJourney.StopOccurrences,
 		event.VehicleLocationUpdate.ActualStopUpdates, event, currentTime)
@@ -527,11 +527,13 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 	// location, history and emitted events. Keep independent location/prediction streams
 	// distinct where their timestamps differ.
 	ownershipKey := ""
+	var siriDay time.Time
 	update := vehicleUpdateEvent.VehicleLocationUpdate
 	if sourceType == "siri-vm" {
 		// Match the service day used by the identifier, including feeds
 		// which send a year-one frame instead of omitting it.
-		update.Timeframe = identifiers.SiriServiceDate(update.Timeframe, vehicleUpdateEvent.RecordedAt).Format(ctdf.YearMonthDayFormat)
+		siriDay = identifiers.SiriServiceDate(update.Timeframe, vehicleUpdateEvent.RecordedAt)
+		update.Timeframe = siriDay.Format(ctdf.YearMonthDayFormat)
 		if update.VehicleIdentifier != "" {
 			ownershipKey = gtfsJourneyOwnershipKey(identifyingInformation["LinkedDataset"], update.VehicleIdentifier, update.Timeframe)
 		}
@@ -562,6 +564,7 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 
 	{
 		var journey string
+		var matchedByLocation bool
 		var err error
 
 		// TODO use an interface here to reduce duplication
@@ -574,7 +577,7 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 			if vehicleUpdateEvent.DataSource != nil {
 				journeyIdentifier.SourceDataset = vehicleUpdateEvent.DataSource.DatasetID
 			}
-			journey, err = journeyIdentifier.IdentifyJourney()
+			journey, matchedByLocation, err = identifySiriJourney(journeyIdentifier, siriDay, update.Location)
 
 			// TODO yet another special TfL only thing that shouldn't be here
 			if err != nil && identifyingInformation["OperatorRef"] == "gb-noc-TFLO" {
@@ -591,13 +594,17 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 			return "", telemetry.DatasetEventUnmatched
 		}
 
-		if err != nil {
-			if !identifiers.IsJourneyMiss(err) {
+		if err != nil || matchedByLocation {
+			if err != nil && !identifiers.IsJourneyMiss(err) {
 				log.Warn().Err(err).Str("dataset", realtimeEventDatasetID(vehicleUpdateEvent)).Msg("Journey lookup failed without caching")
 				return "", telemetry.DatasetEventLookupFailed
 			}
 			var locationJourneyID string
-			if err != identifiers.ErrInactiveTrip && identifyingInformation[GTFSChange] == "" {
+			if matchedByLocation {
+				locationJourneyID = journey
+			} else if err != identifiers.ErrInactiveTrip && err != identifiers.ErrBODSDeparture &&
+				err != identifiers.ErrSiriArrivalAmbiguous && identifyingInformation[GTFSChange] == "" {
+				// GPS considers a wider departure window and cannot enforce a SIRI arrival tie.
 				var lookupErr error
 				locationJourneyID, lookupErr = consumer.identifyJourneyFromLocation(vehicleUpdateEvent, sourceType, identifyingInformation)
 				if lookupErr != nil {
@@ -636,11 +643,11 @@ func (consumer *BatchConsumer) identifyVehicle(vehicleUpdateEvent *VehicleUpdate
 				errorCode = "NONREF_OPERATOR"
 			case "Could not find related Service":
 				errorCode = "NONREF_SERVICE"
-			case "Could not find related Journeys":
+			case "Could not find related Journeys", identifiers.ErrBODSDeparture.Error():
 				errorCode = "NONREF_JOURNEY"
 			case "Could not narrow down to single Journey with departure time. Now zero":
 				errorCode = "JOURNEYNARROW_ZERO"
-			case "Could not narrow down to single Journey by time. Still many remaining":
+			case "Could not narrow down to single Journey by time. Still many remaining", identifiers.ErrSiriArrivalAmbiguous.Error():
 				errorCode = "JOURNEYNARROW_MANY"
 			case identifiers.ErrAmbiguousTrip.Error():
 				errorCode = "AMBIGUOUS_TRIP"
@@ -743,7 +750,7 @@ func publishTfLBusFallback(queue rmq.Queue, event *VehicleUpdateEvent, identifyi
 	}
 
 	departure := identifyingInformation["OriginAimedDepartureTime"]
-	identity := fmt.Sprintf("%s\x00%s\x00%s", line, plate, departure)
+	identity := fmt.Sprintf("%s\x00%s\x00%s\x00%s", line, plate, departure, identifyingInformation["VehicleJourneyRef"])
 	if departure == "" {
 		identity = event.LocalID
 	}
@@ -768,6 +775,7 @@ func publishTfLBusFallback(queue rmq.Queue, event *VehicleUpdateEvent, identifyi
 		"Line":                     line,
 		"DirectionRef":             identifyingInformation["DirectionRef"],
 		"NumberPlate":              plate,
+		"VehicleJourneyRef":        identifyingInformation["VehicleJourneyRef"],
 		"OriginRef":                identifyingInformation["OriginRef"],
 		"DestinationRef":           identifyingInformation["DestinationRef"],
 		"OriginAimedDepartureTime": identifyingInformation["OriginAimedDepartureTime"],
@@ -958,7 +966,7 @@ func identifyGTFS(event *VehicleUpdateEvent, info map[string]string, m *identifi
 	id, err := r.IdentifyJourney()
 	if err == nil {
 		if !r.ServiceDate.IsZero() {
-			u.Timeframe = r.ServiceDate.Format(ctdf.YearMonthDayFormat)
+			u.Timeframe = r.ServiceDate.String()
 		}
 		if m != nil {
 			if m.undated || !r.ServiceDate.IsZero() {

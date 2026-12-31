@@ -42,7 +42,7 @@ func TestProviderNeutralWorkingDatedRoute(t *testing.T) {
 		tomorrowStr := tomorrow.Format(ctdf.YearMonthDayFormat)
 		now := time.Now().Add(-time.Minute)
 		// No RID, TrainUID, or Darwin mapping is involved for either endpoint.
-		status := &ctdf.RealtimeJourney{PrimaryIdentifier: "mock-operator-status", JourneyRunDate: tomorrow, Cancelled: true, ModificationDateTime: now,
+		status := &ctdf.RealtimeJourney{PrimaryIdentifier: "mock-operator-status", JourneyRunDate: ctdf.DateOf(tomorrow), Cancelled: true, ModificationDateTime: now,
 			Journey: &ctdf.Journey{PrimaryIdentifier: target}}
 		raw, err := json.Marshal(status)
 		if err != nil {

@@ -19,6 +19,8 @@ func planJourneyItems(plan ctdf.JourneyPlan) []ctdf.JourneyPlanRouteItem {
 }
 
 type effectiveFareSegment struct {
+	returnTicket      bool
+	inbound           bool
 	firstLeg          int // zero-based index in the transit itinerary
 	railThrough       bool
 	item              ctdf.JourneyPlanRouteItem
@@ -163,7 +165,7 @@ func makeEffectiveFareSegment(items []ctdf.JourneyPlanRouteItem, segmentIndex in
 	operatorRefs := fareOperatorRefsForItems(items)
 	journey.ServiceRef = first.Journey.ServiceRef
 	journey.OperatorRef = first.Journey.OperatorRef
-	journey.DepartureTime = first.StartTime
+	journey.DepartureTime = origin.Departure
 	journey.DepartureTimezone = first.Journey.DepartureTimezone
 	if journey.DepartureTimezone == "" && origin.Stop != nil {
 		journey.DepartureTimezone = origin.Stop.Timezone
@@ -337,22 +339,15 @@ func fareItemValidationTimes(item ctdf.JourneyPlanRouteItem) (time.Time, time.Ti
 	if arrival.IsZero() {
 		arrival = item.ArrivalTime
 	}
-	if item.Journey != nil {
-		origin, destination, _, _, endpointsOK := fareItemEndpointCalls(item)
-		if departure.IsZero() {
-			if endpointsOK && origin != nil {
-				departure = origin.Departure
-				if departure.IsZero() {
-					departure = origin.Arrival
-				}
+	if item.Journey != nil && !item.ServiceDate.IsZero() && (departure.IsZero() || arrival.IsZero()) {
+		_, _, start, end, ok := fareItemEndpointCalls(item)
+		if ok {
+			day := item.ServiceDate.Midnight(item.Journey.ScheduleLocation(time.UTC))
+			if departure.IsZero() {
+				departure = ctdf.ScheduledTimeOnServiceDate(item.Journey, start, day, ctdf.BoardTypeDeparture)
 			}
-		}
-		if arrival.IsZero() {
-			if endpointsOK && destination != nil {
-				arrival = destination.Arrival
-				if arrival.IsZero() {
-					arrival = destination.Departure
-				}
+			if arrival.IsZero() {
+				arrival = ctdf.ScheduledTimeOnServiceDate(item.Journey, end-1, day, ctdf.BoardTypeArrival)
 			}
 		}
 	}

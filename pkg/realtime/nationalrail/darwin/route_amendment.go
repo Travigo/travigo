@@ -18,29 +18,29 @@ import (
 
 type darwinCall struct {
 	stop               *ctdf.Stop
-	arrival, departure time.Time
+	arrival, departure ctdf.ServiceTime
 	activity           []ctdf.JourneyPathItemActivity
 	platform           string
 	formationID        string
 }
 
-func scheduleClock(public, working string) time.Time {
+func scheduleClock(public, working string) ctdf.ServiceTime {
 	for _, raw := range []string{public, working} {
 		raw = strings.TrimSuffix(strings.TrimSpace(raw), "H")
 		for _, layout := range []string{"15:04:05", "15:04", "1504"} {
-			if clock, err := time.Parse(layout, raw); err == nil {
-				return clock.AddDate(-1, 0, 0)
+			if clock, err := ctdf.ParseClock(layout, raw); err == nil {
+				return clock
 			}
 		}
 	}
-	return time.Time{}
+	return ctdf.ServiceTime{}
 }
 
 func buildDarwinCalls(calls []darwinCall) []ctdf.JourneyCall {
 	if len(calls) < 2 {
 		return nil
 	}
-	var last time.Time
+	var last ctdf.ServiceTime
 	for i := range calls {
 		call := &calls[i]
 		if call.arrival.IsZero() {
@@ -52,10 +52,8 @@ func buildDarwinCalls(calls []darwinCall) []ctdf.JourneyCall {
 		if call.arrival.IsZero() {
 			return nil
 		}
-		for _, clock := range []*time.Time{&call.arrival, &call.departure} {
-			for clock.Before(last) {
-				*clock = clock.AddDate(0, 0, 1)
-			}
+		for _, clock := range []*ctdf.ServiceTime{&call.arrival, &call.departure} {
+			*clock = clock.AfterRollover(last)
 			last = *clock
 		}
 	}
@@ -110,7 +108,7 @@ func publishDarwinPath(ctx context.Context, run *ctdf.RealtimeJourney, calls []c
 	amended.ReplacesJourneyRefs = []string{base.PrimaryIdentifier}
 	amended.AmendmentStopRefs = base.GetStopRefs()
 	amended.Availability = &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: date}}}
-	amended.Expiry = run.JourneyRunDate.AddDate(0, 0, 2)
+	amended.Expiry = run.JourneyRunDate.Midnight(time.UTC).AddDate(0, 0, 2)
 	amended.DataSource = &ctdf.DataSourceReference{DatasetID: railutils.DarwinAmendmentDataset, ProviderName: "National Rail"}
 	if err := amended.ValidatePath(); err != nil {
 		return err
@@ -437,9 +435,8 @@ func sameDarwinCallClock(oldCall, candidate *ctdf.JourneyCall) bool {
 	return true
 }
 
-func sameTimeOfDay(left, right time.Time) bool {
-	return left.Hour() == right.Hour() && left.Minute() == right.Minute() &&
-		left.Second() == right.Second() && left.Nanosecond() == right.Nanosecond()
+func sameTimeOfDay(left, right ctdf.ServiceTime) bool {
+	return left.Offset()%(24*time.Hour) == right.Offset()%(24*time.Hour)
 }
 
 // Keep the imported path and its geometry when the passenger calling pattern
@@ -544,7 +541,7 @@ func reconcileDarwinRun(ctx context.Context, run *ctdf.RealtimeJourney, id, uid,
 		return nil, err
 	}
 	if run != nil && run.Journey != nil && run.Journey.PrimaryIdentifier == journey.PrimaryIdentifier &&
-		run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) == serviceDate {
+		run.JourneyRunDate.String() == serviceDate {
 		if darwinJourneysPathChanged(run.Journey, journey) {
 			remapDarwinStopState(run, journey)
 			run.Journey = journey
@@ -556,12 +553,12 @@ func reconcileDarwinRun(ctx context.Context, run *ctdf.RealtimeJourney, id, uid,
 
 	journey.GetService()
 	if run != nil && (run.Journey == nil || run.Journey.PrimaryIdentifier != journey.PrimaryIdentifier ||
-		run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate) {
+		run.JourneyRunDate.String() != serviceDate) {
 		invalidateDarwinFormationLoadingForReplacement(run)
 	}
-	if run == nil || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate {
+	if run == nil || run.JourneyRunDate.String() != serviceDate {
 		run = &ctdf.RealtimeJourney{
-			PrimaryIdentifier: id, JourneyRunDate: date, CreationDateTime: now,
+			PrimaryIdentifier: id, JourneyRunDate: ctdf.DateOf(date), CreationDateTime: now,
 			TimeoutDurationMinutes: 181, Reliability: ctdf.RealtimeJourneyReliabilityExternalProvided,
 			DataSource: source,
 		}

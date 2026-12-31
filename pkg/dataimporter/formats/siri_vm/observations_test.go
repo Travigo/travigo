@@ -34,6 +34,11 @@ func TestVehicleUpdatePreservesSIRIJourneyReferencesAndEmptyStops(t *testing.T) 
 	if !strings.Contains(event.LocalID, "dated-vj") || !strings.Contains(event.LocalID, "raw-vj") {
 		t.Fatalf("local journey key omits one SIRI reference: %q", event.LocalID)
 	}
+	activity.MonitoredVehicleJourney.DestinationAimedArrivalTime = now.Add(time.Hour).Format(time.RFC3339)
+	withArrival := vehicleUpdate(activity, datasets.DataSet{}, &ctdf.DataSourceReference{DatasetID: "feed"})
+	if withArrival.LocalID == event.LocalID {
+		t.Fatal("aimed arrival reused the observation and mapping key for a missing arrival")
+	}
 	if event.RecordedAt.Nanosecond() != 0 || event.RecordedAt.Location() != time.UTC {
 		t.Fatalf("RFC3339 timestamp parse = %s", event.RecordedAt)
 	}
@@ -119,7 +124,7 @@ func TestSiriVMStreamSkipsStaleJourneyAndRetainsFreshExtensions(t *testing.T) {
 	now := time.Now().UTC()
 	stale := now.Add(-time.Hour).Format(time.RFC3339)
 	fresh := now.Format(time.RFC3339)
-	xml := "<Siri><VehicleActivity><RecordedAtTime>" + stale + "</RecordedAtTime><MonitoredVehicleJourney><Bearing>invalid</Bearing></MonitoredVehicleJourney></VehicleActivity><VehicleActivity><MonitoredVehicleJourney><VehicleRef>123</VehicleRef><VehicleLocation><Longitude>1</Longitude><Latitude>52</Latitude></VehicleLocation></MonitoredVehicleJourney><RecordedAtTime>" + fresh + "</RecordedAtTime><Extensions><VehicleJourney><SeatedCapacity>50</SeatedCapacity><SeatedOccupancy>30</SeatedOccupancy></VehicleJourney></Extensions></VehicleActivity></Siri>"
+	xml := "<Siri><VehicleActivity><RecordedAtTime>" + stale + "</RecordedAtTime><MonitoredVehicleJourney><Bearing>invalid</Bearing></MonitoredVehicleJourney></VehicleActivity><VehicleActivity><MonitoredVehicleJourney><DestinationAimedArrivalTime>" + fresh + "</DestinationAimedArrivalTime><VehicleRef>123</VehicleRef><VehicleLocation><Longitude>1</Longitude><Latitude>52</Latitude></VehicleLocation></MonitoredVehicleJourney><RecordedAtTime>" + fresh + "</RecordedAtTime><Extensions><VehicleJourney><SeatedCapacity>50</SeatedCapacity><SeatedOccupancy>30</SeatedOccupancy></VehicleJourney></Extensions></VehicleActivity></Siri>"
 	dataset := datasets.DataSet{Identifier: t.Name()}
 	dataset.SupportedObjects.RealtimeJourneys = true
 	q := rmq.NewTestQueue("test")
@@ -130,5 +135,8 @@ func TestSiriVMStreamSkipsStaleJourneyAndRetainsFreshExtensions(t *testing.T) {
 	event, err := vehicletracker.DecodeRealtimeQueueEvent([]byte(q.LastDeliveries[0]))
 	if err != nil || event.VehicleLocationUpdate.Occupancy.SeatedOccupancy != 30 || event.VehicleLocationUpdate.VehicleIdentifier != "123" {
 		t.Fatal(event, err)
+	}
+	if got := event.VehicleLocationUpdate.IdentifyingInformation["DestinationAimedArrivalTime"]; got != fresh {
+		t.Fatalf("queued destination aimed arrival = %q, want %q", got, fresh)
 	}
 }

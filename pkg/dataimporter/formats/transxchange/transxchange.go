@@ -355,14 +355,15 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 	// A little cheat for handling frequent services by just duplicating the VehicleJourney record for each frequent run
 	for _, txcJourney := range doc.VehicleJourneys {
 		if txcJourney.Frequency != nil && txcJourney.Frequency.Interval != nil {
-			departureTime, depErr := time.Parse("15:04:05", txcJourney.DepartureTime)
-			endTime, endErr := time.Parse("15:04:05", txcJourney.Frequency.EndTime)
+			departureTime, depErr := ctdf.ParseClock("15:04:05", txcJourney.DepartureTime)
+			endTime, endErr := ctdf.ParseClock("15:04:05", txcJourney.Frequency.EndTime)
 			interval, err := iso8601.ParseISO8601(txcJourney.Frequency.Interval.ScheduledFrequency)
-			if depErr != nil || endErr != nil || err != nil || interval.Shift(departureTime).Sub(departureTime) < time.Second {
+			step := timetableDuration(interval)
+			if depErr != nil || endErr != nil || err != nil || step < time.Second {
 				return datasets.DataImportReport{}, fmt.Errorf("invalid frequency for %s", txcJourney.VehicleJourneyCode)
 			}
 
-			for newDepartureTime := interval.Shift(departureTime); newDepartureTime.Sub(endTime) <= 0; newDepartureTime = interval.Shift(newDepartureTime) {
+			for newDepartureTime := departureTime.Add(step); !newDepartureTime.After(endTime); newDepartureTime = newDepartureTime.Add(step) {
 				// TODO(high-risk, NOT APPLIED): replace the reflection-based copier.CopyWithOption
 				// with a hand-written deep copy. Deferred because the existing call combines
 				// IgnoreEmpty:true with DeepCopy:true, and reproducing copier's exact field-by-field
@@ -382,7 +383,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					return datasets.DataImportReport{}, fmt.Errorf("copy journey %s: %w", txcJourney.VehicleJourneyCode, err)
 				}
 
-				copiedJourney.DepartureTime = newDepartureTime.Format("15:04:05")
+				copiedJourney.DepartureTime = newDepartureTime.String()
 				copiedJourney.VehicleJourneyCode = fmt.Sprintf("%s-%s", copiedJourney.VehicleJourneyCode, copiedJourney.DepartureTime)
 
 				doc.VehicleJourneys = append(doc.VehicleJourneys, &copiedJourney)
@@ -450,7 +451,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					}
 				}
 
-				departureTime, _ := time.Parse("15:04:05", txcJourney.DepartureTime)
+				departureTime, _ := ctdf.ParseClock("15:04:05", txcJourney.DepartureTime)
 
 				// Calculate availability from OperatingProfiles
 				var availability *ctdf.Availability
@@ -572,7 +573,7 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 					ctdfJourney.OtherIdentifiers["BlockNumber"] = txcJourney.Operational.Block.BlockNumber
 				}
 
-				timeCursor, _ := time.Parse("15:04:05", txcJourney.DepartureTime)
+				timeCursor := departureTime
 
 				// Create CTDF Journey path based on TXC VehicleJourney referenced JourneyPatternSection
 				path := make([]*ctdf.JourneyPathItem, 0, len(journeyPatternSection.JourneyPatternTimingLinks))
@@ -607,12 +608,12 @@ func (doc *TransXChange) Import(dataset datasets.DataSet, datasource *ctdf.DataS
 						originWaitTime, _ = iso8601.ParseISO8601(vehicleJourneyTimingLink.From.WaitTime)
 					}
 
-					timeCursor = originWaitTime.Shift(timeCursor)
+					timeCursor = timeCursor.Add(timetableDuration(originWaitTime))
 
 					originDepartureTime := timeCursor
 
 					travelTime, _ := iso8601.ParseISO8601(runTime)
-					destinationArrivalTime := travelTime.Shift(originDepartureTime)
+					destinationArrivalTime := originDepartureTime.Add(timetableDuration(travelTime))
 					timeCursor = destinationArrivalTime
 
 					// Calculate the destination display at this stop
@@ -919,4 +920,9 @@ func loadExistingTransXChangeRecords(ctx context.Context, collection *mongo.Coll
 		}
 	}
 	return recordsByID, nil
+}
+
+// Timetable intervals, waits and run times are elapsed durations.
+func timetableDuration(d iso8601.Duration) time.Duration {
+	return d.Shift(time.Time{}).Sub(time.Time{})
 }

@@ -2,15 +2,19 @@ package vehicletracker
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/adjust/rmq/v5"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 	"github.com/travigo/travigo/pkg/ctdf"
 	"github.com/travigo/travigo/pkg/database"
+	"github.com/travigo/travigo/pkg/realtime/telemetry"
 	"github.com/travigo/travigo/pkg/redis_client"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
 )
 
@@ -26,6 +30,26 @@ func setupIdentificationTestRedis(t *testing.T) *miniredis.Miniredis {
 		_ = client.Close()
 	})
 	return server
+}
+
+func TestTfLBusFallbackPreservesJourneyRef(t *testing.T) {
+	setupIdentificationTestRedis(t)
+	queue := rmq.NewTestQueue("tfl-bus-queue")
+	event := &VehicleUpdateEvent{VehicleLocationUpdate: &VehicleLocationUpdate{VehicleIdentifier: "bus"}}
+	info := map[string]string{"PublishedLineName": "H14", "OriginAimedDepartureTime": "2026-12-30T16:00:00Z"}
+	for _, ref := range []string{"430509", "430509", "430510"} {
+		info["VehicleJourneyRef"] = ref
+		publishTfLBusFallback(queue, event, info)
+	}
+	if len(queue.LastDeliveries) != 2 {
+		t.Fatalf("got %d fallback events, expected two distinct journeys", len(queue.LastDeliveries))
+	}
+	for i, want := range []string{"430509", "430510"} {
+		var payload struct{ VehicleJourneyRef string }
+		if err := json.Unmarshal([]byte(queue.LastDeliveries[i]), &payload); err != nil || payload.VehicleJourneyRef != want {
+			t.Fatalf("fallback reference = %q, want %q, err = %v", payload.VehicleJourneyRef, want, err)
+		}
+	}
 }
 
 func TestIdentificationMappingAcceptsOnlyNewerUpdates(t *testing.T) {
@@ -154,6 +178,69 @@ func TestSiriReusesMatchWhileCheckingGTFSOwnership(t *testing.T) {
 	})
 }
 
+func TestSiriArrivalTieDoesNotFallBackToGPS(t *testing.T) {
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	mt.Run("two matching arrivals and a conflicting third", func(mt *mtest.T) {
+		setupIdentificationTestRedis(mt.T)
+		old := database.Instance
+		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+		mt.Cleanup(func() { database.Instance = old })
+
+		operator := mt.Name() + time.Now().String()
+		departure := ctdf.ServiceTimeAt(12, 35, 0)
+		trip := func(id string, minutes int) bson.D {
+			return bson.D{
+				{Key: "primaryidentifier", Value: id},
+				{Key: "departuretimezone", Value: "Europe/London"},
+				{Key: "availability", Value: bson.M{"match": bson.A{bson.M{"type": "MatchAll"}}}},
+				{Key: "calls", Value: bson.A{
+					bson.M{"stopref": "a", "start": true, "departure": departure},
+					bson.M{"stopref": id, "arrival": departure.Add(time.Minute)},
+					bson.M{"stopref": "b", "end": true, "arrival": departure.Add(time.Duration(minutes) * time.Minute)},
+				}},
+			}
+		}
+		ns := mt.DB.Name() + ".journeys"
+		ids := []bson.D{}
+		for range 3 {
+			ids = append(ids, bson.D{{Key: "_id", Value: primitive.NewObjectID()}})
+		}
+		mt.AddMockResponses(
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".operators", mtest.FirstBatch,
+				bson.D{{Key: "primaryidentifier", Value: operator}}),
+			mtest.CreateCursorResponse(0, mt.DB.Name()+".services", mtest.FirstBatch,
+				bson.D{{Key: "primaryidentifier", Value: operator + "-94"}, {Key: "servicename", Value: "94"}}),
+			mtest.CreateCursorResponse(0, ns, mtest.FirstBatch, ids...),
+			mtest.CreateCursorResponse(0, ns, mtest.FirstBatch, ids...),
+			mtest.CreateCursorResponse(0, ns, mtest.FirstBatch, trip("first", 49), trip("second", 49), trip("third", 52)),
+		)
+		info := map[string]string{
+			"OperatorRef": operator, "PublishedLineName": "94", "OriginRef": "a", "DestinationRef": "b",
+			"FramedVehicleJourneyDate": "2026-12-30", "OriginAimedDepartureTime": "2026-12-30T12:35:00Z",
+			"DestinationAimedArrivalTime": "2026-12-30T13:24:00Z",
+		}
+		event := &VehicleUpdateEvent{
+			LocalID: "arrival-tie", SourceType: "siri-vm", RecordedAt: time.Date(2026, 12, 30, 13, 0, 0, 0, time.UTC),
+			DataSource: &ctdf.DataSourceReference{DatasetID: "gb-dft-bods-sirivm-all"},
+			VehicleLocationUpdate: &VehicleLocationUpdate{
+				Timeframe: "2026-12-30", VehicleIdentifier: "bus", IdentifyingInformation: info,
+				Location: ctdf.Location{Type: "Point", Coordinates: []float64{-1.89, 52.48}},
+			},
+		}
+		consumer := &BatchConsumer{}
+		if id, status := consumer.identifyVehicle(event, event.SourceType, info); id != "" || status != telemetry.DatasetEventUnmatched {
+			mt.Fatalf("arrival tie returned %q, %v", id, status)
+		}
+		if got := len(mt.GetAllStartedEvents()); got != 5 {
+			mt.Fatalf("expected only timetable lookups, got %d Mongo commands", got)
+		}
+		event.RecordedAt = event.RecordedAt.Add(time.Second)
+		if id, status := consumer.identifyVehicle(event, event.SourceType, info); id != "" || status != telemetry.DatasetEventCachedMiss {
+			mt.Fatalf("expected a cached miss, got %q, %v", id, status)
+		}
+	})
+}
+
 func TestCivilDepartureOvernightServiceDate(t *testing.T) {
 	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 	const motion = "cy-motion-*-gtfs-schedule"
@@ -254,7 +341,7 @@ func TestMissRetryAndOwnershipExpiry(t *testing.T) {
 
 func TestTripDelayAndPositionEvidence(t *testing.T) {
 	date := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 23, 55, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(23, 55, 0)
 	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{{StopRef: "A", Start: true, Departure: clock}, {StopRef: "B", End: true, Arrival: clock.Add(10 * time.Minute)}}}
 	now := date.Add(24 * time.Hour)
 	zero := int32(0)
@@ -388,7 +475,7 @@ func TestGTFSUndatedRunThroughCache(t *testing.T) {
 		old := database.Instance
 		database.Instance = &database.MongoInstance{Database: mt.DB, Client: mt.Client}
 		defer func() { database.Instance = old }()
-		clock := time.Date(0, 1, 1, 23, 0, 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(23, 0, 0)
 		row := bson.D{
 			{Key: "primaryidentifier", Value: "night"},
 			{Key: "departuretimezone", Value: "America/New_York"},

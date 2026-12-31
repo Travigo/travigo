@@ -69,7 +69,7 @@ func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctd
 	if boardType == "" {
 		boardType = ctdf.BoardTypeDeparture
 	}
-	baseCacheItemPath := fmt.Sprintf("cachedresults/%sboardjourneys-v5/%s/%s", boardType, q.Stop.PrimaryIdentifier, filterHashString)
+	baseCacheItemPath := fmt.Sprintf("cachedresults/%sboardjourneys-v6/%s/%s", boardType, q.Stop.PrimaryIdentifier, filterHashString)
 	stopField := "originstoprefs"
 	if boardType.IsArrival() {
 		stopField = "destinationstoprefs"
@@ -103,20 +103,26 @@ func (s Source) BoardQueryWithEntryFilter(q query.DepartureBoard, keep func(*ctd
 	// the previous, selected and following days before sorting the board.
 	// Performance Review [Set G] [PR018] [P1] (boards): Longer service-day
 	// overflow and delays may require additional lookback; establish feed bounds.
-	startOfDay := time.Date(q.StartDateTime.Year(), q.StartDateTime.Month(), q.StartDateTime.Day(), 0, 0, 0, 0, q.StartDateTime.Location())
-	startOfTomorrow := startOfDay.AddDate(0, 0, 1)
-	tomorrowServiceStart := time.Date(startOfTomorrow.Year(), startOfTomorrow.Month(), startOfTomorrow.Day(), 12, 0, 0, 0, startOfTomorrow.Location()).Add(-12 * time.Hour)
-	for _, date := range []time.Time{startOfDay.AddDate(0, 0, -1), q.StartDateTime, startOfDay.AddDate(0, 0, 1)} {
-		if date.Equal(startOfTomorrow) {
+	today := ctdf.DateOf(q.StartDateTime)
+	for _, offset := range []int{-1, 0, 1} {
+		day := today.AddDays(offset)
+		if offset == 1 {
+			// Tomorrow's journeys may use a zone absent from today's board.
+			// Both local midnight and GTFS noon minus 12 hours are bounded by UTC+14.
+			earliest := day.Midnight(time.UTC).Add(-14 * time.Hour)
 			beforeTomorrow := 0
 			for _, entry := range departureBoard {
-				if entry.Time.Before(tomorrowServiceStart) {
+				if !entry.Time.After(earliest) {
 					beforeTomorrow++
 				}
 			}
 			if beforeTomorrow >= q.Count {
 				break
 			}
+		}
+		date := day.Midnight(q.StartDateTime.Location())
+		if date.IsZero() {
+			continue
 		}
 		journeys, _, err := s.getBoardJourneysWithSource(q, baseCacheItemPath, staticQuery, date, boardType)
 		if err != nil {
@@ -259,7 +265,7 @@ func (s Source) realtimeLookup(ctx context.Context, journeys []*ctdf.Journey, se
 				log.Error().Err(err).Msg("Failed to batch query realtime journeys by journey refs")
 			}
 			for id, journey := range realtimeJourneys {
-				if journey == nil || journey.JourneyRunDate.IsZero() || journey.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != serviceDate.Format(ctdf.YearMonthDayFormat) {
+				if journey == nil || journey.JourneyRunDate.IsZero() || journey.JourneyRunDate != ctdf.DateOf(serviceDate) {
 					delete(realtimeJourneys, id)
 				}
 			}

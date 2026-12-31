@@ -176,7 +176,11 @@ func outsideLocationWindow(raw bson.Raw, day, observed time.Time) bool {
 		return false
 	}
 	zone, _ := raw.Lookup("departuretimezone").StringValueOK()
-	return !plausibleRun(&ctdf.Journey{DepartureTimezone: zone, Calls: []ctdf.JourneyCall{{Departure: start.UTC()}, {Arrival: end.UTC()}}}, day, observed)
+	format, _ := raw.Lookup("datasource", "originalformat").StringValueOK()
+	return !plausibleRun(&ctdf.Journey{
+		DepartureTimezone: zone, DataSource: &ctdf.DataSourceReference{OriginalFormat: format},
+		Calls: []ctdf.JourneyCall{{Departure: ctdf.ServiceTimeFromLegacy(start.UTC())}, {Arrival: ctdf.ServiceTimeFromLegacy(end.UTC())}},
+	}, day, observed)
 }
 
 func loadLocationCandidates(serviceIDs []string, serviceDate time.Time, sourceType string, information map[string]string, observed time.Time) ([]*ctdf.Journey, error) {
@@ -345,7 +349,7 @@ func locationJourneyMatchesDeparture(journey *ctdf.Journey, sourceType string, i
 		}
 		origin := locationSIRIStopRef(information["OriginRef"])
 		destination := locationSIRIStopRef(information["DestinationRef"])
-		var departures []time.Time
+		var departures []ctdf.ServiceTime
 		if origin == "" {
 			departure := journey.DepartureTime
 			if departure.IsZero() && len(journey.Calls) > 0 {
@@ -436,7 +440,7 @@ func clockMinutes(value time.Time, timezone string) int {
 	return value.Hour()*60 + value.Minute()
 }
 
-func clockWithinMinutes(schedule time.Time, aimedMinutes, allowance int) bool {
+func clockWithinMinutes(schedule ctdf.ServiceTime, aimedMinutes, allowance int) bool {
 	if schedule.IsZero() {
 		return false
 	}
@@ -540,15 +544,12 @@ func (v journeyView) hasLegShape() bool {
 	return false
 }
 
-func scheduledClock(j *ctdf.Journey, date, clock time.Time) time.Time {
-	if clock.IsZero() || clock.Year() > 1 {
-		return clock
-	}
+func scheduledClock(j *ctdf.Journey, date time.Time, clock ctdf.ServiceTime) time.Time {
 	loc, err := identifiers.ScheduleLocation(j.DepartureTimezone)
 	if err != nil {
 		return time.Time{}
 	}
-	return serviceTimeOnDate(date, clock, loc)
+	return ctdf.DateOf(date).Resolve(clock, loc, j.ClockConvention())
 }
 
 func plausibleRun(j *ctdf.Journey, date, observed time.Time) bool {

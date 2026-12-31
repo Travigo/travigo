@@ -15,8 +15,8 @@ func TestOvernightRun(t *testing.T) {
 		DepartureTimezone: "Europe/Warsaw",
 		Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-12-26"}}},
 		Calls: []ctdf.JourneyCall{
-			{Departure: time.Date(0, 1, 2, 1, 32, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC)},
+			{Departure: ctdf.ServiceTimeAt(25, 32, 0)},
+			{Arrival: ctdf.ServiceTimeAt(26, 26, 0)},
 		},
 	}
 	day, expiry := overnightRun(j, now)
@@ -30,5 +30,21 @@ func TestOvernightRun(t *testing.T) {
 	j.Availability.Exclude = j.Availability.Match
 	if _, end := overnightRun(j, now); !end.IsZero() {
 		t.Fatal("retained excluded service")
+	}
+}
+
+func TestOvernightRunAcrossSkippedMidnight(t *testing.T) {
+	// The refresh happens ten minutes after the clock jumps from 23:59 to 01:00.
+	now := time.Date(2026, 9, 6, 4, 10, 0, 0, time.UTC)
+	j := &ctdf.Journey{
+		DataSource:        &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"},
+		DepartureTimezone: "America/Santiago",
+		DepartureTime:     ctdf.ServiceTimeAt(25, 0, 0),
+		Availability:      &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-09-05"}}},
+		Calls:             []ctdf.JourneyCall{{Departure: ctdf.ServiceTimeAt(25, 0, 0)}, {Arrival: ctdf.ServiceTimeAt(25, 30, 0)}},
+	}
+	day, expiry := overnightRun(j, now)
+	if day.Format(time.DateOnly) != "2026-09-05" || !expiry.Equal(time.Date(2026, 9, 6, 6, 30, 0, 0, time.UTC)) {
+		t.Fatalf("service date %v, expiry %v", day, expiry)
 	}
 }

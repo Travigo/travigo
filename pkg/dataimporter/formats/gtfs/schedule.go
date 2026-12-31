@@ -97,8 +97,8 @@ func gtfsStopTimezone(stop Stop, stops map[string]Stop, agencyTimezone string) s
 }
 
 type frequencyWindow struct {
-	StartTime      time.Time
-	EndTime        time.Time
+	StartTime      ctdf.ServiceTime
+	EndTime        ctdf.ServiceTime
 	HeadwaySeconds int
 	// ExactTimes is validated while importing. Both exact and frequency-based
 	// windows are materialized into concrete static journey iterations here.
@@ -1384,28 +1384,28 @@ func adjustMyBasDwell(calls []StopTime) {
 	}
 }
 
-func parseOptionalGTFSTime(timestamp string) (time.Time, error) {
+func parseOptionalGTFSTime(timestamp string) (ctdf.ServiceTime, error) {
 	if strings.TrimSpace(timestamp) == "" {
-		return time.Time{}, nil
+		return ctdf.ServiceTime{}, nil
 	}
 	return parseGTFSTime(timestamp)
 }
 
-func parseGTFSTime(timestamp string) (time.Time, error) {
+func parseGTFSTime(timestamp string) (ctdf.ServiceTime, error) {
 	splitTimestamp := strings.Split(timestamp, ":")
 	if len(splitTimestamp) != 3 {
-		return time.Time{}, fmt.Errorf("invalid GTFS time %q", timestamp)
+		return ctdf.ServiceTime{}, fmt.Errorf("invalid GTFS time %q", timestamp)
 	}
 	hour, err := strconv.Atoi(splitTimestamp[0])
 	if err != nil {
-		return time.Time{}, err
+		return ctdf.ServiceTime{}, err
 	}
 	minute, minuteErr := strconv.Atoi(splitTimestamp[1])
 	second, secondErr := strconv.Atoi(splitTimestamp[2])
 	if minuteErr != nil || secondErr != nil || hour < 0 || minute < 0 || minute > 59 || second < 0 || second > 59 {
-		return time.Time{}, fmt.Errorf("invalid GTFS time %q", timestamp)
+		return ctdf.ServiceTime{}, fmt.Errorf("invalid GTFS time %q", timestamp)
 	}
-	return time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute + time.Duration(second)*time.Second), nil
+	return ctdf.ServiceTimeAt(hour, minute, second), nil
 }
 
 func parseExactTimes(value string) (int8, error) {
@@ -1444,7 +1444,7 @@ func expandJourneyForFrequencies(journey *ctdf.Journey, windows []frequencyWindo
 	}
 
 	expanded := make([]*ctdf.Journey, 0)
-	var previousWindowEnd time.Time
+	var previousWindowEnd ctdf.ServiceTime
 	for _, window := range orderedWindows {
 		if window.HeadwaySeconds <= 0 || !window.StartTime.Before(window.EndTime) {
 			continue
@@ -1463,7 +1463,7 @@ func expandJourneyForFrequencies(journey *ctdf.Journey, windows []frequencyWindo
 			if occurrence.OtherIdentifiers == nil {
 				occurrence.OtherIdentifiers = map[string]string{}
 			}
-			occurrence.OtherIdentifiers["GTFS-TripStartTime"] = formatGTFSTime(occurrenceStart)
+			occurrence.OtherIdentifiers["GTFS-TripStartTime"] = occurrenceStart.String()
 			expanded = append(expanded, occurrence)
 		}
 	}
@@ -1519,14 +1519,8 @@ func cloneJourneyWithTimeShift(journey *ctdf.Journey, offset time.Duration) *ctd
 	return &clone
 }
 
-func gtfsTimeSeconds(value time.Time) int64 {
-	base := time.Date(0, time.January, 1, 0, 0, 0, 0, value.Location())
-	return int64(value.Sub(base) / time.Second)
-}
-
-func formatGTFSTime(value time.Time) string {
-	seconds := gtfsTimeSeconds(value)
-	return fmt.Sprintf("%02d:%02d:%02d", seconds/3600, (seconds%3600)/60, seconds%60)
+func gtfsTimeSeconds(value ctdf.ServiceTime) int64 {
+	return int64(value.Offset() / time.Second)
 }
 
 func gtfsStopReference(datasetIdentifier string, stopID string) string {

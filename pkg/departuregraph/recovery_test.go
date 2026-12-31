@@ -88,8 +88,8 @@ func TestHealthAndStatsReturnWhileGraphIsWriteLocked(t *testing.T) {
 
 func TestInvalidJourneyTimesAreRejectedBeforeAllocation(t *testing.T) {
 	for name, change := range map[string]func(*ctdf.Journey){
-		"missing departure": func(j *ctdf.Journey) { j.Calls[0].Departure = time.Time{} },
-		"missing arrival":   func(j *ctdf.Journey) { j.Calls[1].Arrival = time.Time{} },
+		"missing departure": func(j *ctdf.Journey) { j.Calls[0].Departure = ctdf.ServiceTime{} },
+		"missing arrival":   func(j *ctdf.Journey) { j.Calls[1].Arrival = ctdf.ServiceTime{} },
 		"out of bounds":     func(j *ctdf.Journey) { j.Calls[0].Departure = serviceTime(700000) },
 	} {
 		t.Run(name, func(t *testing.T) {

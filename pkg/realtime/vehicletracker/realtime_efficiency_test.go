@@ -99,7 +99,7 @@ func TestDatedGTFSChangesAndRegionalStopBinding(t *testing.T) {
 	id := "us-nyc-mta-bus-manhattan-gtfs-schedule-journey-run"
 	ref := "us-nyc-mta-bus-manhattan-gtfs-schedule-stop-403397"
 	wildcard := "us-nyc-mta-bus-*-gtfs-schedule-stop-403397"
-	clock := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(10, 0, 0)
 	journey := &ctdf.Journey{PrimaryIdentifier: id, DepartureTimezone: "UTC", Service: &ctdf.Service{PrimaryIdentifier: "test"}, Calls: []ctdf.JourneyCall{
 		{StopRef: "first", Start: true, Departure: clock},
 		{StopRef: ref, Arrival: clock.Add(time.Minute), Departure: clock.Add(time.Minute), HasGTFSStopSequence: true, GTFSStopSequence: 30},
@@ -242,7 +242,7 @@ func TestDatedGTFSChangesAndRegionalStopBinding(t *testing.T) {
 
 func TestLocationScreenMatchesSchedule(t *testing.T) {
 	date := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
-	start := time.Date(0, 1, 1, 23, 45, 0, 0, time.UTC)
+	start := ctdf.ServiceTimeAt(23, 45, 0)
 	j := &ctdf.Journey{DepartureTimezone: "Europe/London", Calls: []ctdf.JourneyCall{{Departure: start}, {Arrival: start.Add(time.Hour)}}}
 	raw, err := bson.Marshal(j)
 	if err != nil {

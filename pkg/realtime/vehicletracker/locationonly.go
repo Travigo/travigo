@@ -119,7 +119,7 @@ func (consumer *BatchConsumer) tryUpdateRealtimeJourneyCrowdingOnly(journeyID st
 			TimeoutDurationMinutes: 10,
 			Journey:                journey,
 			Service:                journey.Service,
-			JourneyRunDate:         serviceDate,
+			JourneyRunDate:         ctdf.DateOf(serviceDate),
 			CreationDateTime:       currentTime,
 			Stops:                  map[string]*ctdf.RealtimeJourneyStops{},
 		}

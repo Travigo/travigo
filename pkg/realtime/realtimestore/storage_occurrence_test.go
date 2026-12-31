@@ -2,13 +2,12 @@ package realtimestore
 
 import (
 	"testing"
-	"time"
 
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
 func TestStoredJourneyRestoresDepartureTimeFromPath(t *testing.T) {
-	departure := time.Date(2026, time.July, 9, 7, 45, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(7, 45, 0)
 	stored := storedJourneyFromCTDF(&ctdf.Journey{
 		PrimaryIdentifier: "journey",
 		TrackRef:          "journey-track",

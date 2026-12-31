@@ -42,14 +42,13 @@ func decodeTrackedJourney(raw bson.Raw, journey *ctdf.Journey) error {
 var packedJourneyRegistry = func() *bsoncodec.Registry {
 	registry := bson.NewRegistry()
 	registry.RegisterTypeDecoder(reflect.TypeFor[[]ctdf.JourneyCall](), bsoncodec.ValueDecoderFunc(decodePackedCalls))
-	timeCodec := bsoncodec.NewTimeCodec()
-	registry.RegisterTypeDecoder(reflect.TypeFor[time.Time](), bsoncodec.ValueDecoderFunc(func(dc bsoncodec.DecodeContext, r bsonrw.ValueReader, dst reflect.Value) error {
+	registry.RegisterTypeDecoder(reflect.TypeFor[ctdf.ServiceTime](), bsoncodec.ValueDecoderFunc(func(dc bsoncodec.DecodeContext, r bsonrw.ValueReader, dst reflect.Value) error {
 		if r.Type() != bsontype.DateTime {
-			return timeCodec.DecodeValue(dc, r, dst)
+			return bsoncodec.DefaultValueDecoders{}.ValueUnmarshalerDecodeValue(dc, r, dst)
 		}
 		ms, err := r.ReadDateTime()
 		if err == nil {
-			*dst.Addr().Interface().(*time.Time) = time.UnixMilli(ms).UTC()
+			*dst.Addr().Interface().(*ctdf.ServiceTime) = ctdf.ServiceTimeFromLegacy(time.UnixMilli(ms).UTC())
 		}
 		return err
 	}))

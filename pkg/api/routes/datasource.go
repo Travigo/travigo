@@ -1,7 +1,6 @@
 package routes
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/gofiber/fiber/v2"
@@ -78,7 +77,7 @@ func getLatestImportReport(c *fiber.Ctx) error {
 	var report datasets.DataImportReport
 
 	err := database.GetCollection("dataset_import_reports").FindOne(
-		context.Background(),
+		c.UserContext(),
 		bson.M{"datasetidentifier": identifier},
 		options.FindOne().SetSort(bson.D{{Key: "creationdatetime", Value: -1}}),
 	).Decode(&report)

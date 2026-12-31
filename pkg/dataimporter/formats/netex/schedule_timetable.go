@@ -378,7 +378,7 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 	if locationName == "" {
 		locationName = "UTC"
 	}
-	location, err := time.LoadLocation(locationName)
+	_, err := time.LoadLocation(locationName)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("load NeTEx schedule timezone %q: %w", locationName, err)
 	}
@@ -489,7 +489,7 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 			}
 			availabilityByKey[calendarKey] = availability
 		}
-		calls, err := s.journeyCalls(dataset, journeyNode, pattern, location)
+		calls, err := s.journeyCalls(dataset, journeyNode, pattern)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("ServiceJourney %q: %w", journeyRef, err)
 		}
@@ -528,7 +528,7 @@ func (s *Schedule) convertTimetable(dataset datasets.DataSet, source *ctdf.DataS
 	return operators, services, journeys, nil
 }
 
-func (s *Schedule) journeyCalls(dataset datasets.DataSet, journey, pattern *xmlNode, location *time.Location) ([]ctdf.JourneyCall, error) {
+func (s *Schedule) journeyCalls(dataset datasets.DataSet, journey, pattern *xmlNode) ([]ctdf.JourneyCall, error) {
 	points := orderedPatternPoints(pattern)
 	passingTimes := findNodes(journey, "TimetabledPassingTime")
 	if len(points) != len(passingTimes) {
@@ -572,7 +572,7 @@ func (s *Schedule) journeyCalls(dataset datasets.DataSet, journey, pattern *xmlN
 		if id == "" {
 			return nil, fmt.Errorf("pattern point %q references unresolved stop %q", pointID, stopRef)
 		}
-		arrival, err := netexPassingTime(pass, "ArrivalTime", "ArrivalDayOffset", location)
+		arrival, err := netexPassingTime(pass, "ArrivalTime", "ArrivalDayOffset")
 		if err != nil {
 			return nil, err
 		}
@@ -582,7 +582,7 @@ func (s *Schedule) journeyCalls(dataset datasets.DataSet, journey, pattern *xmlN
 				return nil, err
 			}
 		}
-		departure, err := netexPassingTime(pass, "DepartureTime", "DepartureDayOffset", location)
+		departure, err := netexPassingTime(pass, "DepartureTime", "DepartureDayOffset")
 		if err != nil {
 			return nil, err
 		}
@@ -629,17 +629,14 @@ func (s *Schedule) journeyCalls(dataset datasets.DataSet, journey, pattern *xmlN
 	return calls, nil
 }
 
-func netexAdvanceClock(value, previous time.Time, node *xmlNode, offsetName string) (time.Time, error) {
+func netexAdvanceClock(value, previous ctdf.ServiceTime, node *xmlNode, offsetName string) (ctdf.ServiceTime, error) {
 	if value.IsZero() || previous.IsZero() || !value.Before(previous) {
 		return value, nil
 	}
 	if nodeText(node, offsetName) != "" {
-		return time.Time{}, fmt.Errorf("%s produces a time before the preceding passing time", offsetName)
+		return ctdf.ServiceTime{}, fmt.Errorf("%s produces a time before the preceding passing time", offsetName)
 	}
-	for value.Before(previous) {
-		value = value.AddDate(0, 0, 1)
-	}
-	return value, nil
+	return value.AfterRollover(previous), nil
 }
 
 func (d *scheduleData) patternDestination(pattern *xmlNode) string {
@@ -670,27 +667,26 @@ func orderedPatternPoints(pattern *xmlNode) []*xmlNode {
 	return points
 }
 
-func netexPassingTime(node *xmlNode, timeName, offsetName string, location *time.Location) (time.Time, error) {
+func netexPassingTime(node *xmlNode, timeName, offsetName string) (ctdf.ServiceTime, error) {
 	clock := strings.TrimSpace(nodeText(node, timeName))
 	if clock == "" {
-		return time.Time{}, nil
+		return ctdf.ServiceTime{}, nil
 	}
-	parsed, err := time.Parse("15:04:05", clock)
+	parsed, err := ctdf.ParseClock("15:04:05", clock)
 	if err != nil {
-		parsed, err = time.Parse("15:04", clock)
+		parsed, err = ctdf.ParseClock("15:04", clock)
 	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid %s %q: %w", timeName, clock, err)
+		return ctdf.ServiceTime{}, fmt.Errorf("invalid %s %q: %w", timeName, clock, err)
 	}
 	dayOffset := 0
 	if value := nodeText(node, offsetName); value != "" {
 		dayOffset, err = strconv.Atoi(value)
 		if err != nil || dayOffset < 0 {
-			return time.Time{}, fmt.Errorf("invalid %s %q", offsetName, value)
+			return ctdf.ServiceTime{}, fmt.Errorf("invalid %s %q", offsetName, value)
 		}
 	}
-	_ = location // Wall-clock times are anchored in UTC; DepartureTimezone carries the service zone.
-	return time.Date(0, 1, 1+dayOffset, parsed.Hour(), parsed.Minute(), parsed.Second(), parsed.Nanosecond(), time.UTC), nil
+	return parsed.Add(time.Duration(dayOffset) * 24 * time.Hour), nil
 }
 
 func operatingPeriodBounds(node *xmlNode) (time.Time, time.Time, error) {

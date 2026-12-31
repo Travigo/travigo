@@ -171,7 +171,7 @@ func LiveJourneyCoverage(ctx context.Context, now time.Time, serviceID, operator
 			row.serviceDate = day.Format(ctdf.YearMonthDayFormat)
 			row.start = j.OtherIdentifiers["GTFS-TripStartTime"]
 			if dep := j.Calls[0].Departure; row.start == "" && !dep.IsZero() {
-				row.start = fmt.Sprintf("%02d:%02d:%02d", 24*(dep.YearDay()-1)+dep.Hour(), dep.Minute(), dep.Second())
+				row.start = dep.String()
 			}
 			report.Runs = append(report.Runs, row)
 		}

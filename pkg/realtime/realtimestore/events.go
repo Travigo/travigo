@@ -95,7 +95,7 @@ func replaceRealtimeJourneyEventBodies(events []ctdf.Event, current realtimeJour
 type realtimeJourneyEventBody struct {
 	PrimaryIdentifier          string
 	Journey                    *notificationSchedule
-	JourneyRunDate             time.Time
+	JourneyRunDate             ctdf.ServiceDate
 	VehicleLocationDescription string
 	NextStopRef                string
 	NextStopIndex              int
@@ -105,7 +105,7 @@ type realtimeJourneyEventBody struct {
 
 type notificationSchedule struct {
 	PrimaryIdentifier  string
-	DepartureTime      time.Time
+	DepartureTime      ctdf.ServiceTime
 	DestinationDisplay string
 	Path               []notificationPath
 }
@@ -377,7 +377,7 @@ func journeyDelays(realtimeJourney *ctdf.RealtimeJourney, visit func(int, int)) 
 	}
 
 	pathIndex := 0
-	day := journeyperformance.ServiceDay(realtimeJourney, realtimeJourney.JourneyRunDate.Location())
+	day := journeyperformance.ServiceDay(realtimeJourney, time.UTC)
 	ctdf.VisitScheduledLegs(realtimeJourney.Journey, day, func(origin, destination *ctdf.JourneyCall, departAt, arriveAt time.Time) bool {
 		for side, candidate := range []struct {
 			stopRef   string
@@ -419,15 +419,4 @@ func realtimeStopArrivalTime(realtimeJourney *ctdf.RealtimeJourney, stopRef stri
 		return stop.ArrivalTime
 	}
 	return time.Time{}
-}
-
-func scheduledJourneyTime(runDate time.Time, scheduled time.Time, location *time.Location) time.Time {
-	if location == nil {
-		location = time.Local
-	}
-	if runDate.IsZero() {
-		runDate = scheduled
-	}
-	result := time.Date(runDate.In(location).Year(), runDate.In(location).Month(), runDate.In(location).Day(), scheduled.Hour(), scheduled.Minute(), scheduled.Second(), scheduled.Nanosecond(), location)
-	return result
 }

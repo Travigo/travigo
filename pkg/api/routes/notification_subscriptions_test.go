@@ -166,11 +166,11 @@ func TestNotificationSubscriptionExpiryAndQuota(t *testing.T) {
 
 	check := func() {
 		t.Helper()
-		count, err := getUserNotificationSubscriptionCount("u")
+		count, err := getUserNotificationSubscriptionCount(ctx, "u")
 		if err != nil || count != 3 {
 			t.Fatalf("quota count = %d, err = %v, want 3", count, err)
 		}
-		rules, err := getUserNotificationSubscriptions("u")
+		rules, err := getUserNotificationSubscriptions(ctx, "u")
 		if err != nil || len(rules) != 3 {
 			t.Fatalf("listed %d rules, err = %v, want 3", len(rules), err)
 		}

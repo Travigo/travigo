@@ -8,7 +8,7 @@ import (
 )
 
 func TestBuildDarwinCallsPreservesRepeatedStopsAndTimingSides(t *testing.T) {
-	base := time.Date(2026, time.November, 12, 0, 0, 0, 0, time.UTC)
+	base := ctdf.NewServiceTime(0)
 	central := &ctdf.Stop{PrimaryIdentifier: "central", PrimaryName: "Central"}
 	market := &ctdf.Stop{PrimaryIdentifier: "market", PrimaryName: "Market"}
 	calls := buildDarwinCalls([]darwinCall{
@@ -29,10 +29,10 @@ func TestBuildDarwinCallsPreservesRepeatedStopsAndTimingSides(t *testing.T) {
 	if calls[2].StopRef != "central" || calls[2].Start || !calls[2].End {
 		t.Fatalf("terminal call = %+v", calls[2])
 	}
-	if got, want := calls[1].Arrival, base.AddDate(0, 0, 1).Add(5*time.Minute); !got.Equal(want) {
+	if got, want := calls[1].Arrival, ctdf.ServiceTimeAt(24, 5, 0); !got.Equal(want) {
 		t.Fatalf("middle arrival = %s, want %s", got, want)
 	}
-	if got, want := calls[1].Departure, base.AddDate(0, 0, 1).Add(6*time.Minute); !got.Equal(want) {
+	if got, want := calls[1].Departure, ctdf.ServiceTimeAt(24, 6, 0); !got.Equal(want) {
 		t.Fatalf("middle departure = %s, want %s", got, want)
 	}
 	if calls[1].Platform != "2" || len(calls[1].Activity) != 1 || calls[1].Activity[0] != ctdf.JourneyPathItemActivitySetdown {

@@ -77,7 +77,7 @@ func darwinFormationJourneyStopIndex(journey *ctdf.Journey, stop *ctdf.Stop, for
 		}
 		score, comparisons := 0, 0
 		for _, candidate := range []struct {
-			scheduled time.Time
+			scheduled ctdf.ServiceTime
 			reported  string
 		}{
 			{call.Arrival, formationLoading.WTA},
@@ -180,17 +180,17 @@ func darwinFormationLoadingLocationRID(locationKey string) string {
 	return parts[0]
 }
 
-func darwinCallClockKey(value time.Time) string {
+func darwinCallClockKey(value ctdf.ServiceTime) string {
 	if value.IsZero() {
 		return ""
 	}
-	return value.Format("15:04:05.999999999")
+	return ctdf.NewServiceTime(value.Offset() % (24 * time.Hour)).String()
 }
 
 func darwinClockMinute(value string) (int, bool) {
 	value = strings.TrimSuffix(strings.TrimSpace(value), "H")
 	for _, layout := range []string{"15:04:05", "15:04", "1504"} {
-		if parsed, err := time.Parse(layout, value); err == nil {
+		if parsed, err := ctdf.ParseClock(layout, value); err == nil {
 			return parsed.Hour()*60 + parsed.Minute(), true
 		}
 	}

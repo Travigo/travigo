@@ -15,6 +15,10 @@ var detailsTestClock = time.Date(2026, 10, 25, 1, 30, 11, 42, time.FixedZone("so
 // Fill every JSON-visible field recursively. Adding a normalized event field
 // without mapping it into the queue DTO makes this parity test fail.
 func fillDetailsTestValue(v reflect.Value) {
+	if v.Type() == reflect.TypeFor[ctdf.ServiceTime]() {
+		v.Set(reflect.ValueOf(ctdf.ServiceTimeAt(25, 30, 11).Add(42)))
+		return
+	}
 	if v.Type() == reflect.TypeFor[time.Time]() {
 		v.Set(reflect.ValueOf(detailsTestClock))
 		return
@@ -140,7 +144,8 @@ func BenchmarkMsgpDetails(b *testing.B) {
 			for i := 0; i < n; i++ {
 				key := fmt.Sprintf("stop:DE:4051525:%d", i)
 				timeAt := stamp.Add(time.Duration(i) * time.Minute)
-				journey.Calls = append(journey.Calls, storedJourneyCall{StopRef: key, Arrival: &timeAt, Departure: &timeAt, TrackRef: "route:DE:station-path"})
+				clock := ctdf.ServiceTimeAt(timeAt.Clock())
+				journey.Calls = append(journey.Calls, storedJourneyCall{StopRef: key, Arrival: &clock, Departure: &clock, TrackRef: "route:DE:station-path"})
 				st.Stops[key] = &storedRealtimeStop{StopRef: key, JourneyStopIndex: i, ArrivalTime: timeAt.Add(20 * time.Second), DepartureTime: timeAt.Add(20 * time.Second)}
 			}
 			j, _ := json.Marshal(journey)
@@ -201,8 +206,9 @@ func BenchmarkInlineRailCache(b *testing.B) {
 	var st storedRealtimeJourney
 	fillDetailsTestValue(reflect.ValueOf(&st).Elem())
 	st.Journey.Calls = make([]storedJourneyCall, 30)
+	clock := ctdf.ServiceTimeAt(detailsTestClock.Clock())
 	for i := range st.Journey.Calls {
-		st.Journey.Calls[i] = storedJourneyCall{StopRef: "GB-rail-stop", Platform: "3", Departure: &detailsTestClock}
+		st.Journey.Calls[i] = storedJourneyCall{StopRef: "GB-rail-stop", Platform: "3", Departure: &clock}
 	}
 	legacy, err := json.Marshal(&st)
 	if err != nil {
@@ -246,7 +252,8 @@ func BenchmarkTrackerDetails(b *testing.B) {
 	for i := 0; i < 60; i++ {
 		ref := fmt.Sprintf("stop:DE:4051525:%d", i)
 		at := detailsTestClock.Add(time.Duration(i) * time.Minute)
-		j.Calls = append(j.Calls, ctdf.JourneyCall{StopRef: ref, Arrival: at, Departure: at})
+		clock := ctdf.ServiceTimeAt(at.Clock())
+		j.Calls = append(j.Calls, ctdf.JourneyCall{StopRef: ref, Arrival: clock, Departure: clock})
 		run.Stops[ctdf.RealtimeJourneyStopKey(ref, i)] = &ctdf.RealtimeJourneyStops{StopRef: ref, JourneyStopIndex: i, ArrivalTime: at, DepartureTime: at}
 	}
 	snapshot := &RealtimeJourneySnapshot{identifier: run.PrimaryIdentifier, Journey: run}
@@ -313,6 +320,35 @@ func TestTrackerStopPackingMatchesStoredDetails(t *testing.T) {
 			if err != nil || !bytes.Equal(raw, timetable) || !reflect.DeepEqual(got, want) {
 				t.Fatalf("tracker snapshot differs with stops %v, prepared=%v: got %+v, want %+v, err=%v", stops, schedule != nil, got, want, err)
 			}
+		}
+	}
+}
+
+func TestStoredRunPreservesDateAndTimetable(t *testing.T) {
+	legacy := []byte(`{"id":"run","jrd":"2026-03-29T00:00:00+14:00","mdt":"2026-03-28T12:00:00+02:00",
+		"j":{"id":"trip","tz":"Europe/London","calls":[
+			{"s":"A","start":true,"hgs":true,"d":"0000-01-01T00:00:00Z"},
+			{"s":"B","end":true,"hgs":true,"a":"0000-01-02T01:30:00Z"}]}}`)
+	run, err := decodeStoredRealtimeJourney(t.Context(), legacy, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := storedRealtimeJourneyFromCTDF(run)
+	encoded, err := encodeMsgpDetails(stored, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := decodeStoredRealtimeJourney(t.Context(), encoded, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, got := range []*ctdf.RealtimeJourney{run, restored} {
+		if got.JourneyRunDate.String() != "2026-03-29" || !got.ModificationDateTime.Equal(time.Date(2026, 3, 28, 10, 0, 0, 0, time.UTC)) {
+			t.Fatalf("date %s, instant %v", got.JourneyRunDate, got.ModificationDateTime)
+		}
+		if got.Journey.ClockConvention() != ctdf.GTFSClock || got.Journey.DepartureTime != ctdf.NewServiceTime(0) ||
+			!got.Journey.Calls[0].Arrival.IsZero() || got.Journey.Calls[1].Arrival != ctdf.ServiceTimeAt(25, 30, 0) {
+			t.Fatalf("lost timetable in snapshot: %+v", got.Journey)
 		}
 	}
 }

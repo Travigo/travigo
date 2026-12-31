@@ -53,7 +53,7 @@ func TestMonitorAccountLifecycle(t *testing.T) {
 	redis_client.Client = redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	defer func() { redis_client.Client.Close(); database.Instance, redis_client.Client = old, oldRedis }()
 	day := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
-	at := time.Date(1, 1, 1, 12, 0, 0, 0, time.UTC)
+	at := ctdf.ServiceTimeAt(12, 0, 0)
 	for collection, records := range map[string][]any{
 		"operators": {ctdf.Operator{PrimaryIdentifier: "op", PrimaryName: "Example Travel"}},
 		"services": {
@@ -75,7 +75,7 @@ func TestMonitorAccountLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		runDate, _ := time.Parse(time.DateOnly, day)
-		live := &ctdf.RealtimeJourney{PrimaryIdentifier: "live-" + ref, Journey: &j, JourneyRunDate: runDate, ModificationDateTime: time.Now(), VehicleRef: "vehicle-" + ref, TimeoutDurationMinutes: 60}
+		live := &ctdf.RealtimeJourney{PrimaryIdentifier: "live-" + ref, Journey: &j, JourneyRunDate: ctdf.DateOf(runDate), ModificationDateTime: time.Now(), VehicleRef: "vehicle-" + ref, TimeoutDurationMinutes: 60}
 		if err := realtimestore.SaveRealtimeJourney(ctx, live); err != nil {
 			t.Fatal(err)
 		}
@@ -240,9 +240,9 @@ func TestMonitorAccountLifecycle(t *testing.T) {
 	history(0)
 
 	// Pagination is stable even if all saved timestamps are identical.
-	at = time.Now().UTC().Truncate(time.Millisecond)
+	savedAt := time.Now().UTC().Truncate(time.Millisecond)
 	for i := range 51 {
-		entry := historyEntry{ID: fmt.Sprintf("%064d", i), UserID: user, SavedAt: at, Legs: []historyLeg{{ScheduledArrival: at.Add(-time.Hour)}}}
+		entry := historyEntry{ID: fmt.Sprintf("%064d", i), UserID: user, SavedAt: savedAt, Legs: []historyLeg{{ScheduledArrival: savedAt.Add(-time.Hour)}}}
 		if _, err := db.Collection("user_journey_history").InsertOne(ctx, entry); err != nil {
 			t.Fatal(err)
 		}

@@ -109,8 +109,8 @@ func (q callLookup) compare(plan *ctdf.JourneyPlan, fingerprints map[*ctdf.Journ
 				walk += leg.TotalDurationSeconds
 				continue
 			}
-			date, err := time.Parse(time.DateOnly, leg.ServiceDate)
-			if err != nil {
+			date := leg.ServiceDate.Midnight(time.UTC)
+			if date.IsZero() {
 				break
 			}
 			if first.IsZero() {

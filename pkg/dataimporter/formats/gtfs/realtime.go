@@ -443,8 +443,8 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 					}
 					stopUpdate := vehicletracker.VehicleLocationEventStopUpdate{
 						StopID:          stopID,
-						ArrivalTime:     time.Unix(stopTimeUpdate.GetArrival().GetTime(), 0),
-						DepartureTime:   time.Unix(stopTimeUpdate.GetDeparture().GetTime(), 0),
+						ArrivalTime:     gtfsPredictionTime(stopTimeUpdate.GetArrival().GetTime()),
+						DepartureTime:   gtfsPredictionTime(stopTimeUpdate.GetDeparture().GetTime()),
 						ExcludeForecast: trip.GetScheduleRelationship() != gtfs.TripDescriptor_SCHEDULED || stopTimeUpdate.GetScheduleRelationship() != gtfs.TripUpdate_StopTimeUpdate_SCHEDULED,
 						ArrivalOffset:   int(stopTimeUpdate.GetArrival().GetDelay()),
 						DepartureOffset: int(stopTimeUpdate.GetDeparture().GetDelay()),
@@ -475,7 +475,7 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 						info[vehicletracker.GTFSChange] = "skipped"
 						info[vehicletracker.GTFSSkippedKey(len(locationEvent.VehicleLocationUpdate.StopUpdates))] = "true"
 					}
-					if !skipped && !isGTFSRealtimePredictionTime(stopUpdate.ArrivalTime) && !isGTFSRealtimePredictionTime(stopUpdate.DepartureTime) &&
+					if !skipped && stopUpdate.ArrivalTime.IsZero() && stopUpdate.DepartureTime.IsZero() &&
 						!stopUpdate.HasArrivalOffset && !stopUpdate.HasDepartureOffset && stopUpdate.Occupancy == nil && !stopUpdate.ClearOccupancy &&
 						!(matchPlatformChanges && assigned != "" && rawStopID == assigned && stopTimeUpdate.StopSequence != nil) {
 						continue
@@ -547,8 +547,12 @@ func (r *Realtime) Import(dataset datasets.DataSet, datasource *ctdf.DataSourceR
 	return datasets.DataImportReport{}, nil
 }
 
-func isGTFSRealtimePredictionTime(value time.Time) bool {
-	return !value.IsZero() && value.Year() != 1970
+// A delay-only StopTimeEvent has no absolute Unix timestamp.
+func gtfsPredictionTime(seconds int64) time.Time {
+	if seconds == 0 {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0)
 }
 
 func firstAlertTranslation(value *gtfs.TranslatedString) string {

@@ -83,12 +83,12 @@ func scheduledBoardDirectionPath(entry *ctdf.DepartureBoard, stopIDs map[string]
 			return boardDirectionPath{}
 		}
 		if !multiple && entry.OccurrenceIdentifier == ctdf.BoardOccurrenceIdentifier(
-			entry.Journey.PrimaryIdentifier, entry.ServiceDate, firstStopIndex, boardType,
+			entry.Journey.PrimaryIdentifier, entry.ServiceDate.String(), firstStopIndex, boardType,
 		) {
 			return directionPathAt(calls, boardIndex, stopIDs)
 		}
 		if entry.OccurrenceIdentifier == ctdf.BoardOccurrenceIdentifier(
-			entry.Journey.PrimaryIdentifier, entry.ServiceDate, stopIndex, boardType,
+			entry.Journey.PrimaryIdentifier, entry.ServiceDate.String(), stopIndex, boardType,
 		) {
 			return directionPathAt(calls, callIndex, stopIDs)
 		}

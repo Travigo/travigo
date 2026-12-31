@@ -17,12 +17,12 @@ func TestVehicleTrackerSnapshotReusesMessagePackSchedule(t *testing.T) {
 	setupMemoryTestRedis(t)
 	ctx := context.Background()
 	const identifier = "tracker-prepared-schedule"
-	departure := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(12, 0, 0)
 	timetable := &ctdf.Journey{PrimaryIdentifier: "scheduled-journey", Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
 		OriginStopRef: "a", DestinationStopRef: "b",
 		OriginDepartureTime: departure, DestinationArrivalTime: departure.Add(time.Minute),
 	})}
-	initial := &ctdf.RealtimeJourney{PrimaryIdentifier: identifier, Journey: timetable, ModificationDateTime: departure}
+	initial := &ctdf.RealtimeJourney{PrimaryIdentifier: identifier, Journey: timetable, ModificationDateTime: time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)}
 	if err := SaveRealtimeJourney(ctx, initial); err != nil {
 		t.Fatal(err)
 	}
@@ -279,9 +279,9 @@ func TestSaveRealtimeJourneyPreservesJourneyPath(t *testing.T) {
 				DestinationStopRef:     "gb-atco-destination",
 				OriginPlatform:         "1 - Northbound",
 				DestinationPlatform:    "2 - Northbound",
-				OriginArrivalTime:      time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC),
-				DestinationArrivalTime: time.Date(2026, 7, 9, 12, 2, 0, 0, time.UTC),
-				OriginDepartureTime:    time.Date(2026, 7, 9, 12, 0, 30, 0, time.UTC),
+				OriginArrivalTime:      ctdf.ServiceTimeAt(12, 0, 0),
+				DestinationArrivalTime: ctdf.ServiceTimeAt(12, 2, 0),
+				OriginDepartureTime:    ctdf.ServiceTimeAt(12, 0, 30),
 				OriginActivity:         []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivityPickup},
 				DestinationActivity:    []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivitySetdown},
 				TrackRef:               "realtime-tfl-route-track:test",
@@ -317,7 +317,7 @@ func TestSaveRealtimeJourneyPreservesJourneyPath(t *testing.T) {
 	if got, want := pathItem.OriginPlatform, "1 - Northbound"; got != want {
 		t.Errorf("origin platform = %q, want %q", got, want)
 	}
-	if got, want := pathItem.DestinationArrivalTime, time.Date(2026, 7, 9, 12, 2, 0, 0, time.UTC); !got.Equal(want) {
+	if got, want := pathItem.DestinationArrivalTime, ctdf.ServiceTimeAt(12, 2, 0); !got.Equal(want) {
 		t.Errorf("destination arrival = %s, want %s", got, want)
 	}
 	if got, want := pathItem.OriginActivity, []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivityPickup}; len(got) != 1 || got[0] != want[0] {

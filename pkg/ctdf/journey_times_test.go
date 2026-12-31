@@ -6,7 +6,7 @@ import (
 )
 
 func TestInterpolateMissingJourneyTimes(t *testing.T) {
-	start := time.Date(0, 1, 1, 23, 50, 0, 0, time.UTC)
+	start := ServiceTimeAt(23, 50, 0)
 	journey := &Journey{Calls: JourneyCallsFromLegs([]*JourneyPathItem{
 		{OriginDepartureTime: start},
 		{},
@@ -21,13 +21,13 @@ func TestInterpolateMissingJourneyTimes(t *testing.T) {
 			t.Fatalf("unexpected interpolated path %d: %#v", index, path)
 		}
 	}
-	if !journey.DepartureTime.Equal(start) || journey.Calls[3].Arrival.Day() != 2 {
+	if !journey.DepartureTime.Equal(start) || journey.Calls[3].Arrival.Offset() != 24*time.Hour+20*time.Minute {
 		t.Fatal("lost departure or next-day offset")
 	}
 }
 
 func TestInterpolateMissingJourneyTimesPreservesKnownDwell(t *testing.T) {
-	start := time.Date(0, 1, 1, 8, 40, 0, 0, time.UTC)
+	start := ServiceTimeAt(8, 40, 0)
 	journey := &Journey{Calls: JourneyCallsFromLegs([]*JourneyPathItem{
 		{OriginArrivalTime: start.Add(-time.Minute), OriginDepartureTime: start, DestinationArrivalTime: start.Add(7 * time.Minute)},
 		{OriginDepartureTime: start.Add(9 * time.Minute)},
@@ -45,7 +45,7 @@ func TestInterpolateMissingJourneyTimesPreservesKnownDwell(t *testing.T) {
 }
 
 func TestInterpolateMissingJourneyTimesRejectsUnresolvableTrips(t *testing.T) {
-	start := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	start := ServiceTimeAt(8, 0, 0)
 	for name, journey := range map[string]*Journey{
 		"missing endpoint": {Calls: JourneyCallsFromLegs(&JourneyPathItem{OriginDepartureTime: start})},
 		"backwards":        {Calls: JourneyCallsFromLegs(&JourneyPathItem{OriginDepartureTime: start, DestinationArrivalTime: start.Add(-time.Minute)})},

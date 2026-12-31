@@ -249,7 +249,7 @@ func loadTrackedJourney(journeyID string) (bson.Raw, error) {
 		"availability": 1, "scheduleamendmentref": 1, "otheridentifiers.BlockNumber": 1,
 		"serviceref": 1, "operatorref": 1, "departuretime": 1, "departuretimezone": 1,
 		"destinationdisplay": 1, "replacesjourneyrefs": 1, "calls": 1,
-		"trackref": 1,
+		"trackref": 1, "datasource.originalformat": 1,
 	})
 	started := time.Now()
 	result := journeysCollection.FindOne(context.Background(), bson.M{"primaryidentifier": journeyID}, projection)

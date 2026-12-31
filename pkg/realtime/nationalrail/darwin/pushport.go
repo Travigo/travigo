@@ -290,8 +290,8 @@ func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSource
 
 			MatchedIdentifiers: []string{fmt.Sprintf("DAYINSTANCEOF:%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier)},
 
-			ValidFrom:  realtimeJourney.JourneyRunDate,
-			ValidUntil: realtimeJourney.JourneyRunDate.Add(48 * time.Hour),
+			ValidFrom:  realtimeJourney.JourneyRunDate.Midnight(time.UTC),
+			ValidUntil: realtimeJourney.JourneyRunDate.Midnight(time.UTC).Add(48 * time.Hour),
 		})
 		railutils.DeleteServiceAlert(fmt.Sprintf("gb-railpartialcancel-%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
 
@@ -315,8 +315,8 @@ func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSource
 
 			MatchedIdentifiers: []string{fmt.Sprintf("DAYINSTANCEOF:%s:%s", schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier)},
 
-			ValidFrom:  realtimeJourney.JourneyRunDate,
-			ValidUntil: realtimeJourney.JourneyRunDate.Add(48 * time.Hour),
+			ValidFrom:  realtimeJourney.JourneyRunDate.Midnight(time.UTC),
+			ValidUntil: realtimeJourney.JourneyRunDate.Midnight(time.UTC).Add(48 * time.Hour),
 		})
 
 		railutils.DeleteServiceAlert(railutils.CancellationAlertID(schedule.SSD, realtimeJourney.Journey.PrimaryIdentifier))
@@ -347,7 +347,7 @@ func updateDarwinSchedule(now, observedAt time.Time, datasource *ctdf.DataSource
 }
 
 func rememberDarwinWorkingRun(run *ctdf.RealtimeJourney, rid, uid, date string, observedAt, now time.Time) {
-	if run == nil || run.Journey == nil || run.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != date || rid == "" {
+	if run == nil || run.Journey == nil || run.JourneyRunDate.String() != date || rid == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -403,6 +403,9 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 	if realtimeJourney.Stops == nil {
 		realtimeJourney.Stops = map[string]*ctdf.RealtimeJourneyStops{}
 	}
+	if observedAt.IsZero() {
+		observedAt = now
+	}
 	stopOccurrences := map[string]int{}
 	for _, location := range trainStatus.Locations {
 		stop := stopCache.Get(fmt.Sprintf("gb-tiploc-%s", location.TPL))
@@ -419,9 +422,6 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 		stopOccurrences[stop.PrimaryIdentifier]++
 		// Partial updates cannot identify a repeated stop by its position in this frame.
 		if location.Arrival != nil && darwinJourneyStopOccurrenceIndex(realtimeJourney.Journey, stop, 1) < 0 {
-			if observedAt.IsZero() {
-				observedAt = now
-			}
 			if obs, ok := darwinArrival(realtimeJourney, journeyStopIndex, location.Arrival, observedAt, datasource.DatasetID); ok {
 				if err := journeyperformance.Enqueue(context.Background(), obs); err != nil {
 					log.Warn().Err(err).Msg("Failed to queue Darwin arrival")
@@ -441,8 +441,7 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 		journeyStop.StopRef = stop.PrimaryIdentifier
 
 		if location.Arrival != nil {
-			arrivalTime, err := location.Arrival.GetTiming()
-
+			arrivalTime, err := location.Arrival.instant(realtimeJourney, journeyStopIndex, ctdf.BoardTypeArrival, observedAt)
 			if err == nil || location.Arrival.ATRemoved {
 				journeyStop.ArrivalTime = arrivalTime
 				journeyStopUpdated = true
@@ -450,8 +449,7 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 		}
 
 		if location.Departure != nil {
-			departureTime, err := location.Departure.GetTiming()
-
+			departureTime, err := location.Departure.instant(realtimeJourney, journeyStopIndex, ctdf.BoardTypeDeparture, observedAt)
 			if err == nil || location.Departure.ATRemoved {
 				journeyStop.DepartureTime = departureTime
 				journeyStopUpdated = true
@@ -482,8 +480,8 @@ func updateDarwinTrainStatus(now, observedAt time.Time, datasource *ctdf.DataSou
 
 			MatchedIdentifiers: []string{fmt.Sprintf("DAYINSTANCEOF:%s:%s", trainStatus.SSD, realtimeJourney.Journey.PrimaryIdentifier)},
 
-			ValidFrom:  realtimeJourney.JourneyRunDate,
-			ValidUntil: realtimeJourney.JourneyRunDate.Add(48 * time.Hour),
+			ValidFrom:  realtimeJourney.JourneyRunDate.Midnight(time.UTC),
+			ValidUntil: realtimeJourney.JourneyRunDate.Midnight(time.UTC).Add(48 * time.Hour),
 		})
 	}
 

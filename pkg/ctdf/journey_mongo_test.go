@@ -9,7 +9,7 @@ import (
 )
 
 func TestMongoJourneyRoundTrip(t *testing.T) {
-	departure := time.Date(0, 1, 1, 23, 50, 0, 0, time.UTC)
+	departure := ServiceTimeAt(23, 50, 0)
 	arrival := departure.Add(20 * time.Minute)
 	geometry := []Location{{Type: "Point", Coordinates: []float64{-1, 51}}}
 	journey := &Journey{

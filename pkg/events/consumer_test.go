@@ -32,9 +32,9 @@ func TestPublishedJourneySnapshotsPreserveNotifications(t *testing.T) {
 	})
 
 	day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 12, 0, 0, 0, time.UTC)
+	clock := ctdf.ServiceTimeAt(12, 0, 0)
 	journey := &ctdf.RealtimeJourney{
-		PrimaryIdentifier: "realtime", JourneyRunDate: day,
+		PrimaryIdentifier: "realtime", JourneyRunDate: ctdf.DateOf(day),
 		Journey: &ctdf.Journey{
 			PrimaryIdentifier: "schedule", DestinationDisplay: "London", DepartureTime: clock,
 			Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
@@ -183,7 +183,7 @@ func TestConnectionRiskNotification(t *testing.T) {
 		mt.Cleanup(func() { client.Close(); database.Instance = oldDB; redis_client.Client = oldRedis })
 		day := time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 		date := day.Format(time.DateOnly)
-		start := time.Date(1, 1, 1, 12, 0, 0, 0, time.UTC)
+		start := ctdf.ServiceTimeAt(12, 0, 0)
 		monitor := ctdf.JourneyMonitor{ID: "monitor-1", UserID: "account", ExpiresAt: day.Add(16 * time.Hour)}
 		var docs []bson.D
 		for i, ref := range []string{"bus", "train"} {
@@ -201,7 +201,7 @@ func TestConnectionRiskNotification(t *testing.T) {
 			docs = append(docs, doc)
 			monitor.Legs = append(monitor.Legs, ctdf.MonitorLeg{JourneyRef: ref, ServiceDate: date, Origin: origin, Destination: dest, Alight: 1, ChangeSeconds: 120})
 			if i == 0 {
-				run := &ctdf.RealtimeJourney{Journey: &j, PrimaryIdentifier: "live", JourneyRunDate: day, ModificationDateTime: time.Now()}
+				run := &ctdf.RealtimeJourney{Journey: &j, PrimaryIdentifier: "live", JourneyRunDate: ctdf.DateOf(day), ModificationDateTime: time.Now()}
 				run.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: dest, JourneyStopIndex: 1, ArrivalTime: day.Add(12*time.Hour + 34*time.Minute)})
 				if err := realtimestore.SaveRealtimeJourney(mt.Context(), run); err != nil {
 					mt.Fatal(err)

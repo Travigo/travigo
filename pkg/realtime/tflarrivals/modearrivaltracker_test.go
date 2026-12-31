@@ -43,10 +43,18 @@ func TestModeArrivalsURLLimitsBusPredictionsPerStop(t *testing.T) {
 
 func TestTFLTrackerRuntimeJourneyFilter(t *testing.T) {
 	filter := newTFLTrackerRuntimeJourneyFilter([]TflTracker{
-		{Line: "1", TripID: "trip-a"},
-		{Line: "1", TripID: "trip-a"},
-		{Line: "2", TripID: "trip-b"},
+		{Line: "H14", TripID: "430509", VehicleID: "bus"},
+		{Line: "1", TripID: "trip-a", VehicleID: "bus"},
+		{Line: "1", TripID: "trip-a", VehicleID: "bus"},
+		{Line: "2", TripID: "trip-b", VehicleID: "bus"},
+		{Line: "3", TripID: "legacy"},
 	})
+	if !filter(&ArrivalPrediction{LineID: "h14", TripID: "430509", VehicleID: "bus"}) {
+		t.Fatal("TfL line casing dropped a matched bus")
+	}
+	if filter(&ArrivalPrediction{LineID: "h14", TripID: "430509", VehicleID: "other"}) {
+		t.Fatal("another bus inherited the same line and trip")
+	}
 
 	tests := []struct {
 		name   string
@@ -59,14 +67,48 @@ func TestTFLTrackerRuntimeJourneyFilter(t *testing.T) {
 		{name: "line does not imply trip", line: "1", tripID: "trip-b", want: false},
 		{name: "trip does not imply line", line: "2", tripID: "trip-a", want: false},
 		{name: "unknown pair", line: "3", tripID: "trip-c", want: false},
+		{name: "missing vehicle", line: "3", tripID: "legacy", want: false},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := filter(test.line, test.tripID); got != test.want {
+			if got := filter(&ArrivalPrediction{LineID: test.line, TripID: test.tripID, VehicleID: "bus"}); got != test.want {
 				t.Errorf("filter(%q, %q) = %t, want %t", test.line, test.tripID, got, test.want)
 			}
 		})
+	}
+}
+
+func TestBusArrivalLookupMissingDestination(t *testing.T) {
+	arrival := ArrivalPrediction{LineID: "h14", VehicleID: "bus", Direction: "outbound", TripID: "430509"}
+	event := BusMonitorEvent{NumberPlate: "bus", Line: "H14", DestinationRef: "gb-atco-stop", DirectionRef: "2"}
+	lookup := buildBusArrivalLookup([]ArrivalPrediction{arrival, arrival})
+	if got, err := identifyBusFromLookup(event, lookup); err != nil || got != arrival.TripID {
+		t.Fatalf("unique trip without a destination ID: %q, %v", got, err)
+	}
+	next := arrival
+	next.TripID = "430510"
+	lookup = buildBusArrivalLookup([]ArrivalPrediction{next, arrival})
+	if _, err := identifyBusFromLookup(event, lookup); err == nil {
+		t.Fatal("accepted two possible trips")
+	}
+	event.VehicleJourneyRef = arrival.TripID
+	if got, err := identifyBusFromLookup(event, lookup); err != nil || got != arrival.TripID {
+		t.Fatalf("exact SIRI reference: %q, %v", got, err)
+	}
+	event.DirectionRef = "outbound"
+	for _, change := range []func(*ArrivalPrediction){
+		func(a *ArrivalPrediction) { a.DestinationNaptanID = "different" },
+		func(a *ArrivalPrediction) { a.LineID = "h12" },
+		func(a *ArrivalPrediction) { a.VehicleID = "other" },
+		func(a *ArrivalPrediction) { a.TripID = next.TripID },
+		func(a *ArrivalPrediction) { a.Direction = "inbound" },
+	} {
+		conflict := arrival
+		change(&conflict)
+		if _, err := identifyBusFromLookup(event, buildBusArrivalLookup([]ArrivalPrediction{conflict})); err == nil {
+			t.Errorf("accepted conflicting prediction %+v", conflict)
+		}
 	}
 }
 
@@ -188,7 +230,7 @@ func realtimeStop(stopRef string, arrival time.Time, timeType ctdf.RealtimeJourn
 	}
 }
 
-func TestTfLBusArrivalsQueueDVLAEnrichmentOnlyWhenCreated(t *testing.T) {
+func TestTfLBusArrivalsPreserveVehicleAcrossTrips(t *testing.T) {
 	ctx := context.Background()
 	server := miniredis.RunT(t)
 	old := redis_client.Client
@@ -202,7 +244,7 @@ func TestTfLBusArrivalsQueueDVLAEnrichmentOnlyWhenCreated(t *testing.T) {
 	t.Cleanup(func() { getDVLAAPIKey = previousDVLAAPIKey })
 
 	now := time.Now().UTC()
-	stopIDs := []string{"dvla-test-stop-a", "dvla-test-stop-b"}
+	stopIDs := []string{"dvla-test-stop-a", "dvla-test-stop-b", "dvla-test-stop-c"}
 	stopTflStopCacheMutex.Lock()
 	for _, id := range stopIDs {
 		stopTflStopCache[id] = &ctdf.Stop{PrimaryIdentifier: id, Timezone: "Europe/London"}
@@ -222,19 +264,22 @@ func TestTfLBusArrivalsQueueDVLAEnrichmentOnlyWhenCreated(t *testing.T) {
 	tracker := &ModeArrivalTracker{Mode: &TfLMode{ModeID: "bus", Lines: map[string]*TfLLine{
 		"1": {Service: &ctdf.Service{PrimaryIdentifier: "test-line", TransportType: ctdf.TransportTypeBus}},
 	}}}
-	update := func(journeyID, vehicleID string) {
+	update := func(journeyID, vehicleID, tripID string, first int) {
 		t.Helper()
-		predictions := []ArrivalPrediction{
-			{LineID: "1", NaptanID: stopIDs[0], VehicleID: vehicleID, ExpectedArrival: now.Add(time.Minute).Format(time.RFC3339)},
-			{LineID: "1", NaptanID: stopIDs[1], VehicleID: vehicleID, ExpectedArrival: now.Add(2 * time.Minute).Format(time.RFC3339)},
+		var predictions []ArrivalPrediction
+		for i := first; i < first+2; i++ {
+			predictions = append(predictions, ArrivalPrediction{
+				LineID: "1", NaptanID: stopIDs[i], VehicleID: vehicleID, TripID: tripID,
+				ExpectedArrival: now.Add(time.Duration(i+1) * time.Minute).Format(time.RFC3339),
+			})
 		}
 		if err := tracker.parseGroupedArrivals(journeyID, predictions, source); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const identifier = "test-tfl-bus-plate"
-	update(identifier, "AB24XYZ")
-	update("test-tfl-bus-fleet-id", "15327")
+	update(identifier, "AB24XYZ", "first", 0)
+	update("test-tfl-bus-fleet-id", "15327", "fleet", 0)
 
 	jobs, err := redis_client.Client.XRange(ctx, realtimestore.VehicleEnrichmentStream, "-", "+").Result()
 	if err != nil || len(jobs) != 1 || jobs[0].Values["journey"] != identifier || jobs[0].Values["registration"] != "AB24XYZ" {
@@ -253,10 +298,20 @@ func TestTfLBusArrivalsQueueDVLAEnrichmentOnlyWhenCreated(t *testing.T) {
 	if err := realtimestore.UpdateBusDetails(ctx, identifier, initial.Journey.CreationDateTime, details); err != nil {
 		t.Fatal(err)
 	}
-	update(identifier, "AB24XYZ")
+	update(identifier, "AB24XYZ", "first", 1)
+	sameTrip, err := realtimestore.FindForTrackerUpdate(ctx, identifier)
+	if err != nil || sameTrip.Journey == nil || sameTrip.Journey.RealtimeStop(stopIDs[0], 0) == nil {
+		t.Fatalf("same trip lost its previous stop: %v", err)
+	}
+	update(identifier, "AB24XYZ", "second", 1)
 	refreshed, err := realtimestore.FindForTrackerUpdate(ctx, identifier)
 	if err != nil || refreshed.Journey == nil || refreshed.Journey.DetailedMotorvehicleInformation != details {
 		t.Fatalf("TfL refresh lost vehicle details: %v", err)
+	}
+	j := refreshed.Journey
+	if j.SourceTripID != "second" || len(j.Stops) != 2 || j.RealtimeStop(stopIDs[0], 0) != nil ||
+		j.RealtimeStop(stopIDs[1], 0) == nil || j.RealtimeStop(stopIDs[2], 1) == nil {
+		t.Fatalf("second trip inherited previous calls: %s %+v", j.SourceTripID, j.Stops)
 	}
 	if count, err := redis_client.Client.XLen(ctx, realtimestore.VehicleEnrichmentStream).Result(); err != nil || count != 1 {
 		t.Fatalf("TfL refresh changed the enrichment queue length to %d: %v", count, err)

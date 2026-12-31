@@ -47,6 +47,7 @@ type BusMonitorEvent struct {
 	Line                     string    `json:"Line"`
 	DirectionRef             string    `json:"DirectionRef"`
 	NumberPlate              string    `json:"NumberPlate"`
+	VehicleJourneyRef        string    `json:"VehicleJourneyRef"`
 	OriginRef                string    `json:"OriginRef"`
 	DestinationRef           string    `json:"DestinationRef"`
 	OriginAimedDepartureTime string    `json:"OriginAimedDepartureTime"`
@@ -55,12 +56,18 @@ type BusMonitorEvent struct {
 type TflTracker struct {
 	Line             string
 	TripID           string
+	VehicleID        string
 	CreationDateTime time.Time
 }
 
 type tflTrackerKey struct {
-	Line   string
-	TripID string
+	Line      string
+	TripID    string
+	VehicleID string
+}
+
+func busTrackerKey(line, trip, vehicle string) tflTrackerKey {
+	return tflTrackerKey{Line: strings.ToLower(strings.TrimSpace(line)), TripID: trip, VehicleID: vehicle}
 }
 
 func loadTFLTrackerRuntimeJourneyFilter(ctx context.Context) (RuntimeJourneyFilter, error) {
@@ -86,11 +93,16 @@ func loadTFLTrackerRuntimeJourneyFilter(ctx context.Context) (RuntimeJourneyFilt
 func newTFLTrackerRuntimeJourneyFilter(trackers []TflTracker) RuntimeJourneyFilter {
 	trackedJourneys := make(map[tflTrackerKey]struct{}, len(trackers))
 	for _, tracker := range trackers {
-		trackedJourneys[tflTrackerKey{Line: tracker.Line, TripID: tracker.TripID}] = struct{}{}
+		// Older four-hour records have no vehicle. A line and trip ID can
+		// appear on two different buses in the same arrivals snapshot.
+		if tracker.VehicleID == "" {
+			continue
+		}
+		trackedJourneys[busTrackerKey(tracker.Line, tracker.TripID, tracker.VehicleID)] = struct{}{}
 	}
 
-	return func(lineID string, tripID string) bool {
-		_, tracked := trackedJourneys[tflTrackerKey{Line: lineID, TripID: tripID}]
+	return func(arrival *ArrivalPrediction) bool {
+		_, tracked := trackedJourneys[busTrackerKey(arrival.LineID, arrival.TripID, arrival.VehicleID)]
 		return tracked
 	}
 }
@@ -132,15 +144,21 @@ func identifyBusFromLookup(event BusMonitorEvent, lookup busArrivalLookup) (stri
 		return "", fmt.Errorf("missing vehicle plate")
 	}
 
+	destination := normalizeTfLStopReference(event.DestinationRef)
 	tripIDs := make(map[string]struct{})
 	for _, arrival := range lookup[event.NumberPlate] {
+		// TfL can predict both the current trip and the return run for one bus.
+		if event.VehicleJourneyRef != "" && event.VehicleJourneyRef != arrival.TripID {
+			continue
+		}
 		if event.Line != "" && !strings.EqualFold(strings.TrimSpace(event.Line), strings.TrimSpace(arrival.LineID)) {
 			continue
 		}
 		if eventDirection, arrivalDirection := comparableTfLDirection(event.DirectionRef), comparableTfLDirection(arrival.Direction); eventDirection != "" && arrivalDirection != "" && eventDirection != arrivalDirection {
 			continue
 		}
-		if event.DestinationRef != "" && normalizeTfLStopReference(event.DestinationRef) != normalizeTfLStopReference(arrival.DestinationNaptanID) {
+		// Bus arrivals often have a destination name but no NaPTAN ID.
+		if stop := normalizeTfLStopReference(arrival.DestinationNaptanID); destination != "" && stop != "" && destination != stop {
 			continue
 		}
 		tripIDs[arrival.TripID] = struct{}{}
@@ -196,7 +214,7 @@ func (c *BusBatchConsumer) Consume(batch rmq.Deliveries) {
 	started := time.Now()
 	payloads := batch.Payloads()
 	tflTrackerCollection := database.GetCollection("tfl_tracker")
-	operationsByPair := make(map[tflTrackerKey]mongo.WriteModel)
+	operationsByTrip := make(map[tflTrackerKey]mongo.WriteModel)
 	validDeliveries := make([]rmq.Delivery, 0, len(payloads))
 	var stale, unmatched int
 	var batchTotal, batchSuccess int
@@ -223,9 +241,9 @@ func (c *BusBatchConsumer) Consume(batch rmq.Deliveries) {
 		tripID, err := c.IdentifyBus(event)
 		if err == nil {
 			batchSuccess++
-			key := tflTrackerKey{Line: event.Line, TripID: tripID}
-			operationsByPair[key] = mongo.NewUpdateOneModel().
-				SetFilter(bson.M{"line": key.Line, "tripid": key.TripID}).
+			key := busTrackerKey(event.Line, tripID, event.NumberPlate)
+			operationsByTrip[key] = mongo.NewUpdateOneModel().
+				SetFilter(bson.M{"line": key.Line, "tripid": key.TripID, "vehicleid": key.VehicleID}).
 				SetUpdate(bson.M{"$set": bson.M{"creationdatetime": time.Now()}}).
 				SetUpsert(true)
 			validDeliveries = append(validDeliveries, batch[i])
@@ -236,8 +254,8 @@ func (c *BusBatchConsumer) Consume(batch rmq.Deliveries) {
 		}
 	}
 
-	operations := make([]mongo.WriteModel, 0, len(operationsByPair))
-	for _, operation := range operationsByPair {
+	operations := make([]mongo.WriteModel, 0, len(operationsByTrip))
+	for _, operation := range operationsByTrip {
 		operations = append(operations, operation)
 	}
 	if len(operations) > 0 {

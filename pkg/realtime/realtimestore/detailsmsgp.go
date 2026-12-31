@@ -487,11 +487,11 @@ func (p *queuePacker) packstoredJourneyCall(v storedJourneyCall, clocks *[2]wire
 	o.GTFSStopSequence = v.GTFSStopSequence
 	o.HasGTFSStopSequence = v.HasGTFSStopSequence
 	if v.Arrival != nil {
-		clocks[0] = p.clock(*v.Arrival)
+		clocks[0] = p.clock(v.Arrival.LegacyTime())
 		o.Arrival = &clocks[0]
 	}
 	if v.Departure != nil {
-		clocks[1] = p.clock(*v.Departure)
+		clocks[1] = p.clock(v.Departure.LegacyTime())
 		o.Departure = &clocks[1]
 	}
 	o.Platform = p.text(v.Platform)
@@ -518,11 +518,11 @@ func unpackstoredJourneyCall(v wire.StoredJourneyCall) storedJourneyCall {
 	o.GTFSStopSequence = v.GTFSStopSequence
 	o.HasGTFSStopSequence = v.HasGTFSStopSequence
 	if v.Arrival != nil {
-		z := unpackTime(*v.Arrival)
+		z := ctdf.ServiceTimeFromLegacy(unpackTime(*v.Arrival))
 		o.Arrival = &z
 	}
 	if v.Departure != nil {
-		z := unpackTime(*v.Departure)
+		z := ctdf.ServiceTimeFromLegacy(unpackTime(*v.Departure))
 		o.Departure = &z
 	}
 	o.Platform = v.Platform

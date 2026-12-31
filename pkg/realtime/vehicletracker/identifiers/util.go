@@ -41,6 +41,7 @@ func findPrimaryIdentifiers(collection *mongo.Collection, query bson.M, limit in
 }
 
 type siriJourneyCandidates struct {
+	day        ctdf.ServiceDate
 	available  []*ctdf.Journey
 	count      int
 	exactMatch *ctdf.Journey
@@ -62,6 +63,7 @@ var siriCandidateProjection = options.Find().SetProjection(bson.D{
 	{Key: "direction", Value: 1},
 	{Key: "departuretime", Value: 1},
 	{Key: "departuretimezone", Value: 1},
+	{Key: "datasource.originalformat", Value: 1},
 	{Key: "destinationdisplay", Value: 1},
 	{Key: "availability", Value: 1},
 	{Key: "calls.stopref", Value: 1},
@@ -72,7 +74,7 @@ var siriCandidateProjection = options.Find().SetProjection(bson.D{
 })
 
 func readSiriCandidates(collection *mongo.Collection, date time.Time, query bson.M, documents telemetry.Counter, includePath bool, opts ...*options.FindOptions) (siriJourneyCandidates, error) {
-	var candidates siriJourneyCandidates
+	candidates := siriJourneyCandidates{day: ctdf.DateOf(date)}
 	count, err := scanSiriCandidates(collection, query, documents, includePath, func(journey *ctdf.Journey, _ int) {
 		candidates.add(journey, date)
 	}, opts...)

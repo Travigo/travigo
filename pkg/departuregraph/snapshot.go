@@ -734,11 +734,20 @@ func repairLegacySnapshotTimes(snapshot *snapshotFile, restored *graphData, dayJ
 	return nil
 }
 
+// Pre-v9 graphs encoded a missing call as the offset to Go's zero time
+// from 1 January of year zero, a leap year.
+func legacyServiceTime(seconds int32) ctdf.ServiceTime {
+	if seconds == 366*serviceDaySeconds {
+		return ctdf.ServiceTime{}
+	}
+	return serviceTime(seconds)
+}
+
 func materializeLegacyPathJourney(d *graphData, paths []pathRecord, id journeyID) *ctdf.Journey {
 	record := d.Journeys[id]
 	journey := &ctdf.Journey{
 		PrimaryIdentifier: d.stringValue(record.PrimaryID),
-		DepartureTime:     serviceTime(record.DepartureSeconds),
+		DepartureTime:     legacyServiceTime(record.DepartureSeconds),
 		Calls:             make([]ctdf.JourneyCall, 0, record.PathCount+1),
 	}
 	for index := uint32(0); index < record.PathCount; index++ {
@@ -757,13 +766,13 @@ func materializeLegacyPathJourney(d *graphData, paths []pathRecord, id journeyID
 				originArrival = record.InitialArrival
 			}
 			journey.Calls = append(journey.Calls, ctdf.JourneyCall{
-				StopRef: originRef, Start: true, Arrival: serviceTime(originArrival),
+				StopRef: originRef, Start: true, Arrival: legacyServiceTime(originArrival),
 			})
 			origin = &journey.Calls[len(journey.Calls)-1]
 		}
-		origin.Departure = serviceTime(path.OriginDeparture)
+		origin.Departure = legacyServiceTime(path.OriginDeparture)
 		journey.Calls = append(journey.Calls, ctdf.JourneyCall{
-			StopRef: destinationRef, Arrival: serviceTime(path.DestinationArrival),
+			StopRef: destinationRef, Arrival: legacyServiceTime(path.DestinationArrival),
 		})
 		if index+1 == record.PathCount || paths[record.PathStart+index+1].OriginStopRef != path.DestinationStopRef {
 			journey.Calls[len(journey.Calls)-1].End = true

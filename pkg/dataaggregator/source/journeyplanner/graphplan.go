@@ -48,6 +48,13 @@ func coordinateDestinationStop(location *ctdf.Location) *ctdf.Stop {
 // owns topology and route calculation; web-api only hydrates the compact
 // journey references required by the public CTDF response.
 func (s Source) JourneyPlanQuery(q query.JourneyPlan) (*ctdf.JourneyPlanResults, error) {
+	if !q.ReturnDateTime.IsZero() || !q.ReturnArrivalBy.IsZero() {
+		return s.roundTrip(q)
+	}
+	return s.planDirection(q)
+}
+
+func (s Source) planDirection(q query.JourneyPlan) (*ctdf.JourneyPlanResults, error) {
 	if s.JourneyGraph == nil {
 		return nil, fmt.Errorf("journey graph service is not configured")
 	}
@@ -217,7 +224,7 @@ func (s Source) planCandidates(q query.JourneyPlan, requestedCount, candidateCou
 			}
 			if leg.JourneyRef != "" {
 				serviceDate := graphLegServiceDate(leg, request.StartDateTime)
-				item.ServiceDate = serviceDate
+				item.ServiceDate, _ = ctdf.ParseServiceDate(serviceDate)
 				item.Journey = graphJourneyWithDatedRealtime(journeys[leg.JourneyRef], serviceDate, datedRealtime[serviceDate][leg.JourneyRef])
 				item.JourneyType = ctdf.DepartureBoardRecordTypeScheduled
 				if item.Journey == nil {
@@ -575,8 +582,8 @@ func graphLegServiceDate(leg departuregraph.PlanLeg, fallback time.Time) string 
 }
 
 func graphServiceDate(value string, location *time.Location) time.Time {
-	date, _ := time.ParseInLocation(ctdf.YearMonthDayFormat, value, location)
-	return date
+	date, _ := ctdf.ParseServiceDate(value)
+	return date.Midnight(location)
 }
 
 func graphCancelledJourneys(ctx context.Context, result departuregraph.PlanResponse, fallback, now time.Time) (map[string]map[string]struct{}, error) {
@@ -654,7 +661,7 @@ func graphJourneyWithDatedRealtime(journey *ctdf.Journey, serviceDate string, li
 	// a reused timetable ID and the latest mapped realtime are not sufficient.
 	dated := *journey
 	dated.RealtimeJourney = nil
-	if live != nil && !live.JourneyRunDate.IsZero() && live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) == serviceDate {
+	if live != nil && !live.JourneyRunDate.IsZero() && live.JourneyRunDate.String() == serviceDate {
 		dated.RealtimeJourney = live
 	}
 	return &dated
@@ -665,7 +672,7 @@ func graphJourneyOnServiceDate(journey *ctdf.Journey, serviceDate string) *ctdf.
 		return journey
 	}
 	live := journey.RealtimeJourney
-	if !live.JourneyRunDate.IsZero() && live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) == serviceDate {
+	if !live.JourneyRunDate.IsZero() && live.JourneyRunDate.String() == serviceDate {
 		return journey
 	}
 	// A timetable ID can appear on more than one service date in a single
@@ -685,13 +692,7 @@ func updateRealtimeCalls(item *ctdf.JourneyPlanRouteItem, boardingIndex, destina
 		return true
 	}
 	journey := item.Journey
-	location := item.StartTime.Location()
-	if journey.DepartureTimezone != "" {
-		if operatingLocation, err := time.LoadLocation(journey.DepartureTimezone); err == nil {
-			location = operatingLocation
-		}
-	}
-	serviceDate := graphServiceDate(item.ServiceDate, location)
+	location := journey.ScheduleLocation(item.StartTime.Location())
 	boardingOrigin, _ := journey.LegEndpoints(boardingIndex)
 	_, destinationCall := journey.LegEndpoints(destinationIndex - 1)
 	if destinationIndex <= boardingIndex ||
@@ -715,7 +716,7 @@ func updateRealtimeCalls(item *ctdf.JourneyPlanRouteItem, boardingIndex, destina
 			return false
 		}
 		if !stop.DepartureTime.IsZero() {
-			item.StartTime = realtimeTimeOnOccurrence(item.StartTime.In(location), stop.DepartureTime, serviceDate)
+			item.StartTime = item.ServiceDate.RealtimeTime(item.StartTime.In(location), stop.DepartureTime)
 		}
 	}
 	if stop := journey.RealtimeJourney.RealtimeStop(item.DestinationStopRef, destinationIndex); stop != nil {
@@ -723,7 +724,7 @@ func updateRealtimeCalls(item *ctdf.JourneyPlanRouteItem, boardingIndex, destina
 			return false
 		}
 		if !stop.ArrivalTime.IsZero() {
-			item.ArrivalTime = realtimeTimeOnOccurrence(item.ArrivalTime.In(location), stop.ArrivalTime, serviceDate)
+			item.ArrivalTime = item.ServiceDate.RealtimeTime(item.ArrivalTime.In(location), stop.ArrivalTime)
 		}
 	}
 	return true
@@ -791,41 +792,4 @@ func graphLegStopIndexes(journey *ctdf.Journey, item *ctdf.JourneyPlanRouteItem)
 		index++
 	}
 	return boardingIndex, destinationIndex
-}
-
-func realtimeTimeOnOccurrence(scheduled, realtime, serviceDate time.Time) time.Time {
-	if realtime.IsZero() {
-		return scheduled
-	}
-	if realtime.Year() > 1 {
-		return realtime
-	}
-	encodedStart := time.Date(realtime.Year(), time.January, 1, 0, 0, 0, 0, realtime.Location())
-	dayOffset := int(realtime.Sub(encodedStart) / (24 * time.Hour))
-	onDate := func(date time.Time) time.Time {
-		return time.Date(date.Year(), date.Month(), date.Day(), realtime.Hour(), realtime.Minute(), realtime.Second(), realtime.Nanosecond(), scheduled.Location())
-	}
-	if dayOffset != 0 && !serviceDate.IsZero() {
-		// A feed clock such as 24:30 already identifies the day following
-		// the service date. Adding it to the call's civil date would add
-		// that day twice when the call is scheduled after midnight.
-		return onDate(serviceDate.AddDate(0, 0, dayOffset))
-	}
-	// A bare HH:MM clock is a wall time. Use the nearest day to the
-	// scheduled occurrence to cover delays crossing midnight.
-	candidate := onDate(scheduled)
-	for _, offset := range []int{-1, 1} {
-		adjacent := onDate(scheduled.AddDate(0, 0, offset))
-		if absPlanTime(adjacent.Sub(scheduled)) < absPlanTime(candidate.Sub(scheduled)) {
-			candidate = adjacent
-		}
-	}
-	return candidate
-}
-
-func absPlanTime(value time.Duration) time.Duration {
-	if value < 0 {
-		return -value
-	}
-	return value
 }

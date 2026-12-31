@@ -11,7 +11,7 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
-func addFareQuotes(ctx context.Context, plans []ctdf.JourneyPlan, rider, media string, age *int, cards []ctdf.FareCardSelection) {
+func addFareQuotes(ctx context.Context, plans []ctdf.JourneyPlan, rider, media string, age *int, cards []ctdf.FareCardSelection) map[string]*fareCatalogue {
 	started := time.Now()
 	catalogues := map[string]*fareCatalogue{}
 	scheduleItems := map[string][]ctdf.JourneyPlanRouteItem{}
@@ -64,9 +64,13 @@ func addFareQuotes(ctx context.Context, plans []ctdf.JourneyPlan, rider, media s
 		}
 	}
 	log.Debug().Int("fare_catalogues", len(schedulesByHead)).Int("fare_rules", loadedRules).Dur("catalogue_load", loaded.Sub(started)).Dur("quote_elapsed", time.Since(started)).Interface("outcomes", outcomes).Interface("sampled_exclusions", exclusions).Msg("Journey fare evaluation")
+	return catalogues
 }
 
 type fareMatchedProduct struct {
+	minimumAdjustment    int64
+	ruleIndex            int
+	variant              string
 	alternative          ctdf.FareQuoteAlternative
 	legGroupRef          string
 	offerRef             string

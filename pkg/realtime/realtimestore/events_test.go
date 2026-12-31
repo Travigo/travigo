@@ -342,10 +342,10 @@ func TestRealtimeJourneyEventsCompareLegacyPreviousStop(t *testing.T) {
 
 func TestRealtimeJourneyEventsDetectsIncreasingDelay(t *testing.T) {
 	runDate := time.Date(2026, time.August, 17, 0, 0, 0, 0, time.Local)
-	journey := &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{{OriginStopRef: "origin", DestinationStopRef: "destination", OriginDepartureTime: time.Date(1, 1, 1, 8, 0, 0, 0, time.Local), DestinationArrivalTime: time.Date(1, 1, 1, 9, 0, 0, 0, time.Local)}}...)}
-	previous := &ctdf.RealtimeJourney{PrimaryIdentifier: "realtime-test", Journey: journey, JourneyRunDate: runDate}
+	journey := &ctdf.Journey{DepartureTimezone: runDate.Location().String(), Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{{OriginStopRef: "origin", DestinationStopRef: "destination", OriginDepartureTime: ctdf.ServiceTimeAt(8, 0, 0), DestinationArrivalTime: ctdf.ServiceTimeAt(9, 0, 0)}}...)}
+	previous := &ctdf.RealtimeJourney{PrimaryIdentifier: "realtime-test", Journey: journey, JourneyRunDate: ctdf.DateOf(runDate)}
 	previous.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "origin", JourneyStopIndex: 0, DepartureTime: runDate.Add(5*time.Minute + 8*time.Hour), TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture})
-	current := &ctdf.RealtimeJourney{PrimaryIdentifier: "realtime-test", Journey: journey, JourneyRunDate: runDate}
+	current := &ctdf.RealtimeJourney{PrimaryIdentifier: "realtime-test", Journey: journey, JourneyRunDate: ctdf.DateOf(runDate)}
 	current.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "origin", JourneyStopIndex: 0, DepartureTime: runDate.Add(10*time.Minute + 8*time.Hour), TimeType: ctdf.RealtimeJourneyStopTimeEstimatedFuture})
 
 	first := realtimeJourneyEvents(nil, current, true, time.Now())
@@ -384,10 +384,10 @@ func assertPlatformEventBody(t *testing.T, event ctdf.Event, stop string, journe
 
 func TestNewDelayBeforeLargerExistingDelay(t *testing.T) {
 	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
-	at := time.Date(1, 1, 1, 12, 0, 0, 0, time.UTC)
+	at := ctdf.ServiceTimeAt(12, 0, 0)
 	j := &ctdf.Journey{Calls: []ctdf.JourneyCall{{StopRef: "a", Departure: at}, {StopRef: "b", Arrival: at.Add(time.Hour)}}}
 	run := func(minutes int) *ctdf.RealtimeJourney {
-		r := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", Journey: j, JourneyRunDate: day}
+		r := &ctdf.RealtimeJourney{PrimaryIdentifier: "run", Journey: j, JourneyRunDate: ctdf.DateOf(day)}
 		r.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "a", DepartureTime: day.Add(12*time.Hour + time.Duration(minutes)*time.Minute)})
 		r.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalTime: day.Add(13*time.Hour + 20*time.Minute)})
 		return r
@@ -406,10 +406,10 @@ func TestNewDelayBeforeLargerExistingDelay(t *testing.T) {
 func TestDelayAtOvernightArrival(t *testing.T) {
 	day := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	j := &ctdf.Journey{DepartureTimezone: "UTC", Calls: []ctdf.JourneyCall{
-		{StopRef: "a", Departure: time.Date(1, 1, 1, 23, 50, 0, 0, time.UTC)},
-		{StopRef: "b", Arrival: time.Date(1, 1, 1, 0, 10, 0, 0, time.UTC)},
+		{StopRef: "a", Departure: ctdf.ServiceTimeAt(23, 50, 0)},
+		{StopRef: "b", Arrival: ctdf.ServiceTimeAt(0, 10, 0)},
 	}}
-	run := &ctdf.RealtimeJourney{Journey: j, JourneyRunDate: day}
+	run := &ctdf.RealtimeJourney{Journey: j, JourneyRunDate: ctdf.DateOf(day)}
 	run.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "b", JourneyStopIndex: 1, ArrivalTime: day.Add(24*time.Hour + 13*time.Minute)})
 	if delay, _ := realtimeJourneyDelay(run); delay != 3*time.Minute {
 		t.Fatalf("overnight arrival delay: %v", delay)

@@ -7,7 +7,7 @@ import (
 )
 
 func TestFunctionalHashDeduplication(t *testing.T) {
-	clock := time.Date(1, 1, 1, 23, 55, 0, 123, time.UTC)
+	clock := ServiceTimeAt(23, 55, 0).Add(123)
 	journey := &Journey{ServiceRef: "service", DepartureTime: clock, Availability: &Availability{Match: []AvailabilityRule{{Type: AvailabilityDate, Value: "2026-11-14"}}}, Calls: []JourneyCall{
 		{StopRef: "A", Departure: clock, Start: true}, {StopRef: "B", Arrival: clock.Add(10 * time.Minute), End: true},
 	}}
@@ -32,7 +32,7 @@ func TestFunctionalHashDeduplication(t *testing.T) {
 		{"arrival", func(j *Journey) { j.Calls[1].Arrival = j.Calls[1].Arrival.Add(time.Nanosecond) }},
 		{"departure", func(j *Journey) { j.Calls[0].Departure = j.Calls[0].Departure.Add(time.Minute) }},
 		{"location", func(j *Journey) {
-			j.Calls[0].Departure = time.Date(1, 1, 1, 23, 55, 0, 123, time.FixedZone("other", 0))
+			j.DepartureTimezone = "Asia/Tokyo"
 		}},
 	}
 	for _, tc := range cases {
@@ -57,7 +57,7 @@ func BenchmarkGenerateFunctionalHash(b *testing.B) {
 			j := &Journey{ServiceRef: "service", Calls: make([]JourneyCall, count+1)}
 			for i := range j.Calls {
 				j.Calls[i].StopRef = fmt.Sprintf("stop:%d", i)
-				j.Calls[i].Arrival = time.Date(1, 1, 1, 0, i*2, 0, 0, time.UTC)
+				j.Calls[i].Arrival = ServiceTimeAt(0, i*2, 0)
 				j.Calls[i].Departure = j.Calls[i].Arrival.Add(time.Minute)
 			}
 			b.ReportAllocs()

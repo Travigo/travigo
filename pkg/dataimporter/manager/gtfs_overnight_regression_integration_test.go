@@ -17,14 +17,14 @@ func TestGTFSOvernightCleanupBeforeMidnight(t *testing.T) {
 	next := old
 	next.Timestamp = "new"
 	now := time.Date(2026, 12, 26, 22, 50, 0, 0, time.UTC) // 23:50 in Warsaw
-	departure := time.Date(0, 1, 1, 23, 32, 0, 0, time.UTC)
+	departure := ctdf.ServiceTimeAt(23, 32, 0)
 	trip := ctdf.Journey{
 		DataSource: &old, DepartureTimezone: "Europe/Warsaw", DepartureTime: departure,
 		Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityDate, Value: "2026-12-26"}}},
 		Calls: []ctdf.JourneyCall{
 			{Departure: departure},
-			{Arrival: time.Date(0, 1, 2, 0, 12, 0, 0, time.UTC), Departure: time.Date(0, 1, 2, 0, 13, 0, 0, time.UTC)},
-			{Arrival: time.Date(0, 1, 2, 2, 26, 0, 0, time.UTC)},
+			{Arrival: ctdf.ServiceTimeAt(24, 12, 0), Departure: ctdf.ServiceTimeAt(24, 13, 0)},
+			{Arrival: ctdf.ServiceTimeAt(26, 26, 0)},
 		},
 	}
 	for _, id := range []string{"running", "future", "replacement"} {

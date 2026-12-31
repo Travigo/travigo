@@ -24,7 +24,7 @@ func resolveLiveWorkings(ctx context.Context, journey *ctdf.Journey, realtime *c
 	}
 	response := &ctdf.RealtimeJourney{
 		PrimaryIdentifier: fmt.Sprintf(ctdf.RealtimeJourneyIDFormat, date, journey.PrimaryIdentifier),
-		JourneyRunDate:    day,
+		JourneyRunDate:    ctdf.DateOf(day),
 	}
 	if realtime != nil {
 		copy := *realtime

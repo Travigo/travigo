@@ -22,6 +22,8 @@ type JourneyPlan struct {
 	FareCards           []ctdf.FareCardSelection
 	StartDateTime       time.Time
 	ArrivalByDateTime   time.Time
+	ReturnDateTime      time.Time
+	ReturnArrivalBy     time.Time
 
 	MaxChanges                int
 	MaxJourneyDuration        time.Duration

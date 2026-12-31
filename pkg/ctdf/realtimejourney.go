@@ -18,7 +18,7 @@ type RealtimeJourney struct {
 
 	Service *Service `groups:"internal"`
 
-	JourneyRunDate time.Time `groups:"basic"`
+	JourneyRunDate ServiceDate `groups:"basic"`
 	// SourceTripID distinguishes runs when the live ID is reused by the feed.
 	SourceTripID string `json:"-" bson:"-"`
 
@@ -259,19 +259,14 @@ func (r *RealtimeJourney) IsActive() bool {
 	}
 
 	now := time.Now()
-	lastPathItemArrival := terminal.Arrival
-	if lastPathItemArrival.IsZero() {
-		lastPathItemArrival = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	} else if r.Journey != nil {
-		serviceDate := now
-		if !r.JourneyRunDate.IsZero() {
-			// JourneyRunDate is a service-date label, so keep its calendar fields
-			// while using the process location for schedule-time conversion.
-			runDate := r.JourneyRunDate
-			serviceDate = time.Date(runDate.Year(), runDate.Month(), runDate.Day(), 0, 0, 0, 0, now.Location())
-		}
-		lastPathItemArrival = time.Time{}
-		for _, arrival := range ScheduledLegTimesOnServiceDate(r.Journey, serviceDate) {
+	loc := r.Journey.ScheduleLocation(now.Location())
+	date := r.JourneyRunDate
+	if date.IsZero() {
+		date = DateOf(now.In(loc))
+	}
+	lastPathItemArrival := date.Midnight(loc)
+	if !terminal.Arrival.IsZero() {
+		for _, arrival := range ScheduledLegTimesOnServiceDate(r.Journey, lastPathItemArrival) {
 			lastPathItemArrival = arrival
 		}
 	}

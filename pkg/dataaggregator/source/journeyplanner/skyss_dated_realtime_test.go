@@ -13,8 +13,8 @@ func TestSkyssPlannerLooksUpEachOperatingDate(t *testing.T) {
 	const id = "no-entur-gtfs-schedule-journey-SKY:ServiceJourney:bus"
 	const dateOne = "2026-12-16"
 	const dateTwo = "2026-12-17"
-	one := &ctdf.RealtimeJourney{JourneyRunDate: graphServiceDate(dateOne, time.UTC), Cancelled: true}
-	two := &ctdf.RealtimeJourney{JourneyRunDate: graphServiceDate(dateTwo, time.UTC)}
+	one := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(graphServiceDate(dateOne, time.UTC)), Cancelled: true}
+	two := &ctdf.RealtimeJourney{JourneyRunDate: ctdf.DateOf(graphServiceDate(dateTwo, time.UTC))}
 	result := departuregraph.PlanResponse{Plans: []departuregraph.Plan{{Legs: []departuregraph.PlanLeg{
 		{JourneyRef: id, ServiceDate: dateOne}, {JourneyRef: id, ServiceDate: dateTwo},
 		{JourneyRef: id, ServiceDate: dateOne}, {JourneyRef: "other-provider", ServiceDate: dateOne},

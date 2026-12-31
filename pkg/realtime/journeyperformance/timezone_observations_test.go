@@ -21,7 +21,7 @@ func timezonePerformanceRun(zone, date string, fromH, fromM, toH, toM int) *ctdf
 	// The value is a service-date label, not an instant to shift into the
 	// operating zone. A UTC clock near midnight makes that distinction visible.
 	return &ctdf.RealtimeJourney{
-		JourneyRunDate: serviceDate.Add(23 * time.Hour),
+		JourneyRunDate: ctdf.DateOf(serviceDate.Add(23 * time.Hour)),
 		Service: &ctdf.Service{
 			PrimaryIdentifier: "service", OperatorRef: "operator", TransportType: ctdf.TransportTypeRail,
 		},
@@ -29,8 +29,8 @@ func timezonePerformanceRun(zone, date string, fromH, fromM, toH, toM int) *ctdf
 			PrimaryIdentifier: "daily", DepartureTimezone: zone,
 			Calls: ctdf.JourneyCallsFromLegs(&ctdf.JourneyPathItem{
 				OriginStopRef: "start", DestinationStopRef: "terminal",
-				OriginDepartureTime:    time.Date(0, 1, 1, fromH, fromM, 0, 0, time.UTC),
-				DestinationArrivalTime: time.Date(0, 1, 1, toH, toM, 0, 0, time.UTC),
+				OriginDepartureTime:    ctdf.ServiceTimeAt(fromH, fromM, 0),
+				DestinationArrivalTime: ctdf.ServiceTimeAt(toH, toM, 0),
 			}),
 		},
 	}
@@ -113,11 +113,11 @@ var timezoneBenchmarkObservation Observation
 
 func BenchmarkTimezoneObservation(b *testing.B) {
 	run := &ctdf.RealtimeJourney{
-		JourneyRunDate: time.Date(2026, 4, 14, 23, 0, 0, 0, time.UTC),
+		JourneyRunDate: ctdf.DateOf(time.Date(2026, 4, 14, 23, 0, 0, 0, time.UTC)),
 		Journey:        &ctdf.Journey{PrimaryIdentifier: "bench", DepartureTimezone: "Europe/Berlin"},
 	}
 	legs := make([]*ctdf.JourneyPathItem, 24)
-	start := time.Date(0, 1, 1, 8, 0, 0, 0, time.UTC)
+	start := ctdf.ServiceTimeAt(8, 0, 0)
 	for i := range legs {
 		legs[i] = &ctdf.JourneyPathItem{
 			OriginStopRef: fmt.Sprint(i), DestinationStopRef: fmt.Sprint(i + 1),

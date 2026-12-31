@@ -24,7 +24,6 @@ func cleanFareConditions(groups ...[]string) []string {
 		for _, condition := range group {
 			condition = strings.TrimSpace(condition)
 			if condition == "" || condition == "Rail route: ." || condition == "Route restriction: ." ||
-				strings.HasPrefix(condition, "Return ") || strings.HasPrefix(condition, "Return:") ||
 				condition == "Ticket requires 1 to 1 passengers" || slices.Contains(out, condition) {
 				continue
 			}

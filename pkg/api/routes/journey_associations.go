@@ -111,6 +111,7 @@ func workingJourneyProjection(includeSummary bool) bson.M {
 	if includeSummary {
 		projection["departuretime"] = 1
 		projection["departuretimezone"] = 1
+		projection["datasource.originalformat"] = 1
 		projection["destinationdisplay"] = 1
 		projection["calls"] = bson.M{"$slice": 1}
 	}
@@ -146,7 +147,7 @@ func summarizeWorkings(ctx context.Context, workings []datedWorking) error {
 		}
 		ids = append(ids, working.schedule.PrimaryIdentifier)
 	}
-	stops := loadStopsByReferencesContext(ctx, originRefs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "platforms.primaryidentifier": 1, "primaryname": 1})
+	stops := loadStopsByReferences(ctx, originRefs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "platforms.primaryidentifier": 1, "primaryname": 1})
 	live, err := realtimestore.FindBoardRealtimeForJourneyIDs(ctx, ids)
 	now := time.Now()
 	for _, working := range workings {
@@ -209,7 +210,7 @@ func applyWorkingCancellationAlerts(ctx context.Context, workings []datedWorking
 }
 
 func workingRealtime(summary *ctdf.JourneyWorkingSummary, working datedWorking, live *ctdf.RealtimeJourney, now time.Time) {
-	if live == nil || live.JourneyRunDate.IsZero() || live.JourneyRunDate.Format(ctdf.YearMonthDayFormat) != working.date {
+	if live == nil || live.JourneyRunDate.IsZero() || live.JourneyRunDate.String() != working.date {
 		return
 	}
 	// Do not call IsActive here: it can hydrate the terminal stop. Match the
@@ -235,7 +236,7 @@ func workingRealtime(summary *ctdf.JourneyWorkingSummary, working datedWorking, 
 	if stop == nil || stop.IsDepartureCancelled() || stop.DepartureTime.IsZero() {
 		return
 	}
-	departure := ctdf.RealtimeTimeOnServiceDate(*summary.ScheduledDeparture, stop.DepartureTime)
+	departure := live.JourneyRunDate.RealtimeTime(*summary.ScheduledDeparture, stop.DepartureTime)
 	switch stop.TimeType {
 	case ctdf.RealtimeJourneyStopTimeHistorical:
 		if !departure.After(now) {

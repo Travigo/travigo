@@ -11,11 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
-func loadStopsByReferences(refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
-	return loadStopsByReferencesContext(context.Background(), refs, projection)
-}
-
-func loadStopsByReferencesContext(ctx context.Context, refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
+func loadStopsByReferences(ctx context.Context, refs map[string]struct{}, projection bson.M) map[string]*ctdf.Stop {
 	result, err := readStopReferences(ctx, refs, projection)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to read response stops")
@@ -72,7 +68,7 @@ func readStopReferences(ctx context.Context, refs map[string]struct{}, projectio
 // hydrateJourneyReferences loads the references required by a detailed journey
 // response in batches. Stored Mongo journeys retain stop IDs, while CTDF still
 // exposes resolved stop objects and hydrated track geometry to the API.
-func hydrateJourneyReferences(journey *ctdf.Journey) {
+func hydrateJourneyReferences(ctx context.Context, journey *ctdf.Journey) {
 	if journey == nil {
 		return
 	}
@@ -84,7 +80,7 @@ func hydrateJourneyReferences(journey *ctdf.Journey) {
 			stopRefs[call.StopRef] = struct{}{}
 		}
 	}
-	stops := loadStopsByReferences(stopRefs, nil)
+	stops := loadStopsByReferences(ctx, stopRefs, nil)
 	for index := range journey.Calls {
 		if journey.Calls[index].Stop == nil {
 			journey.Calls[index].Stop = stops[journey.Calls[index].StopRef]
@@ -93,7 +89,7 @@ func hydrateJourneyReferences(journey *ctdf.Journey) {
 	journey.GetTracks()
 }
 
-func hydratePlannerReferences(plans *ctdf.JourneyPlanResults) {
+func hydratePlannerReferences(ctx context.Context, plans *ctdf.JourneyPlanResults) {
 	stops := map[string]*ctdf.Stop{}
 	// Only exact endpoint identifiers are authoritative without a lookup.
 	// An endpoint alias/platform can be another stop's primary identifier.
@@ -123,7 +119,7 @@ func hydratePlannerReferences(plans *ctdf.JourneyPlanResults) {
 			}
 		}
 	}
-	for ref, stop := range loadStopsByReferences(stopRefs, nil) {
+	for ref, stop := range loadStopsByReferences(ctx, stopRefs, nil) {
 		if stops[ref] == nil {
 			if stop != nil && endpoints[stop.PrimaryIdentifier] != nil {
 				// Reuse an endpoint only after resolving the reference with the same
@@ -134,8 +130,8 @@ func hydratePlannerReferences(plans *ctdf.JourneyPlanResults) {
 			}
 		}
 	}
-	services := loadServicesByReferencesWithProjection(serviceRefs, nil)
-	operators := loadOperatorsByReferences(operatorRefs)
+	services := loadServicesByReferencesWithProjection(ctx, serviceRefs, nil)
+	operators := loadOperatorsByReferences(ctx, operatorRefs)
 	for i := range plans.JourneyPlans {
 		for k := range plans.JourneyPlans[i].RouteItems {
 			item := &plans.JourneyPlans[i].RouteItems[k]
@@ -152,14 +148,14 @@ func hydratePlannerReferences(plans *ctdf.JourneyPlanResults) {
 		}
 	}
 }
-func hydrateBoardServices(board []*ctdf.DepartureBoard) {
+func hydrateBoardServices(ctx context.Context, board []*ctdf.DepartureBoard) {
 	refs := map[string]struct{}{}
 	for _, item := range board {
 		if item != nil && item.Journey != nil && item.Journey.Service == nil && item.Journey.ServiceRef != "" {
 			refs[item.Journey.ServiceRef] = struct{}{}
 		}
 	}
-	services := loadServicesByReferences(refs)
+	services := loadServicesByReferences(ctx, refs)
 	for _, item := range board {
 		if item != nil && item.Journey != nil && item.Journey.Service == nil {
 			item.Journey.Service = services[item.Journey.ServiceRef]

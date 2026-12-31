@@ -168,7 +168,7 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 				continue
 			}
 
-			wholeJourneyCancelled := ctdf.IsBoardJourneyCancelled(realtimeJourney.Journey, &realtimeJourney, cancelledByDate[realtimeJourney.JourneyRunDate.Format(ctdf.YearMonthDayFormat)])
+			wholeJourneyCancelled := ctdf.IsBoardJourneyCancelled(realtimeJourney.Journey, &realtimeJourney, cancelledByDate[realtimeJourney.JourneyRunDate.String()])
 			display, reference := ctdf.BoardDisplayWithRealtime(realtimeJourney.Journey, &realtimeJourney, realtimeJourney.Journey.DestinationDisplay, q.Type, wholeJourneyCancelled)
 			departure := &ctdf.DepartureBoard{
 				DestinationDisplay: display,
@@ -179,8 +179,8 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 				Journey: realtimeJourney.Journey,
 			}
 			if !realtimeJourney.JourneyRunDate.IsZero() {
-				departure.ServiceDate = realtimeJourney.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
-				departure.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(realtimeJourney.Journey.PrimaryIdentifier, departure.ServiceDate, realtimeJourneyStop.JourneyStopIndex, q.Type)
+				departure.ServiceDate = realtimeJourney.JourneyRunDate
+				departure.OccurrenceIdentifier = ctdf.BoardOccurrenceIdentifier(realtimeJourney.Journey.PrimaryIdentifier, departure.ServiceDate.String(), realtimeJourneyStop.JourneyStopIndex, q.Type)
 			}
 			if wholeJourneyCancelled {
 				departure.Type = ctdf.DepartureBoardRecordTypeCancelled
@@ -231,7 +231,7 @@ func tflJourneyIDsByServiceDate(journeys []ctdf.RealtimeJourney) map[string][]st
 	ids := map[string][]string{}
 	for _, journey := range journeys {
 		if journey.Journey != nil && !journey.JourneyRunDate.IsZero() {
-			date := journey.JourneyRunDate.Format(ctdf.YearMonthDayFormat)
+			date := journey.JourneyRunDate.String()
 			ids[date] = append(ids[date], journey.Journey.PrimaryIdentifier)
 		}
 	}

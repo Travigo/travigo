@@ -176,3 +176,20 @@ func TestHealthBypassesAuthentication(t *testing.T) {
 	defer res.Body.Close()
 	require.Equal(t, 200, res.StatusCode)
 }
+
+func TestRequestContextCancelledAfterHandler(t *testing.T) {
+	deny := func(c *fiber.Ctx) error { return c.SendStatus(401) }
+	app := newServer(deny, deny)
+	var ctx context.Context
+	app.Get("/context-test", func(c *fiber.Ctx) error {
+		ctx = c.UserContext()
+		return ctx.Err()
+	})
+
+	res, err := app.Test(httptest.NewRequest("GET", "/context-test", nil))
+	require.NoError(t, err)
+	defer res.Body.Close()
+	require.Equal(t, fiber.StatusOK, res.StatusCode)
+	require.NotNil(t, ctx)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+}

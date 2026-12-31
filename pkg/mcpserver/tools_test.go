@@ -118,11 +118,12 @@ func TestToolInputBoundsAndParameterMapping(t *testing.T) {
 	count := 5
 	changes := 2
 	fares := true
-	path, q, err := (toolInput{Origin: "origin", Destination: "destination", Count: &count, MaxChanges: &changes, Order: "earliest", IncludeFares: &fares}).values()
+	const returnTime = "2026-12-30T17:00:00Z"
+	path, q, err := (toolInput{ReturnDatetime: returnTime, Origin: "origin", Destination: "destination", Count: &count, MaxChanges: &changes, Order: "earliest", IncludeFares: &fares}).values()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path["origin"] != "origin" || path["destination"] != "destination" || q.Get("count") != "5" || q.Get("max_changes") != "2" || q.Get("order") != "earliest" || q.Get("include_fares") != "true" {
+	if path["origin"] != "origin" || path["destination"] != "destination" || q.Get("count") != "5" || q.Get("max_changes") != "2" || q.Get("order") != "earliest" || q.Get("include_fares") != "true" || q.Get("return_datetime") != returnTime {
 		t.Fatalf("unexpected mapping path=%v query=%v", path, q)
 	}
 }

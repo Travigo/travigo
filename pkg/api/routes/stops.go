@@ -345,11 +345,11 @@ func getStopBoard(c *fiber.Ctx, boardType ctdf.BoardType) error {
 	afterTruncateCount := len(departureBoard)
 
 	destinationDisplayStart := time.Now()
-	destinationFallbacks, destinationServiceOverridesApplied := resolveDepartureBoardDestinationDisplays(departureBoard)
+	destinationFallbacks, destinationServiceOverridesApplied := resolveDepartureBoardDestinationDisplays(c.UserContext(), departureBoard)
 	destinationDisplayDuration := time.Since(destinationDisplayStart)
 
 	operatorHydrationStart := time.Now()
-	hydrateDepartureBoardOperators(departureBoard)
+	hydrateDepartureBoardOperators(c.UserContext(), departureBoard)
 	operatorHydrationDuration := time.Since(operatorHydrationStart)
 
 	reduceGroupsName := []string{"basic"}
@@ -389,9 +389,9 @@ func getStopBoard(c *fiber.Ctx, boardType ctdf.BoardType) error {
 	return c.JSON(departureBoardReduced)
 }
 
-func resolveDepartureBoardDestinationDisplays(departureBoard []*ctdf.DepartureBoard) (int, int) {
+func resolveDepartureBoardDestinationDisplays(ctx context.Context, departureBoard []*ctdf.DepartureBoard) (int, int) {
 	// Resolve service-specific names only for entries included in the response.
-	hydrateBoardServices(departureBoard)
+	hydrateBoardServices(ctx, departureBoard)
 	refs := map[string]struct{}{}
 	for _, item := range departureBoard {
 		if item == nil || item.Journey == nil {
@@ -409,7 +409,7 @@ func resolveDepartureBoardDestinationDisplays(departureBoard []*ctdf.DepartureBo
 			}
 		}
 	}
-	stops := loadStopsByReferences(refs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "primaryname": 1, "platforms.primaryidentifier": 1})
+	stops := loadStopsByReferences(ctx, refs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "primaryname": 1, "platforms.primaryidentifier": 1})
 	fallbacks, overrides := 0, 0
 	for _, item := range departureBoard {
 		if item == nil || item.Journey == nil {
@@ -477,7 +477,7 @@ func resolveStopDisplayName(stop *ctdf.Stop, stopNameOverrides map[string]string
 	return stop.PrimaryName, false
 }
 
-func hydrateDepartureBoardOperators(departureBoard []*ctdf.DepartureBoard) {
+func hydrateDepartureBoardOperators(ctx context.Context, departureBoard []*ctdf.DepartureBoard) {
 	operatorRefs := map[string]struct{}{}
 	for _, item := range departureBoard {
 		if item != nil && item.Journey != nil && item.Journey.Operator == nil && item.Journey.OperatorRef != "" {
@@ -485,7 +485,7 @@ func hydrateDepartureBoardOperators(departureBoard []*ctdf.DepartureBoard) {
 		}
 	}
 
-	operatorsByID := loadOperatorsByReferences(operatorRefs)
+	operatorsByID := loadOperatorsByReferences(ctx, operatorRefs)
 	for _, item := range departureBoard {
 		if item != nil && item.Journey != nil && item.Journey.Operator == nil {
 			item.Journey.Operator = operatorsByID[item.Journey.OperatorRef]
@@ -493,8 +493,8 @@ func hydrateDepartureBoardOperators(departureBoard []*ctdf.DepartureBoard) {
 	}
 }
 
-func loadOperatorsByReferences(refs map[string]struct{}) map[string]*ctdf.Operator {
-	result, err := readOperatorReferences(context.Background(), refs)
+func loadOperatorsByReferences(ctx context.Context, refs map[string]struct{}) map[string]*ctdf.Operator {
+	result, err := readOperatorReferences(ctx, refs)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to read operators")
 	}
@@ -539,11 +539,11 @@ func readOperatorReferences(ctx context.Context, refs map[string]struct{}) (map[
 	return operatorsByID, errors.Join(decodeErr, cursor.Err())
 }
 
-func loadServicesByReferences(refs map[string]struct{}) map[string]*ctdf.Service {
-	return loadServicesByReferencesWithProjection(refs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "servicename": 1, "operatorref": 1, "brandcolour": 1, "secondarybrandcolour": 1, "brandicon": 1, "branddisplaymode": 1, "transporttype": 1, "stopnameoverrides": 1})
+func loadServicesByReferences(ctx context.Context, refs map[string]struct{}) map[string]*ctdf.Service {
+	return loadServicesByReferencesWithProjection(ctx, refs, bson.M{"_id": 0, "primaryidentifier": 1, "otheridentifiers": 1, "servicename": 1, "operatorref": 1, "brandcolour": 1, "secondarybrandcolour": 1, "brandicon": 1, "branddisplaymode": 1, "transporttype": 1, "stopnameoverrides": 1})
 }
-func loadServicesByReferencesWithProjection(refs map[string]struct{}, projection bson.M) map[string]*ctdf.Service {
-	result, err := readServiceReferences(context.Background(), refs, projection)
+func loadServicesByReferencesWithProjection(ctx context.Context, refs map[string]struct{}, projection bson.M) map[string]*ctdf.Service {
+	result, err := readServiceReferences(ctx, refs, projection)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to read services")
 	}

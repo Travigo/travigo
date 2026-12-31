@@ -89,6 +89,11 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 		)
 	}
 
+	aimedArrival := strings.TrimSpace(vehicle.MonitoredVehicleJourney.DestinationAimedArrivalTime)
+	if aimedArrival != "" {
+		localJourneyID += ":" + aimedArrival
+	}
+
 	locationEvent := vehicletracker.VehicleUpdateEvent{
 		MessageType: vehicletracker.VehicleUpdateEventTypeTrip,
 		LocalID:     localJourneyID,
@@ -106,19 +111,20 @@ func vehicleUpdate(vehicle *VehicleActivity, dataset datasets.DataSet, datasourc
 			Timeframe:         timeframe,
 
 			IdentifyingInformation: map[string]string{
-				"ServiceNameRef":           vehicle.MonitoredVehicleJourney.LineRef,
-				"DirectionRef":             vehicle.MonitoredVehicleJourney.DirectionRef,
-				"PublishedLineName":        vehicle.MonitoredVehicleJourney.PublishedLineName,
-				"OperatorRef":              fmt.Sprintf(ctdf.OperatorNOCFormat, operatorRef),
-				"VehicleJourneyRef":        vehicleJourneyRef,
-				"DatedVehicleJourneyRef":   datedVehicleJourneyRef,
-				"TicketMachineJourneyCode": ticketMachineJourneyCode,
-				"BlockRef":                 vehicle.MonitoredVehicleJourney.BlockRef,
-				"OriginRef":                originRef,
-				"DestinationRef":           formatGBStopRef(vehicle.MonitoredVehicleJourney.DestinationRef),
-				"OriginAimedDepartureTime": vehicle.MonitoredVehicleJourney.OriginAimedDepartureTime,
-				"FramedVehicleJourneyDate": vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DataFrameRef,
-				"LinkedDataset":            dataset.LinkedDataset,
+				"ServiceNameRef":              vehicle.MonitoredVehicleJourney.LineRef,
+				"DirectionRef":                vehicle.MonitoredVehicleJourney.DirectionRef,
+				"PublishedLineName":           vehicle.MonitoredVehicleJourney.PublishedLineName,
+				"OperatorRef":                 fmt.Sprintf(ctdf.OperatorNOCFormat, operatorRef),
+				"VehicleJourneyRef":           vehicleJourneyRef,
+				"DatedVehicleJourneyRef":      datedVehicleJourneyRef,
+				"TicketMachineJourneyCode":    ticketMachineJourneyCode,
+				"BlockRef":                    vehicle.MonitoredVehicleJourney.BlockRef,
+				"OriginRef":                   originRef,
+				"DestinationRef":              formatGBStopRef(vehicle.MonitoredVehicleJourney.DestinationRef),
+				"OriginAimedDepartureTime":    vehicle.MonitoredVehicleJourney.OriginAimedDepartureTime,
+				"DestinationAimedArrivalTime": aimedArrival,
+				"FramedVehicleJourneyDate":    vehicle.MonitoredVehicleJourney.FramedVehicleJourneyRef.DataFrameRef,
+				"LinkedDataset":               dataset.LinkedDataset,
 			},
 		},
 		DataSource: datasource,

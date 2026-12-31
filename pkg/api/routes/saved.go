@@ -69,7 +69,7 @@ func listSavedObjectsWithOptions(c *fiber.Ctx, compact bool) error {
 	}
 	if c.Query("view") == "web" {
 		for _, savedObject := range savedObjects {
-			if err := populateSavedObject(savedObject); err != nil {
+			if err := populateSavedObject(c.UserContext(), savedObject); err != nil {
 				return stopServicesLookupError(c, err)
 			}
 		}
@@ -85,7 +85,7 @@ func listSavedObjectsWithOptions(c *fiber.Ctx, compact bool) error {
 	return c.JSON(savedObjects)
 }
 
-func populateSavedObject(savedObject *ctdf.SavedObject) error {
+func populateSavedObject(ctx context.Context, savedObject *ctdf.SavedObject) error {
 	if savedObject == nil || savedObject.ObjectIdentifier == "" {
 		return nil
 	}
@@ -95,7 +95,7 @@ func populateSavedObject(savedObject *ctdf.SavedObject) error {
 		if err != nil {
 			return nil
 		}
-		servicesByStop, err := lookupStopServicesOrEmpty(context.Background(), []*ctdf.Stop{stop})
+		servicesByStop, err := lookupStopServicesOrEmpty(ctx, []*ctdf.Stop{stop})
 		if err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func getSavedObject(c *fiber.Ctx) error {
 	var savedObject *ctdf.SavedObject
 
 	collection := database.GetCollection("saved_objects")
-	err := collection.FindOne(context.Background(), bson.M{
+	err := collection.FindOne(c.UserContext(), bson.M{
 		"primaryidentifier": identifier,
 		"userid":            userID,
 	}).Decode(&savedObject)
@@ -138,7 +138,7 @@ func getSavedObject(c *fiber.Ctx) error {
 	}
 
 	if c.Query("view") == "web" {
-		if err := populateSavedObject(savedObject); err != nil {
+		if err := populateSavedObject(c.UserContext(), savedObject); err != nil {
 			return stopServicesLookupError(c, err)
 		}
 		return writeSavedObject(c, savedObject)
@@ -154,7 +154,7 @@ func deleteSavedObject(c *fiber.Ctx) error {
 	identifier := c.Params("identifier")
 
 	collection := database.GetCollection("saved_objects")
-	result, err := collection.DeleteOne(context.Background(), bson.M{
+	result, err := collection.DeleteOne(c.UserContext(), bson.M{
 		"primaryidentifier": identifier,
 		"userid":            userID,
 	})
@@ -215,7 +215,7 @@ func createSavedObject(c *fiber.Ctx) error {
 	}
 
 	var existingSavedObject *ctdf.SavedObject
-	err := collection.FindOne(context.Background(), bson.M{
+	err := collection.FindOne(c.UserContext(), bson.M{
 		"primaryidentifier": savedObject.PrimaryIdentifier,
 		"userid":            userID,
 	}).Decode(&existingSavedObject)
@@ -229,7 +229,7 @@ func createSavedObject(c *fiber.Ctx) error {
 		})
 	}
 
-	count, err := collection.CountDocuments(context.Background(), bson.M{"userid": userID})
+	count, err := collection.CountDocuments(c.UserContext(), bson.M{"userid": userID})
 	if err != nil {
 		c.SendStatus(fiber.StatusInternalServerError)
 		return c.JSON(fiber.Map{
@@ -244,7 +244,7 @@ func createSavedObject(c *fiber.Ctx) error {
 		})
 	}
 
-	_, err = collection.InsertOne(context.Background(), savedObject)
+	_, err = collection.InsertOne(c.UserContext(), savedObject)
 	if err != nil {
 		c.SendStatus(fiber.StatusInternalServerError)
 		return c.JSON(fiber.Map{

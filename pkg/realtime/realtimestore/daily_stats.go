@@ -63,18 +63,18 @@ func journeyStatsObservation(journey *ctdf.RealtimeJourney, now time.Time) daily
 
 	date := journey.JourneyRunDate
 	if date.IsZero() {
-		date = journey.CreationDateTime.UTC()
+		date = ctdf.DateOf(journey.CreationDateTime.UTC())
 		if date.IsZero() {
-			date = now.UTC()
+			date = ctdf.DateOf(now.UTC())
 		}
 	}
 	// Preserve the calendar label of the run date, even when it has a local offset.
-	day := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
+	day := date.Midnight(time.UTC)
 	closes := day.AddDate(0, 0, dailyJourneyStatsRetentionDays-1)
 	if !closes.After(now) || day.After(now.UTC().Truncate(24*time.Hour).AddDate(0, 0, 1)) {
 		return dailyJourneyStatsObservation{}
 	}
-	dateLabel := day.Format(ctdf.YearMonthDayFormat)
+	dateLabel := date.String()
 
 	run := journey.Journey.PrimaryIdentifier
 	// The live rail ID stays stable when Darwin switches the underlying timetable.

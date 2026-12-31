@@ -144,10 +144,10 @@ func TestLocationCandidateLimitAppliesAfterAvailabilityFiltering(t *testing.T) {
 func TestLocationJourneyDepartureHintFiltersRepeatedRuns(t *testing.T) {
 	journey := &ctdf.Journey{
 		PrimaryIdentifier: "scheduled-run",
-		DepartureTime:     time.Date(0, 1, 1, 9, 30, 0, 0, time.UTC),
+		DepartureTime:     ctdf.ServiceTimeAt(9, 30, 0),
 		Calls: []ctdf.JourneyCall{
-			{StopRef: "origin", Start: true, Departure: time.Date(0, 1, 1, 9, 30, 0, 0, time.UTC)},
-			{StopRef: "destination", End: true, Arrival: time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)},
+			{StopRef: "origin", Start: true, Departure: ctdf.ServiceTimeAt(9, 30, 0)},
+			{StopRef: "destination", End: true, Arrival: ctdf.ServiceTimeAt(10, 0, 0)},
 		},
 	}
 	for _, test := range []struct {
@@ -232,7 +232,7 @@ func TestUndatedLocationPreservesGTFSClockAcrossSpringChange(t *testing.T) {
 		// On 29 March 2026 the GTFS origin (local noon minus 12 hours)
 		// is 23:00 UTC on the 28th. A 00:30 departure is five minutes away.
 		observed := time.Date(2026, 3, 28, 23, 25, 0, 0, time.UTC)
-		clock := time.Date(0, 1, 1, 0, 30, 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(0, 30, 0)
 		row := bson.D{{Key: "primaryidentifier", Value: "run"}, {Key: "departuretimezone", Value: "Europe/London"}, {Key: "datasource", Value: bson.M{"originalformat": "gtfs-schedule"}}, {Key: "calls", Value: []ctdf.JourneyCall{{Start: true, StopRef: "a", Departure: clock}, {End: true, StopRef: "b", Arrival: clock.Add(20 * time.Minute)}}}}
 		for range 2 {
 			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch, row))

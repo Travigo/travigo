@@ -126,7 +126,7 @@ func TestPerformanceStoreWritesServiceZoneExpiryAcrossDST(t *testing.T) {
 			mt.AddMockResponses(mtest.CreateSuccessResponse(bson.E{Key: "n", Value: 1}, bson.E{Key: "nModified", Value: 1}))
 			run := timezonePerformanceRun(tc.zone, tc.date, 8, 0, 9, 20)
 			run.Journey.ScheduleAmendmentRef = "fixture" // test the stop write without terminal projection
-			actual := run.JourneyRunDate.Add(-13 * time.Hour).In(time.FixedZone("provider", 30600))
+			actual := run.JourneyRunDate.Midnight(time.UTC).Add(10 * time.Hour).In(time.FixedZone("provider", 30600))
 			obs, ok := NewActualObservation(run, 1, EventArrival, actual, "fixture", "timezone", "confirmed", "", time.Time{}, actual)
 			if !ok {
 				mt.Fatal("invalid observation fixture")

@@ -24,13 +24,13 @@ func TestBoardDisplayWithRealtimeMatchesSeparateHelpers(t *testing.T) {
 }
 
 func TestBlockDelayUsesTerminalAfterGap(t *testing.T) {
-	clock := func(h, m int) time.Time { return time.Date(1, 1, 1, h, m, 0, 0, time.UTC) }
+	clock := func(h, m int) ServiceTime { return ServiceTimeAt(h, m, 0) }
 	date := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
 	block := &Journey{Calls: JourneyCallsFromLegs(
 		&JourneyPathItem{OriginStopRef: "A", OriginDepartureTime: clock(23, 30), DestinationStopRef: "B", DestinationArrivalTime: clock(23, 45)},
 		&JourneyPathItem{OriginStopRef: "C", OriginDepartureTime: clock(23, 50), DestinationStopRef: "D", DestinationArrivalTime: clock(0, 10)},
 	)}
-	target := &DepartureBoard{Journey: &Journey{Calls: JourneyCallsFromLegs(&JourneyPathItem{OriginStopRef: "D", OriginDepartureTime: clock(0, 20), DestinationStopRef: "E", DestinationArrivalTime: clock(0, 30)})}, Time: date.Add(24 * time.Hour), ServiceDate: "2026-11-15"}
+	target := &DepartureBoard{Journey: &Journey{Calls: JourneyCallsFromLegs(&JourneyPathItem{OriginStopRef: "D", OriginDepartureTime: clock(0, 20), DestinationStopRef: "E", DestinationArrivalTime: clock(0, 30)})}, Time: date.Add(24 * time.Hour), ServiceDate: DateOf(date.AddDate(0, 0, 1))}
 	// The block and target use the target service date for schedule resolution.
 	rt := &RealtimeJourney{Journey: block, Offset: 15 * time.Minute}
 	if !BlockDelayCarriesIntoTarget(rt, target) {

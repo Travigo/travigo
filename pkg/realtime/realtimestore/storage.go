@@ -76,8 +76,8 @@ type storedJourneyCall struct {
 	FormationID         string                         `json:"fid,omitempty"`
 	GTFSStopSequence    int                            `json:"gs,omitempty"`
 	HasGTFSStopSequence bool                           `json:"hgs,omitempty"`
-	Arrival             *time.Time                     `json:"a,omitempty"`
-	Departure           *time.Time                     `json:"d,omitempty"`
+	Arrival             *ctdf.ServiceTime              `json:"a,omitempty"`
+	Departure           *ctdf.ServiceTime              `json:"d,omitempty"`
 	Platform            string                         `json:"p,omitempty"`
 	Activity            []ctdf.JourneyPathItemActivity `json:"x,omitempty"`
 	Start               bool                           `json:"start,omitempty"`
@@ -238,7 +238,7 @@ func storedRealtimeJourneyMetadata(realtimeJourney *ctdf.RealtimeJourney) *store
 		OtherIdentifiers:                    realtimeJourney.OtherIdentifiers,
 		ActivelyTracked:                     realtimeJourney.ActivelyTracked,
 		Service:                             storedServiceFromCTDF(realtimeJourney.Service),
-		JourneyRunDate:                      realtimeJourney.JourneyRunDate,
+		JourneyRunDate:                      realtimeJourney.JourneyRunDate.Midnight(time.UTC),
 		SourceTripID:                        realtimeJourney.SourceTripID,
 		CreationDateTime:                    realtimeJourney.CreationDateTime,
 		ModificationDateTime:                realtimeJourney.ModificationDateTime,
@@ -423,7 +423,7 @@ func (stored *storedRealtimeJourney) toCTDF(ctx context.Context, hydrateJourney 
 		ActivelyTracked:                     stored.ActivelyTracked,
 		Journey:                             stored.Journey.toCTDF(),
 		Service:                             stored.Service.toCTDF(),
-		JourneyRunDate:                      stored.JourneyRunDate,
+		JourneyRunDate:                      ctdf.DateOf(stored.JourneyRunDate),
 		SourceTripID:                        stored.SourceTripID,
 		CreationDateTime:                    stored.CreationDateTime,
 		ModificationDateTime:                stored.ModificationDateTime,
@@ -497,6 +497,11 @@ func (stored *storedJourney) toCTDF() *ctdf.Journey {
 	}
 	if len(calls) > 0 {
 		journey.DepartureTime = calls[0].Departure
+		// Compact schedules retain the GTFS stop sequence flag on every
+		// call, including a valid sequence of zero, but omit the source.
+		if calls[0].HasGTFSStopSequence {
+			journey.DataSource = &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"}
+		}
 	}
 	return journey
 }

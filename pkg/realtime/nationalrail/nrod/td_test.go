@@ -68,7 +68,7 @@ func TestTDTrackProgress(t *testing.T) {
 
 func TestTDTrustAnchorRejectsDelayedDeparture(t *testing.T) {
 	tracker := newTDTracker()
-	journey := &ctdf.RealtimeJourney{PrimaryIdentifier: "rail-test", JourneyRunDate: time.Now(), ActivelyTracked: true}
+	journey := &ctdf.RealtimeJourney{PrimaryIdentifier: "rail-test", JourneyRunDate: ctdf.DateOf(time.Now()), ActivelyTracked: true}
 	movement := &TrustMovement{TrainID: "011A010106"}
 	now := time.Now()
 	tracker.trust(journey, movement, now, -1, nil)
@@ -99,7 +99,7 @@ func TestTDStepsOnlyPositionUniqueRunOnDirectedLeg(t *testing.T) {
 		tracker.mappings[key] = map[tdLeg]tdMapping{legKey: {Area: key.Area, From: key.From, To: key.To, Origin: legKey.Origin, Destination: legKey.Destination, Confidence: "mapped", Point: point(0.01)}}
 		leg := &ctdf.JourneyPathItem{OriginStopRef: "a", DestinationStopRef: "b", TrackRef: "track"}
 		journey := &ctdf.RealtimeJourney{
-			PrimaryIdentifier: "rail-run", JourneyRunDate: now.Truncate(24 * time.Hour), ActivelyTracked: true,
+			PrimaryIdentifier: "rail-run", JourneyRunDate: ctdf.DateOf(now.Truncate(24 * time.Hour)), ActivelyTracked: true,
 			OtherIdentifiers: map[string]string{"TrainID": "011A010106"},
 			Journey:          &ctdf.Journey{PrimaryIdentifier: "rail-schedule", Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{leg}...)},
 		}
@@ -198,7 +198,7 @@ func TestTrustPassingPointKeepsDepartureAnchor(t *testing.T) {
 	tracker := newTDTracker()
 	now := time.Now()
 	journey := &ctdf.RealtimeJourney{
-		PrimaryIdentifier: "rail-run", ActivelyTracked: true, JourneyRunDate: now,
+		PrimaryIdentifier: "rail-run", ActivelyTracked: true, JourneyRunDate: ctdf.DateOf(now),
 		Journey: &ctdf.Journey{Calls: ctdf.JourneyCallsFromLegs([]*ctdf.JourneyPathItem{{PassingPath: []string{"gb-tiploc-PASS"}}}...)},
 	}
 	movement := &TrustMovement{TrainID: "021A010106"}
@@ -218,7 +218,7 @@ func TestTrustPassingPointKeepsDepartureAnchor(t *testing.T) {
 func TestCancellationBeforeDepartureRejectsOlderAnchor(t *testing.T) {
 	tracker := newTDTracker()
 	now := time.Now()
-	journey := &ctdf.RealtimeJourney{PrimaryIdentifier: "rail-run", ActivelyTracked: true, JourneyRunDate: now}
+	journey := &ctdf.RealtimeJourney{PrimaryIdentifier: "rail-run", ActivelyTracked: true, JourneyRunDate: ctdf.DateOf(now)}
 	movement := &TrustMovement{TrainID: "021A010106"}
 	tracker.invalidateTrain(movement.TrainID, now)
 	tracker.trust(journey, movement, now.Add(-time.Second), 0, nil)

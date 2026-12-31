@@ -43,9 +43,10 @@ type MonitoredVehicleJourney struct {
 	OriginRef  string
 	OriginName string
 
-	DestinationRef           string
-	DestinationName          string
-	OriginAimedDepartureTime string
+	DestinationRef              string
+	DestinationName             string
+	OriginAimedDepartureTime    string
+	DestinationAimedArrivalTime string
 
 	VehicleLocation struct {
 		Longitude float64

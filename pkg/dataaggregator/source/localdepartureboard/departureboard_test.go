@@ -72,8 +72,8 @@ func TestBoardPreservesUnexpiredOldVSTPCancellation(t *testing.T) {
 		serviceDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 		start := serviceDate.AddDate(0, 0, -1)
 		end := serviceDate.AddDate(0, 0, 1)
-		journey := &ctdf.Journey{PrimaryIdentifier: "train", Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}}, Calls: boardTestCalls(&ctdf.JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: time.Date(0, 1, 1, 9, 0, 0, 0, time.UTC)})}
-		update := &ctdf.RealtimeJourney{PrimaryIdentifier: fmt.Sprintf("gb-nationalrail-vstp-cancellation-%s:%s:train", start.Format(ctdf.YearMonthDayFormat), end.Format(ctdf.YearMonthDayFormat)), Journey: journey, JourneyRunDate: start, Cancelled: true, ModificationDateTime: now.Add(-5 * time.Hour), TimeoutDurationMinutes: 24 * 60}
+		journey := &ctdf.Journey{PrimaryIdentifier: "train", Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}}, Calls: boardTestCalls(&ctdf.JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "terminal", OriginDepartureTime: ctdf.ServiceTimeAt(9, 0, 0)})}
+		update := &ctdf.RealtimeJourney{PrimaryIdentifier: fmt.Sprintf("gb-nationalrail-vstp-cancellation-%s:%s:train", start.Format(ctdf.YearMonthDayFormat), end.Format(ctdf.YearMonthDayFormat)), Journey: journey, JourneyRunDate: ctdf.DateOf(start), Cancelled: true, ModificationDateTime: now.Add(-5 * time.Hour), TimeoutDurationMinutes: 24 * 60}
 		if err := realtimestore.SaveRealtimeJourney(context.Background(), update); err != nil {
 			mt.Fatal(err)
 		}
@@ -89,9 +89,15 @@ func TestDepartureBoardCachePreservesBlockEstimationMetadata(t *testing.T) {
 	journeys := []*ctdf.Journey{{
 		PrimaryIdentifier:       "journey",
 		OtherIdentifiers:        map[string]string{"BlockNumber": "block-1"},
-		DataSource:              &ctdf.DataSourceReference{DatasetID: "dataset-1"},
+		DataSource:              &ctdf.DataSourceReference{DatasetID: "dataset-1", OriginalFormat: "gtfs-schedule"},
+		DepartureTimezone:       "Europe/London",
+		DepartureTime:           ctdf.NewServiceTime(0),
 		DetailedRailInformation: &ctdf.JourneyDetailedRail{ReplacementBus: true},
-		Calls:                   boardTestCalls(&ctdf.JourneyPathItem{DestinationActivity: []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivityPickup}}),
+		Calls: boardTestCalls(&ctdf.JourneyPathItem{
+			OriginDepartureTime:    ctdf.NewServiceTime(0),
+			DestinationArrivalTime: ctdf.ServiceTimeAt(25, 30, 0),
+			DestinationActivity:    []ctdf.JourneyPathItemActivity{ctdf.JourneyPathItemActivityPickup},
+		}),
 	}}
 
 	reduced, err := sheriff.Marshal(&sheriff.Options{Groups: []string{"departureboard-cache"}}, journeys)
@@ -112,6 +118,11 @@ func TestDepartureBoardCachePreservesBlockEstimationMetadata(t *testing.T) {
 	}
 	if decoded[0].DataSource == nil || decoded[0].DataSource.DatasetID != "dataset-1" {
 		t.Fatalf("dataset metadata was not preserved: %#v", decoded[0].DataSource)
+	}
+	if decoded[0].ClockConvention() != ctdf.GTFSClock || decoded[0].DepartureTimezone != "Europe/London" ||
+		decoded[0].DepartureTime != ctdf.NewServiceTime(0) || decoded[0].Calls[0].Departure.IsZero() ||
+		!decoded[0].Calls[0].Arrival.IsZero() || decoded[0].Calls[1].Arrival != ctdf.ServiceTimeAt(25, 30, 0) {
+		t.Fatalf("lost timetable in cached value %s", encoded)
 	}
 	if decoded[0].DetailedRailInformation == nil || !decoded[0].DetailedRailInformation.ReplacementBus || len(decoded[0].Calls) != 2 || !reflect.DeepEqual(decoded[0].Calls[1].Activity, journeys[0].Calls[1].Activity) {
 		t.Fatalf("board eligibility metadata was not preserved: %#v", decoded[0])
@@ -174,8 +185,8 @@ func (l overnightGraphLoader) ScanJourneys(_ context.Context, _ []time.Time, _ s
 
 func TestPreviousServiceDayGraphWindowKeepsOvernightCalls(t *testing.T) {
 	serviceDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
-	clock := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
-	makeJourney := func(id string, at time.Time) *ctdf.Journey {
+	clock := ctdf.ServiceTimeAt(0, 0, 0)
+	makeJourney := func(id string, at ctdf.ServiceTime) *ctdf.Journey {
 		return &ctdf.Journey{PrimaryIdentifier: id, DepartureTime: at, Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}}, Calls: boardTestCalls(&ctdf.JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "next", OriginDepartureTime: at, DestinationArrivalTime: at.Add(time.Minute)})}
 	}
 	journeys := make([]*ctdf.Journey, 0, 141)
@@ -193,6 +204,65 @@ func TestPreviousServiceDayGraphWindowKeepsOvernightCalls(t *testing.T) {
 	}
 }
 
+func TestBoardIncludesEarlierCallsFromNextServiceDate(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	previousRedis := redis_client.Client
+	redis_client.Client = client
+	t.Cleanup(func() { redis_client.Client = previousRedis; client.Close() })
+
+	trip := func(zone string, hour, minute int) *ctdf.Journey {
+		at := ctdf.ServiceTimeAt(hour, minute, 0)
+		return &ctdf.Journey{
+			PrimaryIdentifier: zone, DepartureTimezone: zone, DepartureTime: at,
+			DataSource:   &ctdf.DataSourceReference{OriginalFormat: "gtfs-schedule"},
+			Availability: &ctdf.Availability{Match: []ctdf.AvailabilityRule{{Type: ctdf.AvailabilityMatchAll}}},
+			Calls:        boardTestCalls(&ctdf.JourneyPathItem{OriginStopRef: "stop", DestinationStopRef: "next", OriginDepartureTime: at, DestinationArrivalTime: at.Add(time.Minute)}),
+		}
+	}
+	mt := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
+	for _, tc := range []struct {
+		zone        string
+		start, want time.Time
+		journeys    []*ctdf.Journey
+	}{
+		// Tomorrow's 00:10 Paris departure is earlier than today's 23:45 London departure.
+		{"Europe/London", time.Date(2027, 1, 5, 23, 0, 0, 0, time.UTC), time.Date(2027, 1, 5, 23, 10, 0, 0, time.UTC),
+			[]*ctdf.Journey{trip("Europe/London", 23, 45), trip("Europe/Paris", 0, 10)}},
+		// 6 September has no local midnight. A search after 09:00 still needs the 7th.
+		{"America/Santiago", time.Date(2026, 9, 6, 13, 0, 0, 0, time.UTC), time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC),
+			[]*ctdf.Journey{trip("America/Santiago", 9, 0)}},
+	} {
+		mt.Run(tc.zone, func(mt *mtest.T) {
+			loc, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				mt.Fatal(err)
+			}
+			previousDB := database.Instance
+			database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
+			mt.Cleanup(func() { database.Instance = previousDB })
+			mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".journeys", mtest.FirstBatch))
+			for range 3 {
+				mt.AddMockResponses(mtest.CreateCursorResponse(0, mt.DB.Name()+".service_alerts", mtest.FirstBatch))
+			}
+			source := Source{DepartureGraph: departuregraph.New(overnightGraphLoader{tc.journeys}, departuregraph.Config{Enabled: true})}
+			entries, err := source.BoardQuery(query.DepartureBoard{Stop: &ctdf.Stop{PrimaryIdentifier: "stop"}, Count: 1, StartDateTime: tc.start.In(loc)})
+			if err != nil {
+				mt.Fatal(err)
+			}
+			var first time.Time
+			for _, entry := range entries {
+				if first.IsZero() || entry.Time.Before(first) {
+					first = entry.Time
+				}
+			}
+			if !first.Equal(tc.want) {
+				mt.Fatalf("first departure = %v, want %v", first, tc.want)
+			}
+		})
+	}
+}
+
 func TestBoardUsesCompleteGraphWithoutRealtime(t *testing.T) {
 	server := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
@@ -206,7 +276,7 @@ func TestBoardUsesCompleteGraphWithoutRealtime(t *testing.T) {
 			database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 			mt.Cleanup(func() { database.Instance = previousDB })
 			serviceDate := time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)
-			at := time.Date(0, 1, 1, 10, 0, 0, 0, time.UTC)
+			at := ctdf.ServiceTimeAt(10, 0, 0)
 			var journeys []*ctdf.Journey
 			if !empty {
 				journeys = []*ctdf.Journey{{PrimaryIdentifier: "scheduled", DepartureTime: at,
@@ -257,7 +327,7 @@ func TestBoardUsesCompleteGraphWithoutRealtime(t *testing.T) {
 				entries, err := source.BoardQueryWithEntryFilter(q, func(entry *ctdf.DepartureBoard) bool {
 					return !entry.Time.Before(nextDate)
 				})
-				if err != nil || len(entries) != 1 || entries[0].ServiceDate != nextDate.Format(ctdf.YearMonthDayFormat) {
+				if err != nil || len(entries) != 1 || entries[0].ServiceDate != ctdf.DateOf(nextDate) {
 					mt.Fatalf("entries = %v, err = %v, want the following day's departure after filtering", entries, err)
 				}
 			}
@@ -277,7 +347,7 @@ func TestSaturatedGraphFallsBackToCompleteJourneyCache(t *testing.T) {
 		database.Instance = &database.MongoInstance{Client: mt.Client, Database: mt.DB}
 		mt.Cleanup(func() { database.Instance = previousDB })
 		serviceDate := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
-		clock := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+		clock := ctdf.ServiceTimeAt(0, 0, 0)
 		journeys := make([]*ctdf.Journey, 0, 141)
 		documents := make([]bson.D, 0, 141)
 		for i := 0; i < 141; i++ {
@@ -323,7 +393,7 @@ func TestSaturatedGraphFallsBackToCompleteJourneyCache(t *testing.T) {
 		}
 		if len(got[len(got)-1].Calls) != 2 || got[len(got)-1].Calls[0].StopRef != "stop" ||
 			got[len(got)-1].Calls[1].StopRef != "next" ||
-			!got[len(got)-1].Calls[1].Arrival.Equal(time.Date(0, 1, 2, 1, 31, 0, 0, time.UTC)) {
+			!got[len(got)-1].Calls[1].Arrival.Equal(ctdf.ServiceTimeAt(25, 31, 0)) {
 			mt.Fatalf("fallback did not reconstruct ordered calls: %#v", got[len(got)-1].Calls)
 		}
 	})
@@ -339,7 +409,7 @@ func (l *localGraphLoader) ScanJourneys(_ context.Context, _ []time.Time, _ stri
 }
 
 func TestDepartureBoardCandidateLookupUsesLazyGraph(t *testing.T) {
-	serviceTime := time.Date(0, time.January, 1, 8, 30, 0, 0, time.UTC)
+	serviceTime := ctdf.ServiceTimeAt(8, 30, 0)
 	journey := &ctdf.Journey{
 		PrimaryIdentifier: "journey-graph",
 		DepartureTime:     serviceTime,
