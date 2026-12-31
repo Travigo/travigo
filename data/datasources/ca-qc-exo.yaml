@@ -60,3 +60,388 @@ datasets:
   source: "https://exo.quebec/uploads/ressources-telechargeables/a-propos/donnees-ouvertes/trains/google_transit.zip"
   datasetsize: small
   supportedobjects: {stops: true, services: true, journeys: true, operators: true}
+- identifier: sorel-varennes-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSV/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sorel-varennes-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sorel-varennes-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSV/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sorel-varennes-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sorel-varennes-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSV/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sorel-varennes-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: sainte-julie-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sainte-julie-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sainte-julie-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sainte-julie-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sainte-julie-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/OMITSJU/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sainte-julie-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: lassomption-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLASSO/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-lassomption-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: lassomption-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLASSO/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-lassomption-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: lassomption-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLASSO/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-lassomption-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: la-presquile-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITPI/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-la-presquile-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: la-presquile-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITPI/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-la-presquile-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: la-presquile-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITPI/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-la-presquile-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: sud-ouest-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSO/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sud-ouest-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sud-ouest-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSO/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sud-ouest-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: sud-ouest-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITSO/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-sud-ouest-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: richelain-roussillon-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/LRRS/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-richelain-roussillon-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: richelain-roussillon-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/LRRS/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-richelain-roussillon-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: richelain-roussillon-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/LRRS/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-richelain-roussillon-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: chambly-richelieu-carignan-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITCRC/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-chambly-richelieu-carignan-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: chambly-richelieu-carignan-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITCRC/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-chambly-richelieu-carignan-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: chambly-richelieu-carignan-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITCRC/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-chambly-richelieu-carignan-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: vallee-du-richelieu-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITVR/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-vallee-du-richelieu-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: vallee-du-richelieu-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITVR/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-vallee-du-richelieu-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: vallee-du-richelieu-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITVR/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-vallee-du-richelieu-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: laurentides-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-laurentides-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: laurentides-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-laurentides-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: laurentides-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/CITLA/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-laurentides-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: terrebonne-mascouche-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLM/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-terrebonne-mascouche-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: terrebonne-mascouche-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLM/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-terrebonne-mascouche-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: terrebonne-mascouche-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/MRCLM/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-terrebonne-mascouche-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
+- identifier: trains-gtfs-realtime-trip-updates
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/tripupdate"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    realtimejourneys: true
+- identifier: trains-gtfs-realtime-vehicle-positions
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/vehicleposition"
+  refreshinterval: 120s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-trains-gtfs-schedule
+  importdestination: realtime-queue
+  customconfig:
+    locationonly: "true"
+  supportedobjects:
+    realtimejourneys: true
+- identifier: trains-gtfs-realtime-alerts
+  format: gtfs-realtime
+  source: "https://exo.chrono-saeiv.com/api/opendata/v1/TRAINS/alert"
+  refreshinterval: 300s
+  sourceauthentication:
+    header:
+      Ocp-Apim-Subscription-Key: providers.ca.exo.apiKey
+  linkeddataset: ca-qc-exo-trains-gtfs-schedule
+  importdestination: realtime-queue
+  supportedobjects:
+    servicealerts: true
