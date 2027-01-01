@@ -92,7 +92,7 @@ datasets:
 # ODPT resource key: schedule:akihabusservice:alllines
 - identifier: "schedule-akihabusservice-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/AkihaBusService/AllLines.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/AkihaBusService/AllLines.zip?date=20270101"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -121,8 +121,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# ASAHI Motor Corporation - Asahi motor corporation
-# ODPT resource key: schedule:asahibus:20261001
 - identifier: "schedule-asahibus-20261001"
   format: "gtfs-schedule"
   source: "https://api.odpt.org/api/v4/files/odpt/AsahiBus/20261001.zip?date=20261126"
@@ -242,8 +240,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Hitachi Motor Transportation Co. Ltd. - Tokyo Kita City Community Bus "K-bus"
-# ODPT resource key: schedule:hitachiautomobiletransportation:kitaalllines
 - identifier: "schedule-hitachiautomobiletransportation-kitaalllines"
   format: "gtfs-schedule"
   source: "https://api-public.odpt.org/api/v4/files/odpt/HitachiAutomobileTransportation/KitaAllLines.zip?date=20251220"
@@ -257,7 +253,7 @@ datasets:
 # ODPT resource key: schedule:hokkaidotakushokubus:takusyoku-highway-line
 - identifier: "schedule-hokkaidotakushokubus-takusyoku-highway-line"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_highway_line.zip?date=20261118"
+  source: "https://api.odpt.org/api/v4/files/odpt/HokkaidoTakushokuBus/Takusyoku_highway_line.zip?date=20261214"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -286,8 +282,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Iyotetsu Bus Co.,Ltd. - 伊予鉄バス
-# ODPT resource key: schedule:iyotetsubus:alllines
 - identifier: "schedule-iyotetsubus-alllines"
   format: "gtfs-schedule"
   source: "https://api.odpt.org/api/v4/files/odpt/IyotetsuBus/AllLines.zip?date=20261201"
@@ -301,7 +295,7 @@ datasets:
 # ODPT resource key: schedule:izuhakonebus:izhb
 - identifier: "schedule-izuhakonebus-izhb"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20261229"
+  source: "https://api.odpt.org/api/v4/files/odpt/IzuhakoneBus/IZHB.zip?date=20270101"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -378,7 +372,7 @@ datasets:
 # ODPT resource key: schedule:kawasakitsurumirinkobus:allrinko
 - identifier: "schedule-kawasakitsurumirinkobus-allrinko"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/KawasakiTsurumiRinkoBus/allrinko.zip?date=20261101"
+  source: "https://api.odpt.org/api/v4/files/odpt/KawasakiTsurumiRinkoBus/allrinko.zip?date=20270101"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -607,7 +601,7 @@ datasets:
 # ODPT resource key: schedule:meimontaiyoferry:alllines
 - identifier: "schedule-meimontaiyoferry-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/MeimonTaiyoFerry/AllLines.zip?date=20261201"
+  source: "https://api.odpt.org/api/v4/files/odpt/MeimonTaiyoFerry/AllLines.zip?date=20270101"
   datasetsize: "small"
   supportedobjects:
     stops: true
@@ -625,8 +619,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Miyake village - 三宅村営バス
-# ODPT resource key: schedule:miyakevill:allline
 - identifier: "schedule-miyakevill-allline"
   format: "gtfs-schedule"
   source: "https://api-public.odpt.org/api/v4/files/odpt/MiyakeVill/AllLine.zip?date=20250929"
@@ -713,8 +705,6 @@ datasets:
     services: true
     journeys: true
     operators: true
-# Okushiri Island Ferry Co., Ltd. - Okushiri Island Ferry
-# ODPT resource key: schedule:okushiriislandferry:okushiri-esashi-ferry-route
 - identifier: "schedule-okushiriislandferry-okushiri-esashi-ferry-route"
   format: "gtfs-schedule"
   source: "https://api.odpt.org/api/v4/files/odpt/OkushiriIslandFerry/Okushiri_Esashi_Ferry_Route.zip?date=20260101"
@@ -761,7 +751,7 @@ datasets:
 # ODPT resource key: schedule:sanwamerchantvessel:alllines
 - identifier: "schedule-sanwamerchantvessel-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/SanwaMerchantVessel/AllLines.zip?date=20260105"
+  source: "https://api.odpt.org/api/v4/files/odpt/SanwaMerchantVessel/AllLines.zip?date=20270101"
   datasetsize: "small"
   supportedobjects:
     stops: true
@@ -772,7 +762,7 @@ datasets:
 # ODPT resource key: schedule:sendaimunicipal:bus-realtime-information
 - identifier: "schedule-sendaimunicipal-bus-realtime-information"
   format: "gtfs-schedule"
-  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20261231"
+  source: "https://api-public.odpt.org/api/v4/files/odpt/SendaiMunicipal/bus_realtime_information.zip?date=20270101"
   datasetsize: "medium"
   supportedobjects:
     stops: true
@@ -893,7 +883,7 @@ datasets:
 # ODPT resource key: schedule:tokaikisen:alllines
 - identifier: "schedule-tokaikisen-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/TokaiKisen/AllLines.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/TokaiKisen/AllLines.zip?date=20270101"
   datasetsize: "small"
   supportedobjects:
     stops: true
@@ -1058,7 +1048,7 @@ datasets:
 # ODPT resource key: schedule:uwajimaunyu:alllines
 - identifier: "schedule-uwajimaunyu-alllines"
   format: "gtfs-schedule"
-  source: "https://api.odpt.org/api/v4/files/odpt/UwajimaUnyu/AllLines.zip?date=20261001"
+  source: "https://api.odpt.org/api/v4/files/odpt/UwajimaUnyu/AllLines.zip?date=20270101"
   datasetsize: "small"
   supportedobjects:
     stops: true
@@ -1362,6 +1352,17 @@ datasets:
     services: true
     journeys: true
     operators: true
+# Okushiri Island Ferry Co., Ltd. - Okushiri Island Ferry
+# ODPT resource key: schedule:okushiriislandferry:okushiri-esashi-ferry-route-2027
+- identifier: "schedule-okushiriislandferry-okushiri-esashi-ferry-route-2027"
+  format: "gtfs-schedule"
+  source: "https://api.odpt.org/api/v4/files/odpt/OkushiriIslandFerry/Okushiri_Esashi_Ferry_Route_2027.zip?date=20270101"
+  datasetsize: "small"
+  supportedobjects:
+    stops: true
+    services: true
+    journeys: true
+    operators: true
 
 - identifier: "realtime-twr-train-alert"
   format: "gtfs-realtime"
@@ -1598,8 +1599,6 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     realtimejourneys: true
-# Iyotetsu Bus Co.,Ltd. - 伊予鉄バス - Service alerts
-# ODPT resource key: realtime:iyotetsubus:alllines:alert
 - identifier: "realtime-iyotetsubus-alllines-alert"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_IyotetsuBus_AllLines_alert"
@@ -1607,8 +1606,6 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     servicealerts: true
-# Iyotetsu Bus Co.,Ltd. - 伊予鉄バス - Trip updates
-# ODPT resource key: realtime:iyotetsubus:alllines:trip_update
 - identifier: "realtime-iyotetsubus-alllines-trip-update"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_IyotetsuBus_AllLines_trip_update"
@@ -1616,8 +1613,6 @@ datasets:
   importdestination: "realtime-queue"
   supportedobjects:
     realtimejourneys: true
-# Iyotetsu Bus Co.,Ltd. - 伊予鉄バス - Vehicle positions
-# ODPT resource key: realtime:iyotetsubus:alllines:vehicle_position
 - identifier: "realtime-iyotetsubus-alllines-vehicle-position"
   format: "gtfs-realtime"
   source: "https://api.odpt.org/api/v4/gtfs/realtime/odpt_IyotetsuBus_AllLines_vehicle"
