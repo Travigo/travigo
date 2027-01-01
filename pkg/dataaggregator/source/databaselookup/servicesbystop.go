@@ -26,6 +26,7 @@ func (s Source) ServicesByStopQuery(q query.ServicesByStop) ([]*ctdf.Service, er
 		return nil, fmt.Errorf("load services for stop: stop is nil")
 	}
 	services, err := s.ServicesByStopsQuery(query.ServicesByStops{
+		Context:        q.Context,
 		Stops:          []*ctdf.Stop{q.Stop},
 		IncludeAliases: q.IncludeAliases,
 	})

@@ -1,6 +1,7 @@
 package tfl
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -44,7 +45,7 @@ func TestTfLBackfillUsesTimetableDirectionWithSparseLivePaths(t *testing.T) {
 		PrimaryIdentifier: "jubilee", OperatorRef: tflOperatorRef,
 		OtherIdentifiers: []string{"jubilee-timetable"},
 	}
-	services := loadTFLBoardServices([]*ctdf.Service{service}, nil)
+	services := loadTFLBoardServices(context.Background(), []*ctdf.Service{service}, nil)
 	westbound := &ctdf.DepartureBoard{
 		Time: base.Add(5 * time.Minute), Type: ctdf.DepartureBoardRecordTypeRealtimeTracked,
 		Journey: &ctdf.Journey{ServiceRef: "jubilee"},
@@ -156,7 +157,7 @@ func TestTfLDirectionStopAliasesPreferParentStation(t *testing.T) {
 			{}: {before: []string{"west"}, after: []string{"east-platform"}},
 		}
 		want := map[string]string{"west": "west", "east": "east", "east-platform": "east"}
-		if got := loadDirectionStopAliases(paths); !reflect.DeepEqual(got, want) {
+		if got := loadDirectionStopAliases(context.Background(), paths); !reflect.DeepEqual(got, want) {
 			mt.Fatalf("aliases = %#v, want %#v", got, want)
 		}
 	})

@@ -1,6 +1,7 @@
 package databaselookup
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -13,14 +14,15 @@ func (s Source) ServiceAlertsForMatchingIdentifiersQuery(q query.ServiceAlertsFo
 	collection := database.GetCollection("service_alerts")
 	var serviceAlerts []*ctdf.ServiceAlert
 
+	ctx := cmp.Or(q.Context, context.Background())
 	now := time.Now()
 
-	cursor, err := collection.Find(context.Background(), q.ToBson())
+	cursor, err := collection.Find(ctx, q.ToBson())
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(context.Background())
-	for cursor.Next(context.Background()) {
+	defer cursor.Close(ctx)
+	for cursor.Next(ctx) {
 		var serviceAlert ctdf.ServiceAlert
 		err := cursor.Decode(&serviceAlert)
 		if err != nil {

@@ -73,7 +73,11 @@ func hydrateJourneyReferences(ctx context.Context, journey *ctdf.Journey) {
 		return
 	}
 	journey.GetReferences()
+	hydrateJourneyStops(ctx, journey)
+	journey.GetTracks()
+}
 
+func hydrateJourneyStops(ctx context.Context, journey *ctdf.Journey) {
 	stopRefs := map[string]struct{}{}
 	for _, call := range journey.Calls {
 		if call.Stop == nil && call.StopRef != "" {
@@ -86,7 +90,6 @@ func hydrateJourneyReferences(ctx context.Context, journey *ctdf.Journey) {
 			journey.Calls[index].Stop = stops[journey.Calls[index].StopRef]
 		}
 	}
-	journey.GetTracks()
 }
 
 func hydratePlannerReferences(ctx context.Context, plans *ctdf.JourneyPlanResults) {

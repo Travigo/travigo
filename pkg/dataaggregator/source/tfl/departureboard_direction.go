@@ -234,7 +234,7 @@ func tflBackfillFilter(
 
 // Load aliases for live stops in one query. Timetable calls may use a platform
 // reference where the TfL prediction uses the parent station.
-func loadDirectionStopAliases(paths map[*ctdf.DepartureBoard]boardDirectionPath) map[string]string {
+func loadDirectionStopAliases(ctx context.Context, paths map[*ctdf.DepartureBoard]boardDirectionPath) map[string]string {
 	refs := map[string]struct{}{}
 	for _, path := range paths {
 		for _, ref := range path.before {
@@ -251,7 +251,7 @@ func loadDirectionStopAliases(paths map[*ctdf.DepartureBoard]boardDirectionPath)
 	for ref := range refs {
 		ids = append(ids, ref)
 	}
-	cursor, err := database.GetCollection("stops").Find(context.Background(), bson.M{"$or": bson.A{
+	cursor, err := database.GetCollection("stops").Find(ctx, bson.M{"$or": bson.A{
 		bson.M{"primaryidentifier": bson.M{"$in": ids}},
 		bson.M{"otheridentifiers": bson.M{"$in": ids}},
 		bson.M{"platforms.primaryidentifier": bson.M{"$in": ids}},
@@ -260,11 +260,11 @@ func loadDirectionStopAliases(paths map[*ctdf.DepartureBoard]boardDirectionPath)
 		log.Warn().Err(err).Msg("Failed to look up TfL board direction stop aliases")
 		return nil
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
 	aliases := map[string]string{}
 	platforms := map[string]int{}
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var stop ctdf.Stop
 		if err := cursor.Decode(&stop); err != nil {
 			log.Warn().Err(err).Msg("Failed to decode TfL board direction stop aliases")

@@ -1,6 +1,7 @@
 package databaselookup
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -19,7 +20,7 @@ func (s Source) StopQuery(stopQuery query.Stop) (*ctdf.Stop, error) {
 		queries = []bson.M{{"primaryidentifier": stopQuery.Identifier}, {"otheridentifiers": stopQuery.Identifier}, {"platforms.primaryidentifier": stopQuery.Identifier}}
 	}
 	for _, filter := range queries {
-		err := stopsCollection.FindOne(context.Background(), filter).Decode(&stop)
+		err := stopsCollection.FindOne(cmp.Or(stopQuery.Context, context.Background()), filter).Decode(&stop)
 		if err == nil {
 			return stop, nil
 		}

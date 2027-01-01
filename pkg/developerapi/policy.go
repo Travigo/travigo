@@ -175,6 +175,36 @@ func admit(accountID, tier string, revision int64, operation *operationPolicy) (
 	return admitTier("travigo:developer:quota:", accountID, tier, revision, operation)
 }
 
+// AdmitPreview charges only the leader of a cache miss. Keep crawler traffic
+// separate from browser quotas but share the transport concurrency limits.
+func AdmitPreview(c *fiber.Ctx, operationID string) (func(), error) {
+	ip, err := trustedClientIP(c)
+	if err != nil {
+		return nil, fiber.ErrServiceUnavailable
+	}
+	for _, op := range operations {
+		if op.ID != operationID {
+			continue
+		}
+		decision, _, err := runQuota(c.UserContext(), []quotaBucket{
+			{Key: "travigo:{preview}:total", Rate: 360, Burst: 36, Cost: op.Cost},
+			{Key: "travigo:{preview}:ip:" + browserIPPrincipal(ip), Rate: 120, Burst: 12, Cost: op.Cost},
+		}, false)
+		if err != nil {
+			return nil, fiber.ErrServiceUnavailable
+		}
+		if !decision.Admitted {
+			return nil, fiber.ErrTooManyRequests
+		}
+		release, ok := acquireTransportCapacity(op.Group)
+		if !ok {
+			return nil, fiber.ErrServiceUnavailable
+		}
+		return release, nil
+	}
+	return nil, fiber.ErrNotFound
+}
+
 // AdmitMCP shares the free tier's costs and limits, with independent user buckets.
 // Call release after the transport handler returns on successful admission.
 func AdmitMCP(userHash, operationID string) (release func(), retryAfterSeconds int64, err error) {
@@ -240,7 +270,7 @@ func readQuotaSnapshot(accountID, tier string, revision int64) (fiber.Map, error
 		buckets = append(buckets, quotaBucket{Key: principal + name, Rate: group.Rate, Burst: group.Burst, Revision: revision})
 		groupNames = append(groupNames, name)
 	}
-	_, balances, err := runQuota(buckets, true)
+	_, balances, err := runQuota(context.Background(), buckets, true)
 	if err != nil {
 		return nil, err
 	}
@@ -259,12 +289,12 @@ func readQuotaSnapshot(accountID, tier string, revision int64) (fiber.Map, error
 }
 
 func admitBuckets(buckets []quotaBucket) (admissionResult, error) {
-	result, _, err := runQuota(buckets, false)
+	result, _, err := runQuota(context.Background(), buckets, false)
 	return result, err
 }
 
 // Snapshots pass zero costs so the same Lua refill logic runs without writes.
-func runQuota(buckets []quotaBucket, snapshot bool) (admissionResult, []int64, error) {
+func runQuota(ctx context.Context, buckets []quotaBucket, snapshot bool) (admissionResult, []int64, error) {
 	if len(buckets) == 0 || redis_client.AdmissionClient == nil {
 		return admissionResult{}, nil, errors.New("quota store unavailable")
 	}
@@ -277,7 +307,7 @@ func runQuota(buckets []quotaBucket, snapshot bool) (admissionResult, []int64, e
 		keys[i] = b.Key
 		args = append(args, b.Rate, b.Burst, b.Cost, max(b.Revision, 1))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	values, err := admissionScript.Run(ctx, redis_client.AdmissionClient, keys, args...).Int64Slice()
 	if err != nil {

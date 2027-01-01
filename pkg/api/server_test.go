@@ -54,6 +54,8 @@ func TestCoreAccess(t *testing.T) {
 		method, path, token, preflight string
 		want                           int
 	}{
+		{"GET", "/core/preview/meta", "", "", 404},
+		{"GET", "/core/preview/image.png", "Bearer trv_live_bad", "", 401},
 		{"GET", "/core/stops/search", "Bearer invalid", "", 401},
 		{"GET", "/core/stops/id/detailed", "Bearer trv_live_bad", "", 401},
 		{"GET", "/core/account/fareprofile", "Bearer trv_live_bad", "", 401},

@@ -30,7 +30,7 @@ func RegisterCLI() *cli.Command {
 					if err := elastic_client.Connect(false); err != nil {
 						return err
 					}
-					if err := redis_client.Connect(); err != nil {
+					if err := redis_client.ConnectForAPI(); err != nil {
 						return err
 					}
 

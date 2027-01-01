@@ -8,6 +8,7 @@ import (
 )
 
 type Service struct {
+	Context           context.Context
 	PrimaryIdentifier string
 }
 
@@ -20,6 +21,7 @@ func (s *Service) ToBson() bson.M {
 }
 
 type ServicesByStop struct {
+	Context        context.Context
 	Stop           *ctdf.Stop
 	IncludeAliases bool
 }

@@ -39,7 +39,13 @@ func ConnectAdmission() {
 	AdmissionClient.AddHook(realtimeMetricsHook{})
 }
 
-func Connect() error {
+func Connect() error { return connect(false) }
+
+// ConnectForAPI lets request deadlines bound Redis socket I/O as well as
+// connection acquisition. Workers keep their existing timeout behaviour.
+func ConnectForAPI() error { return connect(true) }
+
+func connect(respectDeadlines bool) error {
 	address := defaultConnectionAddress
 	password := defaultConnectionPassword
 	database := defaultDatabase
@@ -62,7 +68,7 @@ func Connect() error {
 		}
 	}
 
-	clientOptions := &redis.Options{Addr: address, Password: password, DB: database}
+	clientOptions := &redis.Options{Addr: address, Password: password, DB: database, ContextTimeoutEnabled: respectDeadlines}
 	Client = redis.NewClient(clientOptions)
 	Client.AddHook(realtimeMetricsHook{})
 	statusCmd := Client.Ping(context.Background())

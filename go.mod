@@ -36,6 +36,7 @@ require (
 	github.com/valyala/fasthttp v1.82.0
 	go.mongodb.org/mongo-driver v1.17.10
 	golang.org/x/exp v0.0.0-20261211212107-2c960c75c82f
+	golang.org/x/image v0.38.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0

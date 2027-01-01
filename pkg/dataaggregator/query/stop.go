@@ -1,8 +1,13 @@
 package query
 
-import "go.mongodb.org/mongo-driver/bson"
+import (
+	"context"
+
+	"go.mongodb.org/mongo-driver/bson"
+)
 
 type Stop struct {
+	Context    context.Context
 	Identifier string
 }
 

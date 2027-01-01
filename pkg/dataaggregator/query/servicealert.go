@@ -1,10 +1,13 @@
 package query
 
 import (
+	"context"
+
 	"go.mongodb.org/mongo-driver/bson"
 )
 
 type ServiceAlertsForMatchingIdentifiers struct {
+	Context             context.Context
 	MatchingIdentifiers []string
 }
 

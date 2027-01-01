@@ -1,8 +1,13 @@
 package query
 
-import "go.mongodb.org/mongo-driver/bson"
+import (
+	"context"
+
+	"go.mongodb.org/mongo-driver/bson"
+)
 
 type Journey struct {
+	Context           context.Context
 	PrimaryIdentifier string
 }
 

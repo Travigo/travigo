@@ -1,6 +1,7 @@
 package tfl
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"regexp"
@@ -18,7 +19,7 @@ func (s Source) JourneyQuery(journeyQuery query.Journey) (*ctdf.Journey, error) 
 		return nil, source.UnsupportedSourceError
 	}
 
-	realtimeJourney, _ := realtimestore.FindByIdentifier(context.Background(), journeyQuery.PrimaryIdentifier)
+	realtimeJourney, _ := realtimestore.FindByIdentifier(cmp.Or(journeyQuery.Context, context.Background()), journeyQuery.PrimaryIdentifier)
 
 	if realtimeJourney == nil {
 		return nil, errors.New("failed to find requested TfL journey")

@@ -1,6 +1,7 @@
 package databaselookup
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -11,7 +12,7 @@ import (
 func (s Source) OperatorGroupQuery(q query.OperatorGroup) (*ctdf.OperatorGroup, error) {
 	collection := database.GetCollection("operator_groups")
 	var operator *ctdf.OperatorGroup
-	err := collection.FindOne(context.Background(), q.ToBson()).Decode(&operator)
+	err := collection.FindOne(cmp.Or(q.Context, context.Background()), q.ToBson()).Decode(&operator)
 
 	return operator, err
 }

@@ -256,6 +256,7 @@ func (s Source) realtimeLookup(ctx context.Context, journeys []*ctdf.Journey, se
 	}
 
 	return &ctdf.DepartureBoardRealtimeLookup{
+		Context:             ctx,
 		ByJourneyID:         realtimeJourneysByJourneyID,
 		CancelledJourneyIDs: cancelledJourneyIDs,
 		StopAliases:         stopAliases,

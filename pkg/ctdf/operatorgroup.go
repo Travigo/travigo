@@ -28,13 +28,17 @@ func (group *OperatorGroup) GetReferences() error {
 	return group.GetOperators()
 }
 func (group *OperatorGroup) GetOperators() error {
+	return group.GetOperatorsContext(context.Background())
+}
+
+func (group *OperatorGroup) GetOperatorsContext(ctx context.Context) error {
 	operatorsCollection := database.GetCollection("operators")
-	cursor, err := operatorsCollection.Find(context.Background(), bson.M{"operatorgroupref": group.Identifier})
+	cursor, err := operatorsCollection.Find(ctx, bson.M{"operatorgroupref": group.Identifier})
 
 	if err != nil {
 		return err
 	}
-	return cursor.All(context.Background(), &group.Operators)
+	return cursor.All(ctx, &group.Operators)
 }
 
 func (group *OperatorGroup) UniqueHash() string {

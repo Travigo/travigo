@@ -1,8 +1,13 @@
 package query
 
-import "go.mongodb.org/mongo-driver/bson"
+import (
+	"context"
+
+	"go.mongodb.org/mongo-driver/bson"
+)
 
 type OperatorGroup struct {
+	Context    context.Context
 	Identifier string
 }
 

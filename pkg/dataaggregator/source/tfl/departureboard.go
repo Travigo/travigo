@@ -47,6 +47,10 @@ func (s Source) DepartureBoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBo
 // retaining this behaviour keeps departure responses compatible while allowing
 // arrivals to use the same realtime data and scheduled backfill.
 func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, error) {
+	ctx := q.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	tflOperator := &ctdf.Operator{
 		PrimaryIdentifier: tflOperatorRef,
 		PrimaryName:       "Transport for London",
@@ -57,6 +61,7 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 	isTFLStop := false
 	var services []*ctdf.Service
 	services, err := dataaggregator.Lookup[[]*ctdf.Service](query.ServicesByStop{
+		Context:        ctx,
 		Stop:           q.Stop,
 		IncludeAliases: true,
 	})
@@ -107,7 +112,7 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 	var realtimeJourneys []ctdf.RealtimeJourney
 	if tflRealtimeWindowOverlaps(start, boardEnd, now) {
 		realtimeJourneys, err = realtimestore.FindTFLDepartureBoardJourneysBounded(
-			context.Background(), allStopIDS, now.Add(-30*time.Second), now.Add(tflRealtimeBoardHorizon), int64(realtimePerStopLimit),
+			ctx, allStopIDS, now.Add(-30*time.Second), now.Add(tflRealtimeBoardHorizon), int64(realtimePerStopLimit),
 		)
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to query TfL realtime journeys")
@@ -119,19 +124,19 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 		if parseErr != nil {
 			continue
 		}
-		cancelledByDate[date], err = ctdf.ActiveJourneyCancellationAlertIDs(context.Background(), ids, serviceDate, now)
+		cancelledByDate[date], err = ctdf.ActiveJourneyCancellationAlertIDs(ctx, ids, serviceDate, now)
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to query journey cancellation service alerts")
 		}
 	}
-	servicesByRef := loadTFLBoardServices(services, realtimeJourneys)
+	servicesByRef := loadTFLBoardServices(ctx, services, realtimeJourneys)
 	serviceRefs := make([]string, 0, len(services))
 	for _, service := range services {
 		if service != nil && service.OperatorRef == tflOperatorRef && service.PrimaryIdentifier != "" {
 			serviceRefs = append(serviceRefs, service.PrimaryIdentifier)
 		}
 	}
-	disruptedServices, err := ctdf.ActiveDisruptedServiceAlertIDs(context.Background(), serviceRefs, now)
+	disruptedServices, err := ctdf.ActiveDisruptedServiceAlertIDs(ctx, serviceRefs, now)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to query disrupted TfL service alerts")
 		disruptedServices = nil
@@ -209,7 +214,7 @@ func (s Source) BoardQuery(q query.DepartureBoard) ([]*ctdf.DepartureBoard, erro
 	departureBoard = ctdf.DeduplicateBoardEntries(departureBoard)
 
 	localDepartures, err := getBackfillSource().BoardQueryWithEntryFilter(q, tflBackfillFilter(
-		departureBoard, livePaths, stopIDsSet, q.Type, servicesByRef, loadDirectionStopAliases(livePaths), disruptedServices,
+		departureBoard, livePaths, stopIDsSet, q.Type, servicesByRef, loadDirectionStopAliases(ctx, livePaths), disruptedServices,
 	))
 	if err != nil {
 		return nil, err
@@ -238,7 +243,7 @@ func tflJourneyIDsByServiceDate(journeys []ctdf.RealtimeJourney) map[string][]st
 	return ids
 }
 
-func loadTFLBoardServices(services []*ctdf.Service, realtimeJourneys []ctdf.RealtimeJourney) map[string]*ctdf.Service {
+func loadTFLBoardServices(ctx context.Context, services []*ctdf.Service, realtimeJourneys []ctdf.RealtimeJourney) map[string]*ctdf.Service {
 	servicesByRef := make(map[string]*ctdf.Service, len(services))
 	serviceRefs := map[string]struct{}{}
 	for _, service := range services {
@@ -281,7 +286,7 @@ func loadTFLBoardServices(services []*ctdf.Service, realtimeJourneys []ctdf.Real
 		{Key: "datasource", Value: 0},
 		{Key: "routes", Value: 0},
 	})
-	cursor, err := database.GetCollection("services").Find(context.Background(), bson.M{
+	cursor, err := database.GetCollection("services").Find(ctx, bson.M{
 		"$or": bson.A{
 			bson.M{"primaryidentifier": bson.M{"$in": identifiers}},
 			bson.M{"otheridentifiers": bson.M{"$in": identifiers}},
@@ -291,9 +296,9 @@ func loadTFLBoardServices(services []*ctdf.Service, realtimeJourneys []ctdf.Real
 		log.Error().Err(err).Int("service_refs", len(identifiers)).Msg("Failed to batch load TfL departure board services")
 		return servicesByRef
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var service ctdf.Service
 		if err := cursor.Decode(&service); err != nil {
 			log.Error().Err(err).Msg("Failed to decode TfL departure board service")

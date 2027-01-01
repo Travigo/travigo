@@ -53,6 +53,10 @@ func newServer(login, portal fiber.Handler) *fiber.App {
 	routes.ServiceAlertRouter(group.Group("/service_alerts"))
 
 	group.Use(developerapi.RejectAppKeys)
+	// Only /core is published by the API HTTPRoute. Metadata is fetched by
+	// the WebUI service, while chat clients download the rendered PNG directly.
+	webApp.Get("/internal/preview/meta", routes.PreviewMeta)
+	group.Get("/preview/image.png", routes.PreviewImage)
 	group.Get("version", routes.APIVersion)
 	developerapi.RegisterBrowserSessions(group)
 	developerapi.Register(group.Group("/developers", origins.requirePortalOrigin(), portal))

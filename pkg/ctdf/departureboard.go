@@ -65,6 +65,7 @@ const (
 // DepartureBoardRealtimeLookup keeps realtime reads outside ctdf. realtimestore
 // imports ctdf, so ctdf cannot import realtimestore without creating a cycle.
 type DepartureBoardRealtimeLookup struct {
+	Context             context.Context
 	ByJourneyID         map[string]*RealtimeJourney
 	CancelledJourneyIDs map[string]struct{}
 	StopAliases         map[string][]string
@@ -630,15 +631,19 @@ func applyBlockEstimates(entries []*DepartureBoard, dateTime time.Time, doEstima
 		{Key: "serviceref", Value: 1},
 		{Key: "departuretime", Value: 1},
 	})
-	cursor, err := journeysCollection.Find(context.Background(), bson.M{"$or": blockClauses}, opts)
+	ctx := realtimeLookup.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cursor, err := journeysCollection.Find(ctx, bson.M{"$or": blockClauses}, opts)
 	if err != nil {
 		log.Error().Err(err).Int("blocks", len(blockClauses)).Msg("Failed to batch query vehicle block journeys")
 		return stats
 	}
-	defer cursor.Close(context.Background())
+	defer cursor.Close(ctx)
 
 	blockJourneys := make(map[string][]blockJourneyReference, len(journeyByBlock))
-	for cursor.Next(context.Background()) {
+	for cursor.Next(ctx) {
 		var blockJourney Journey
 		if err := cursor.Decode(&blockJourney); err != nil {
 			log.Error().Err(err).Msg("Failed to decode block journey")

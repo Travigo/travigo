@@ -1,6 +1,7 @@
 package databaselookup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/travigo/travigo/pkg/ctdf"
@@ -11,7 +12,7 @@ import (
 func (s Source) ServiceQuery(q query.Service) (*ctdf.Service, error) {
 	collection := database.GetCollection("services")
 	var service *ctdf.Service
-	collection.FindOne(context.Background(), q.ToBson()).Decode(&service)
+	collection.FindOne(cmp.Or(q.Context, context.Background()), q.ToBson()).Decode(&service)
 
 	if service == nil {
 		return nil, errors.New("could not find a matching Service")
