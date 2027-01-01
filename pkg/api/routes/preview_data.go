@@ -291,6 +291,7 @@ func journeyCard(j *ctdf.Journey, rt *ctdf.RealtimeJourney, day time.Time, q url
 		card.Mark = cmp.Or(preview.OperatorMark(j.Operator.PrimaryIdentifier), card.Mark)
 	}
 
+	freshArrival := false
 	status, where, plat := "Scheduled", "", from.Platform
 	ttl := time.Minute
 	start, end := rt.RealtimeStop(from.StopRef, first), rt.RealtimeStop(to.StopRef, last)
@@ -323,6 +324,7 @@ func journeyCard(j *ctdf.Journey, rt *ctdf.RealtimeJourney, day time.Time, q url
 				arr = end.ArrivalTime.In(day.Location())
 				status = "Arrived"
 			} else if fresh {
+				freshArrival = true
 				expected := end.ArrivalTime.In(day.Location())
 				delay := int(expected.Sub(arr).Minutes())
 				arr = expected
@@ -372,15 +374,47 @@ func journeyCard(j *ctdf.Journey, rt *ctdf.RealtimeJourney, day time.Time, q url
 		card.Stamp = "Scheduled times · " + dep.Format("2 Jan 2006")
 	}
 	card.Subtitle = dep.Format("Mon 2 Jan") + card.Subtitle
-	card.Title = dep.Format("15:04") + "  " + origin + " → " + dest
+	card.Title = dep.Format("15:04") + " " + origin + " → " + dest
 	if !dep.Equal(scheduledDep) {
 		card.Subtitle += " · Scheduled " + scheduledDep.Format("15:04")
 	}
 	if arr.After(dep) && status != "Cancelled" {
 		card.Subtitle += fmt.Sprintf(" · %d min", int(arr.Sub(dep).Minutes()))
 	}
+	card.Summary = journeySummary(card, status, plat, dep, arr, freshArrival)
 	card.Rows = []preview.Row{{Label: dep.Format("15:04"), Text: origin, Detail: platform(plat)}, {Label: "Status", Text: status, Detail: where}, {Label: arr.Format("15:04"), Text: dest}}
 	return card, ttl
+}
+
+func journeySummary(card preview.Card, status, plat string, dep, arr time.Time, predicted bool) string {
+	subject := "This service"
+	if name := cmp.Or(card.Service, card.Operator); name != "" {
+		subject = "The " + name + " service"
+		if card.Service != "" && card.Operator != "" && !strings.EqualFold(card.Service, card.Operator) {
+			subject = "The " + card.Operator + " " + card.Service + " service"
+		}
+	}
+	if status == "Cancelled" {
+		return subject + " on " + dep.Format("Mon 2 Jan") + " has been cancelled."
+	}
+	if plat != "" {
+		subject += " from platform " + plat
+	}
+	when := arr.Format("15:04 on Mon 2 Jan")
+	switch {
+	case status == "Arrived":
+		return subject + " arrived at " + when + "."
+	case status == "Expected on time":
+		return subject + " is due to arrive on time at " + when + "."
+	case predicted:
+		return subject + " is expected to arrive at " + when + ", " + status + "."
+	case strings.HasSuffix(status, " late"):
+		return subject + " is running " + status + "."
+	case status == "Departed":
+		return subject + " has departed. Scheduled arrival is " + when + "."
+	default:
+		return subject + " is scheduled to arrive at " + when + "."
+	}
 }
 
 func boardCard(ctx context.Context, s *ctdf.Stop, q url.Values, now time.Time) preview.Card {
@@ -585,6 +619,10 @@ func plannerCard(ctx context.Context, q url.Values, now time.Time) preview.Card 
 	if legs == 2 {
 		changes = "1 change"
 	}
+	if legs == 1 {
+		changes = "no changes"
+	}
+	card.Summary = fmt.Sprintf("One option leaves at %s and arrives at %s with %s.", plan.StartTime.In(loc).Format("15:04 on Mon 2 Jan"), plan.ArrivalTime.In(destLoc).Format("15:04"), changes)
 	card.Subtitle = fmt.Sprintf("Example trip · %s – %s · %d min · %s", plan.StartTime.In(loc).Format("2 Jan 15:04"), plan.ArrivalTime.In(destLoc).Format("15:04"), int(plan.ArrivalTime.Sub(plan.StartTime).Minutes()), changes)
 	return card
 }

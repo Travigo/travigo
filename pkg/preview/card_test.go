@@ -53,3 +53,14 @@ func TestPreviewMarks(t *testing.T) {
 		t.Fatal("unexpected mark")
 	}
 }
+
+func TestDescription(t *testing.T) {
+	board := Card{Kind: "Arrivals", Subtitle: "Arrivals · Fri 1 Jan 2027", Rows: []Row{{Label: "15:52", Service: "Great Northern", Text: "Cambridge Rail Station", Detail: "Delayed"}}}
+	if got := board.Description(); got != "On Fri 1 Jan 2027, the 15:52 Great Northern service from Cambridge is delayed." {
+		t.Fatal(got)
+	}
+	alert := Card{Kind: "Service update", Body: strings.Repeat("Déviation sur la ligne. ", 20)}
+	if got := alert.Description(); len([]rune(got)) > 160 || !strings.HasSuffix(got, "…") || strings.Contains(got, "�") {
+		t.Fatal(got)
+	}
+}

@@ -21,6 +21,7 @@ import (
 type Card struct {
 	Kind, Title, Subtitle, Stamp, Colour      string
 	Mode, Service, Operator, Body, Tone, Mark string
+	Summary                                   string
 	ShowProgress                              bool
 	Progress                                  float64
 	Rows                                      []Row
@@ -35,17 +36,6 @@ func join(parts ...string) string {
 		}
 	}
 	return strings.Join(out, " · ")
-}
-func (c Card) Description() string {
-	parts := []string{c.Operator, c.Subtitle}
-	if c.Service != c.Operator {
-		parts = append(parts, c.Service)
-	}
-	parts = append(parts, c.Body)
-	for _, r := range c.Rows {
-		parts = append(parts, strings.Join(strings.Fields(strings.Join([]string{r.Day, r.Label, r.Service, r.Text, r.Detail}, " ")), " "))
-	}
-	return join(append(parts, c.Stamp)...)
 }
 
 // Static instances of the WebUI's Inter and a subset of Material Symbols Outlined.

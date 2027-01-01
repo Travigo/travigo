@@ -114,12 +114,15 @@ func TestPreviewJourney(t *testing.T) {
 	rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "C", JourneyStopIndex: 2, ArrivalTime: day.Add(24*time.Hour + 15*time.Minute)})
 	q := url.Values{"from": {"B"}, "to": {"C"}, "board": {"1"}, "alight": {"2"}}
 	card, ttl := journeyCard(j, rt, day, q, day, false)
+	if card.Description() != "This service is expected to arrive at 00:15 on Sat 2 Jan, 5 min late." {
+		t.Fatal(card.Description())
+	}
 	if !strings.Contains(card.Title, "Bravo") || card.Rows[1].Text != "5 min late" || card.Rows[2].Label != "00:15" || ttl != time.Minute {
 		t.Fatal(card)
 	}
 	rt.Cancelled = true
 	card, _ = journeyCard(j, rt, day, q, day, false)
-	if card.Rows[1].Text != "Cancelled" {
+	if card.Rows[1].Text != "Cancelled" || card.Description() != "This service on Fri 1 Jan has been cancelled." {
 		t.Fatal(card)
 	}
 	_, ttl = journeyCard(j, nil, day, q, day, false)
@@ -258,7 +261,7 @@ func TestPreviewCalendarAndAlert(t *testing.T) {
 			}
 			b, _ := io.ReadAll(res.Body)
 			res.Body.Close()
-			if date == "2027-01-03" && res.StatusCode == 200 || date == "2027-01-01" && !bytes.Contains(b, []byte("Cancelled")) {
+			if date == "2027-01-03" && res.StatusCode == 200 || date == "2027-01-01" && !bytes.Contains(b, []byte(`property="og:description" content="This service on Fri 1 Jan has been cancelled."`)) {
 				mt.Fatalf("%s: %s", date, b)
 			}
 		}
@@ -347,7 +350,7 @@ func TestBoardPreviewLocalDates(t *testing.T) {
 	first := time.Date(2027, 1, 1, 23, 1, 0, 0, time.UTC)
 	rows := []*ctdf.DepartureBoard{{Time: first, DestinationDisplay: "Cambridge", Journey: &ctdf.Journey{Service: &ctdf.Service{ServiceName: "13A", BrandColour: "#16283F"}}}, {Time: first.Add(24 * time.Hour)}}
 	card := boardPreview("Departures", "Railway Station", rows, now, now, loc)
-	if card.Subtitle != "Departures · Sat 2 Jan 2027" || card.Rows[0].Day != "" || card.Rows[1].Day != "Sun 3 Jan" || card.Rows[0].Colour != "#16283F" || !strings.Contains(card.Description(), "00:01 13A Cambridge") {
+	if card.Subtitle != "Departures · Sat 2 Jan 2027" || card.Rows[0].Day != "" || card.Rows[1].Day != "Sun 3 Jan" || card.Rows[0].Colour != "#16283F" || !strings.Contains(card.Description(), "00:01 13A service to Cambridge") {
 		t.Fatalf("%+v", card)
 	}
 }
@@ -355,7 +358,7 @@ func TestBoardPreviewLocalDates(t *testing.T) {
 func TestOperatorPreviewHidesRegionIdentifiers(t *testing.T) {
 	op := &ctdf.Operator{OtherIdentifiers: []string{"gb-noc-SCCM"}, PrimaryName: "Stagecoach East", TransportType: ctdf.TransportTypeBus, Regions: []string{"UK:REGION:EASTANGLIA"}}
 	card := operatorPreview(op)
-	if card.Mark != "stagecoach" || card.Title != op.PrimaryName || card.Description() != "Bus" {
+	if card.Mark != "stagecoach" || card.Title != op.PrimaryName || strings.Contains(card.Description(), "REGION") || card.Subtitle != "Bus" {
 		t.Fatalf("%+v", card)
 	}
 }
@@ -370,5 +373,24 @@ func TestPreviewSharedNetworkMark(t *testing.T) {
 	rows = append(rows, &ctdf.DepartureBoard{Time: now})
 	if c := boardPreview("Departures", "Cambridge", rows, now, now, time.UTC); c.Mark != "" {
 		t.Fatal("mixed board should not imply one network")
+	}
+}
+
+func TestJourneyPreviewCaption(t *testing.T) {
+	day := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	j := previewTestJourney()
+	j.Operator.PrimaryName = "Great Northern"
+	j.Service.ServiceName = "Great Northern"
+	j.Calls[1].Departure = ctdf.ServiceTimeAt(18, 7, 0)
+	j.Calls[1].Arrival = ctdf.ServiceTimeAt(18, 6, 0)
+	j.Calls[0].Departure = ctdf.ServiceTimeAt(17, 30, 0)
+	j.Calls[2].Arrival = ctdf.ServiceTimeAt(19, 2, 0)
+	now := day.Add(17*time.Hour + 58*time.Minute)
+	rt := &ctdf.RealtimeJourney{ModificationDateTime: now}
+	rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "B", JourneyStopIndex: 1, Platform: "8", DepartureTime: day.Add(18*time.Hour + 9*time.Minute)})
+	rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "C", JourneyStopIndex: 2, ArrivalTime: day.Add(19*time.Hour + 2*time.Minute)})
+	card, _ := journeyCard(j, rt, day, url.Values{"from": {"B"}, "board": {"1"}}, now, false)
+	if card.Title != "18:09 Bravo → Charlie" || card.Description() != "The Great Northern service from platform 8 is due to arrive on time at 19:02 on Fri 1 Jan." {
+		t.Fatalf("%s / %s", card.Title, card.Description())
 	}
 }

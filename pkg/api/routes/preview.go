@@ -111,7 +111,7 @@ func PreviewMeta(c *fiber.Ctx) error {
 	u.Path = prefix + id
 	u.RawPath = prefix + url.PathEscape(id)
 	u.RawQuery = q.Encode()
-	key := "preview:v3:page:" + digest([]byte(u.RequestURI()))
+	key := "preview:v4:page:" + digest([]byte(u.RequestURI()))
 	ctx, cancel := context.WithTimeout(c.UserContext(), 2200*time.Millisecond)
 	defer cancel()
 	c.SetUserContext(ctx)
