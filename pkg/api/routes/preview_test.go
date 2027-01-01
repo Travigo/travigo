@@ -125,6 +125,10 @@ func TestPreviewJourney(t *testing.T) {
 	if card.Rows[1].Text != "Cancelled" || card.Description() != "This service on Fri 1 Jan has been cancelled." {
 		t.Fatal(card)
 	}
+	past, _ := journeyCard(j, nil, day, q, day.Add(27*time.Hour), false)
+	if past.LiveUpdates || past.Title == "" {
+		t.Fatalf("past journey: %+v", past)
+	}
 	_, ttl = journeyCard(j, nil, day, q, day, false)
 	if ttl != time.Hour {
 		t.Fatal(ttl)
@@ -350,7 +354,7 @@ func TestBoardPreviewLocalDates(t *testing.T) {
 	first := time.Date(2027, 1, 1, 23, 1, 0, 0, time.UTC)
 	rows := []*ctdf.DepartureBoard{{Time: first, DestinationDisplay: "Cambridge", Journey: &ctdf.Journey{Service: &ctdf.Service{ServiceName: "13A", BrandColour: "#16283F"}}}, {Time: first.Add(24 * time.Hour)}}
 	card := boardPreview("Departures", "Railway Station", rows, now, now, loc)
-	if card.Subtitle != "Departures · Sat 2 Jan 2027" || card.Rows[0].Day != "" || card.Rows[1].Day != "Sun 3 Jan" || card.Rows[0].Colour != "#16283F" || !strings.Contains(card.Description(), "00:01 13A service to Cambridge") {
+	if !card.LiveUpdates || card.Subtitle != "Departures · Sat 2 Jan 2027" || card.Rows[0].Day != "" || card.Rows[1].Day != "Sun 3 Jan" || card.Rows[0].Colour != "#16283F" || !strings.Contains(card.Description(), "00:01 13A service to Cambridge") {
 		t.Fatalf("%+v", card)
 	}
 }
@@ -390,7 +394,7 @@ func TestJourneyPreviewCaption(t *testing.T) {
 	rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "B", JourneyStopIndex: 1, Platform: "8", DepartureTime: day.Add(18*time.Hour + 9*time.Minute)})
 	rt.SetRealtimeStop(&ctdf.RealtimeJourneyStops{StopRef: "C", JourneyStopIndex: 2, ArrivalTime: day.Add(19*time.Hour + 2*time.Minute)})
 	card, _ := journeyCard(j, rt, day, url.Values{"from": {"B"}, "board": {"1"}}, now, false)
-	if card.Title != "18:09 Bravo → Charlie" || card.Description() != "The Great Northern service from platform 8 is due to arrive on time at 19:02 on Fri 1 Jan." {
+	if !card.LiveUpdates || card.Title != "18:09 Bravo → Charlie" || card.Description() != "The Great Northern service from platform 8 is due to arrive on time at 19:02 on Fri 1 Jan." {
 		t.Fatalf("%s / %s", card.Title, card.Description())
 	}
 }

@@ -22,6 +22,7 @@ type Card struct {
 	Kind, Title, Subtitle, Stamp, Colour      string
 	Mode, Service, Operator, Body, Tone, Mark string
 	Summary                                   string
+	LiveUpdates                               bool `json:",omitempty"`
 	ShowProgress                              bool
 	Progress                                  float64
 	Rows                                      []Row
@@ -215,7 +216,12 @@ func (c Card) PNG() ([]byte, error) {
 	p.rect(0, 0, 1200, 630, paper)
 	xdraw.CatmullRom.Scale(p, image.Rect(48, 15, 118, 85), logo, logo.Bounds(), draw.Over, nil)
 	p.text(132, 67, 48, 270, "Travigo", bold, purple)
-	p.text(-1148, 63, 35, 745, c.Stamp, medium, muted)
+	if c.LiveUpdates {
+		p.text(-1148, 41, 34, 745, c.Stamp, medium, muted)
+		p.text(-1148, 81, 35, 745, "Open for live updates →", medium, purple)
+	} else {
+		p.text(-1148, 63, 35, 745, c.Stamp, medium, muted)
+	}
 	p.round(30, 105, 1140, 504, 58, line)
 	p.round(30, 98, 1140, 504, 58, rgb(0xdedfec))
 	p.round(33, 101, 1134, 498, 55, white)

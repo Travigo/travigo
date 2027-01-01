@@ -381,6 +381,7 @@ func journeyCard(j *ctdf.Journey, rt *ctdf.RealtimeJourney, day time.Time, q url
 	if arr.After(dep) && status != "Cancelled" {
 		card.Subtitle += fmt.Sprintf(" · %d min", int(arr.Sub(dep).Minutes()))
 	}
+	card.LiveUpdates = status != "Arrived" && arr.After(now)
 	card.Summary = journeySummary(card, status, plat, dep, arr, freshArrival)
 	card.Rows = []preview.Row{{Label: dep.Format("15:04"), Text: origin, Detail: platform(plat)}, {Label: "Status", Text: status, Detail: where}, {Label: arr.Format("15:04"), Text: dest}}
 	return card, ttl
@@ -448,7 +449,7 @@ func boardPreview(label, name string, board []*ctdf.DepartureBoard, start, now t
 		start = board[0].Time
 	}
 	day := start.In(loc).Format("Mon 2 Jan 2006")
-	card := preview.Card{Kind: label, Title: name, Subtitle: label + " · " + day, Stamp: stamp(now.In(loc))}
+	card := preview.Card{Kind: label, LiveUpdates: true, Title: name, Subtitle: label + " · " + day, Stamp: stamp(now.In(loc))}
 	for i, item := range board {
 		t := item.Time.In(loc)
 		row := preview.Row{Label: t.Format("15:04"), Text: item.DestinationDisplay, Detail: platform(item.Platform)}
@@ -485,7 +486,7 @@ func alertCard(ctx context.Context, id string, refs []string, name string, now t
 		if a.PrimaryIdentifier != id {
 			continue
 		}
-		card := preview.Card{Kind: "Service update", Title: cmp.Or(a.Title, "Service update"), Subtitle: name, Body: a.Text, Stamp: stamp(now)}
+		card := preview.Card{Kind: "Service update", LiveUpdates: true, Title: cmp.Or(a.Title, "Service update"), Subtitle: name, Body: a.Text, Stamp: stamp(now)}
 		switch a.AlertType {
 		case ctdf.ServiceAlertTypeInformation, ctdf.ServiceAlertTypePlanned:
 			card.Tone = "info"
