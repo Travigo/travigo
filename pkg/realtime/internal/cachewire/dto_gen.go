@@ -357,6 +357,215 @@ func (z *Accessibility) Msgsize() (s int) {
 }
 
 // MarshalMsg implements msgp.Marshaler
+func (z *AssistanceDay) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	if len(z.Days) > 512<<20 {
+		return nil, msgp.ErrShortBytes
+	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.Days)))
+	for za0001 := range z.Days {
+		o = msgp.AppendString(o, z.Days[za0001])
+	}
+	if len(z.BankHolidays) > 512<<20 {
+		return nil, msgp.ErrShortBytes
+	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.BankHolidays)))
+	for za0002 := range z.BankHolidays {
+		o = msgp.AppendString(o, z.BankHolidays[za0002])
+	}
+	if len(z.Timebands) > 512<<20 {
+		return nil, msgp.ErrShortBytes
+	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.Timebands)))
+	for za0003 := range z.Timebands {
+		o, err = z.Timebands[za0003].MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "Timebands", za0003)
+			return
+		}
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *AssistanceDay) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Days")
+		return
+	}
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
+	}
+	if cap(z.Days) >= int(zb0002) {
+		z.Days = z.Days[:zb0002]
+	} else {
+		z.Days = make([]string, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.Days) {
+			var zero string
+			z.Days = append(z.Days, zero)
+		}
+		z.Days[za0001], bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Days", za0001)
+			return
+		}
+	}
+	var zb0003 uint32
+	zb0003, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "BankHolidays")
+		return
+	}
+	if uint64(zb0003) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
+	}
+	if cap(z.BankHolidays) >= int(zb0003) {
+		z.BankHolidays = z.BankHolidays[:zb0003]
+	} else {
+		z.BankHolidays = make([]string, min(zb0003, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0003); za0002++ {
+		if za0002 == len(z.BankHolidays) {
+			var zero string
+			z.BankHolidays = append(z.BankHolidays, zero)
+		}
+		z.BankHolidays[za0002], bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "BankHolidays", za0002)
+			return
+		}
+	}
+	var zb0004 uint32
+	zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Timebands")
+		return
+	}
+	if uint64(zb0004) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
+	}
+	if cap(z.Timebands) >= int(zb0004) {
+		z.Timebands = z.Timebands[:zb0004]
+	} else {
+		z.Timebands = make([]AssistanceTimeband, min(zb0004, maxInitialItems))
+	}
+	for za0003 := 0; za0003 < int(zb0004); za0003++ {
+		if za0003 == len(z.Timebands) {
+			var zero AssistanceTimeband
+			z.Timebands = append(z.Timebands, zero)
+		}
+		bts, err = z.Timebands[za0003].UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Timebands", za0003)
+			return
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *AssistanceDay) Msgsize() (s int) {
+	s = 1 + msgp.ArrayHeaderSize
+	for za0001 := range z.Days {
+		s += msgp.StringPrefixSize + len(z.Days[za0001])
+	}
+	s += msgp.ArrayHeaderSize
+	for za0002 := range z.BankHolidays {
+		s += msgp.StringPrefixSize + len(z.BankHolidays[za0002])
+	}
+	s += msgp.ArrayHeaderSize
+	for za0003 := range z.Timebands {
+		s += z.Timebands[za0003].Msgsize()
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *AssistanceTimeband) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 3
+	o = append(o, 0x93)
+	o = msgp.AppendString(o, z.StartTime)
+	o = msgp.AppendString(o, z.EndTime)
+	if z.DayOffset == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendInt(o, *z.DayOffset)
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *AssistanceTimeband) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
+		return
+	}
+	z.StartTime, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "StartTime")
+		return
+	}
+	z.EndTime, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "EndTime")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.DayOffset = nil
+	} else {
+		if z.DayOffset == nil {
+			z.DayOffset = new(int)
+		}
+		*z.DayOffset, bts, err = msgp.ReadIntBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "DayOffset")
+			return
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *AssistanceTimeband) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.StartTime) + msgp.StringPrefixSize + len(z.EndTime)
+	if z.DayOffset == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.IntSize
+	}
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
 func (z Association) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 2
@@ -1413,6 +1622,145 @@ func (z *ServiceRoute) UnmarshalMsg(bts []byte) (o []byte, err error) {
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z ServiceRoute) Msgsize() (s int) {
 	s = 1 + msgp.StringPrefixSize + len(z.Origin) + msgp.StringPrefixSize + len(z.Destination) + msgp.StringPrefixSize + len(z.Description)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *StopAccess) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 7
+	o = append(o, 0x97)
+	if len(z.AssistanceTimes) > 512<<20 {
+		return nil, msgp.ErrShortBytes
+	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.AssistanceTimes)))
+	for za0001 := range z.AssistanceTimes {
+		o, err = z.AssistanceTimes[za0001].MarshalMsg(o)
+		if err != nil {
+			err = msgp.WrapError(err, "AssistanceTimes", za0001)
+			return
+		}
+	}
+	o = msgp.AppendString(o, z.AssistanceOperatorRef)
+	o = msgp.AppendString(o, z.AssistanceBookingPhoneNumber)
+	o = msgp.AppendString(o, string(z.HighFloor))
+	o = msgp.AppendString(o, z.HoistOperatingRadius)
+	o = msgp.AppendString(o, z.RampBearingCapacity)
+	if len(z.SuitableFor) > 512<<20 {
+		return nil, msgp.ErrShortBytes
+	}
+	o = msgp.AppendArrayHeader(o, uint32(len(z.SuitableFor)))
+	for za0002 := range z.SuitableFor {
+		o = msgp.AppendString(o, z.SuitableFor[za0002])
+	}
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *StopAccess) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+		return
+	}
+	var zb0002 uint32
+	zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "AssistanceTimes")
+		return
+	}
+	if uint64(zb0002) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
+	}
+	if cap(z.AssistanceTimes) >= int(zb0002) {
+		z.AssistanceTimes = z.AssistanceTimes[:zb0002]
+	} else {
+		z.AssistanceTimes = make([]AssistanceDay, min(zb0002, maxInitialItems))
+	}
+	for za0001 := 0; za0001 < int(zb0002); za0001++ {
+		if za0001 == len(z.AssistanceTimes) {
+			var zero AssistanceDay
+			z.AssistanceTimes = append(z.AssistanceTimes, zero)
+		}
+		bts, err = z.AssistanceTimes[za0001].UnmarshalMsg(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "AssistanceTimes", za0001)
+			return
+		}
+	}
+	z.AssistanceOperatorRef, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "AssistanceOperatorRef")
+		return
+	}
+	z.AssistanceBookingPhoneNumber, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "AssistanceBookingPhoneNumber")
+		return
+	}
+	{
+		var zb0003 string
+		zb0003, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "HighFloor")
+			return
+		}
+		z.HighFloor = ctdf.AccessibilityStatus(zb0003)
+	}
+	z.HoistOperatingRadius, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "HoistOperatingRadius")
+		return
+	}
+	z.RampBearingCapacity, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "RampBearingCapacity")
+		return
+	}
+	var zb0004 uint32
+	zb0004, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "SuitableFor")
+		return
+	}
+	if uint64(zb0004) > uint64(len(bts)) {
+		return nil, msgp.ErrShortBytes
+	}
+	if cap(z.SuitableFor) >= int(zb0004) {
+		z.SuitableFor = z.SuitableFor[:zb0004]
+	} else {
+		z.SuitableFor = make([]string, min(zb0004, maxInitialItems))
+	}
+	for za0002 := 0; za0002 < int(zb0004); za0002++ {
+		if za0002 == len(z.SuitableFor) {
+			var zero string
+			z.SuitableFor = append(z.SuitableFor, zero)
+		}
+		z.SuitableFor[za0002], bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "SuitableFor", za0002)
+			return
+		}
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *StopAccess) Msgsize() (s int) {
+	s = 1 + msgp.ArrayHeaderSize
+	for za0001 := range z.AssistanceTimes {
+		s += z.AssistanceTimes[za0001].Msgsize()
+	}
+	s += msgp.StringPrefixSize + len(z.AssistanceOperatorRef) + msgp.StringPrefixSize + len(z.AssistanceBookingPhoneNumber) + msgp.StringPrefixSize + len(string(z.HighFloor)) + msgp.StringPrefixSize + len(z.HoistOperatingRadius) + msgp.StringPrefixSize + len(z.RampBearingCapacity) + msgp.ArrayHeaderSize
+	for za0002 := range z.SuitableFor {
+		s += msgp.StringPrefixSize + len(z.SuitableFor[za0002])
+	}
 	return
 }
 

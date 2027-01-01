@@ -215,7 +215,9 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 	// ownership and a unique fenced generation; publish only after every batch is
 	// complete, then retire the previous generation without touching an active run.
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	if isNetExSchedule {
+	// A TxC assessment may span several archive members. Distinguish it
+	// from the next import even when both start within the same second.
+	if isNetExSchedule || dataset.Format == datasets.DataSetFormatTransXChange {
 		timestamp = fmt.Sprintf("%d", importStartedAt.UnixNano())
 	}
 	datasource := &ctdf.DataSourceReference{
@@ -523,6 +525,7 @@ func importDataset(dataset *datasets.DataSet, forceImport bool, skipCleanup bool
 			support bool
 		}{
 			{"stops_raw", dataset.SupportedObjects.Stops},
+			{database.StopAccessibilityCollectionName, dataset.Format == datasets.DataSetFormatTransXChange},
 			{"stop_groups", dataset.SupportedObjects.StopGroups},
 			{"operators", dataset.SupportedObjects.Operators},
 			{"operator_groups", dataset.SupportedObjects.OperatorGroups},

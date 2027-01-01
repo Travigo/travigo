@@ -7,6 +7,34 @@ import (
 	"github.com/travigo/travigo/pkg/ctdf"
 )
 
+type BoardingEquipment struct {
+	LowFloor                 string
+	Hoist                    string
+	Ramp                     string
+	NumberOfSteps            *int
+	BoardingHeight           string
+	GapToPlatform            string
+	WidthOfAccessArea        string
+	HeightOfAccessArea       string
+	AutomaticDoors           string
+	AssistanceNeeded         string
+	AssistedBoardingLocation string
+}
+
+func (access *BoardingEquipment) apply(p *ctdf.AccessibilityProfile) {
+	p.LowFloor = ctdf.ParseAccessibilityStatus(access.LowFloor)
+	p.Hoist = ctdf.ParseAccessibilityStatus(access.Hoist)
+	p.Ramp = ctdf.ParseAccessibilityStatus(access.Ramp)
+	p.NumberOfSteps = access.NumberOfSteps
+	p.BoardingHeight = access.BoardingHeight
+	p.PlatformGap = access.GapToPlatform
+	p.AccessAreaWidth = strings.TrimSpace(access.WidthOfAccessArea)
+	p.AccessAreaHeight = strings.TrimSpace(access.HeightOfAccessArea)
+	p.AutomaticDoors = ctdf.ParseAccessibilityStatus(access.AutomaticDoors)
+	p.AssistanceRequired = access.AssistanceNeeded
+	p.AssistedBoardingLocation = access.AssistedBoardingLocation
+}
+
 type VehicleType struct {
 	ID                   string `xml:"id,attr"`
 	WheelchairAccessible string
@@ -14,19 +42,7 @@ type VehicleType struct {
 		PassengerInfoEquipment struct {
 			AccessibilityInfo []string
 		}
-		AccessVehicleEquipment struct {
-			LowFloor                 string
-			Hoist                    string
-			Ramp                     string
-			NumberOfSteps            *int
-			BoardingHeight           string
-			GapToPlatform            string
-			WidthOfAccessArea        string
-			HeightOfAccessArea       string
-			AutomaticDoors           string
-			AssistanceNeeded         string
-			AssistedBoardingLocation string
-		}
+		AccessVehicleEquipment     BoardingEquipment
 		WheelchairVehicleEquipment struct {
 			NumberOfWheelchairAreas *int `xml:"NumberOfWheelChairAreas"`
 			BookingRequired         string
@@ -45,21 +61,13 @@ func (vehicleType *VehicleType) AccessibilityProfile() *ctdf.AccessibilityProfil
 	wheelchair := vehicleType.VehicleEquipment.WheelchairVehicleEquipment
 	profile := &ctdf.AccessibilityProfile{
 		WheelchairAccess:          ctdf.ParseAccessibilityStatus(vehicleType.WheelchairAccessible),
-		LowFloor:                  ctdf.ParseAccessibilityStatus(access.LowFloor),
-		Hoist:                     ctdf.ParseAccessibilityStatus(access.Hoist),
-		Ramp:                      ctdf.ParseAccessibilityStatus(access.Ramp),
-		NumberOfSteps:             access.NumberOfSteps,
-		BoardingHeight:            access.BoardingHeight,
-		PlatformGap:               access.GapToPlatform,
-		AccessAreaWidth:           firstNonEmptyTxc(access.WidthOfAccessArea, wheelchair.WidthOfAccessArea),
-		AccessAreaHeight:          firstNonEmptyTxc(access.HeightOfAccessArea, wheelchair.HeightOfAccessArea),
 		WheelchairTurningCircle:   wheelchair.WheelchairTurningCircle,
-		AutomaticDoors:            ctdf.ParseAccessibilityStatus(access.AutomaticDoors),
-		AssistanceRequired:        access.AssistanceNeeded,
-		AssistedBoardingLocation:  access.AssistedBoardingLocation,
 		WheelchairAreas:           wheelchair.NumberOfWheelchairAreas,
 		WheelchairBookingRequired: optionalBool(wheelchair.BookingRequired),
 	}
+	access.apply(profile)
+	profile.AccessAreaWidth = firstNonEmptyTxc(profile.AccessAreaWidth, wheelchair.WidthOfAccessArea)
+	profile.AccessAreaHeight = firstNonEmptyTxc(profile.AccessAreaHeight, wheelchair.HeightOfAccessArea)
 	if profile.WheelchairAccess != "" {
 		profile.MobilityImpairedAccess = profile.WheelchairAccess
 	}

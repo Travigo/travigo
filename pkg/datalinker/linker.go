@@ -152,6 +152,9 @@ func (l Linker[T]) mergeStaged(ctx context.Context, rawCollection, stagingCollec
 		return err
 	}
 	if l.objectName == "stop" {
+		if err := applyStopAccessibility(ctx, stagingCollection, owners); err != nil {
+			return fmt.Errorf("apply stop accessibility: %w", err)
+		}
 		if err := restoreStopIDs(ctx, rawCollection, stagingCollection, owners); err != nil {
 			return fmt.Errorf("restore linked stop IDs: %w", err)
 		}
@@ -362,6 +365,27 @@ func mergeAccessibilityProfile(target, source *ctdf.AccessibilityProfile) *ctdf.
 	if target.AssistanceAvailable == "" && target.AssistanceAvailabilityCondition == "" {
 		target.AssistanceAvailable = source.AssistanceAvailable
 		target.AssistanceAvailabilityCondition = source.AssistanceAvailabilityCondition
+	}
+	if target.HighFloor == "" {
+		target.HighFloor = source.HighFloor
+	}
+	if target.HoistOperatingRadius == "" {
+		target.HoistOperatingRadius = source.HoistOperatingRadius
+	}
+	if target.RampBearingCapacity == "" {
+		target.RampBearingCapacity = source.RampBearingCapacity
+	}
+	if len(target.SuitableFor) == 0 {
+		target.SuitableFor = source.SuitableFor
+	}
+	if len(target.AssistanceTimes) == 0 {
+		target.AssistanceTimes = source.AssistanceTimes
+	}
+	if target.AssistanceOperatorRef == "" {
+		target.AssistanceOperatorRef = source.AssistanceOperatorRef
+	}
+	if target.AssistanceBookingPhoneNumber == "" {
+		target.AssistanceBookingPhoneNumber = source.AssistanceBookingPhoneNumber
 	}
 	if target.AssistanceRequired == "" {
 		target.AssistanceRequired = source.AssistanceRequired

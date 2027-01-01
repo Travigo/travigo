@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TransXChange xmlns="http://www.transxchange.org.uk/" SchemaVersion="2.4"
+  CreationDateTime="2026-01-01T11:00:00" ModificationDateTime="2026-01-02T11:00:00"
+  Modification="new" RevisionNumber="0" FileName="stop-without-accessibility-2.4.xml" RegistrationDocument="false">
+  <StopPoints>
+    <StopPoint CreationDateTime="2026-01-01T11:00:00" ModificationDateTime="2026-01-02T11:00:00">
+      <AtcoCode>9990TEST0001</AtcoCode>
+      <Descriptor><CommonName>Example Square</CommonName></Descriptor>
+      <Place>
+        <NptgLocalityRef>E0000001</NptgLocalityRef>
+        <Location><Longitude>-1.34</Longitude><Latitude>52.01</Latitude></Location>
+      </Place>
+      <StopClassification>
+        <StopType>BCT</StopType>
+        <OnStreet><Bus><BusStopType>MKD</BusStopType><TimingStatus>OTH</TimingStatus><MarkedPoint><Bearing><CompassPoint>N</CompassPoint></Bearing></MarkedPoint></Bus></OnStreet>
+      </StopClassification>
+      <AdministrativeAreaRef>999</AdministrativeAreaRef>
+    </StopPoint>
+  </StopPoints>
+</TransXChange>

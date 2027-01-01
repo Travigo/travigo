@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"github.com/travigo/travigo/pkg/ctdf"
+	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
 	wire "github.com/travigo/travigo/pkg/realtime/vehicletracker/internal/queuewire"
 	"math"
 	"strings"
@@ -535,10 +536,7 @@ func (p *queuePacker) packRailTrain(v ctdf.RailTrain) wire.RailTrain {
 	o.USBPlugs = v.USBPlugs
 	o.DisabledAccess = v.DisabledAccess
 	o.BicycleSpaces = v.BicycleSpaces
-	if v.Accessibility != nil {
-		z := p.packAccessibilityProfile(*v.Accessibility)
-		o.Accessibility = &z
-	}
+	o.Accessibility = cachewire.PackTrainAccess(v.Accessibility)
 	return o
 }
 func unpackRailTrain(v wire.RailTrain) ctdf.RailTrain {
@@ -576,10 +574,7 @@ func unpackRailTrain(v wire.RailTrain) ctdf.RailTrain {
 	o.USBPlugs = v.USBPlugs
 	o.DisabledAccess = v.DisabledAccess
 	o.BicycleSpaces = v.BicycleSpaces
-	if v.Accessibility != nil {
-		z := unpackAccessibilityProfile(*v.Accessibility)
-		o.Accessibility = &z
-	}
+	o.Accessibility = v.Accessibility.Profile()
 	return o
 }
 func (p *queuePacker) packRailTrainAllocationWindow(v ctdf.RailTrainAllocationWindow) wire.RailTrainAllocationWindow {
@@ -730,75 +725,5 @@ func unpackRailCarriageToilet(v wire.RailCarriageToilet) ctdf.RailCarriageToilet
 	var o ctdf.RailCarriageToilet
 	o.Type = v.Type
 	o.Status = v.Status
-	return o
-}
-func (p *queuePacker) packAccessibilityProfile(v ctdf.AccessibilityProfile) wire.AccessibilityProfile {
-	var o wire.AccessibilityProfile
-	o.MobilityImpairedAccess = p.text(string(v.MobilityImpairedAccess))
-	o.WheelchairAccess = p.text(string(v.WheelchairAccess))
-	o.StepFreeAccess = p.text(string(v.StepFreeAccess))
-	o.LiftFreeAccess = p.text(string(v.LiftFreeAccess))
-	o.EscalatorFreeAccess = p.text(string(v.EscalatorFreeAccess))
-	o.ServicesUsuallyAccessible = p.text(string(v.ServicesUsuallyAccessible))
-	o.LowFloor = p.text(string(v.LowFloor))
-	o.Ramp = p.text(string(v.Ramp))
-	o.Hoist = p.text(string(v.Hoist))
-	o.AssistanceAvailable = p.text(string(v.AssistanceAvailable))
-	o.AssistanceAvailabilityCondition = p.text(v.AssistanceAvailabilityCondition)
-	o.AssistanceRequired = p.text(v.AssistanceRequired)
-	o.AssistedBoardingLocation = p.text(v.AssistedBoardingLocation)
-	o.AudioInformation = p.text(string(v.AudioInformation))
-	o.AudioForHearingImpaired = p.text(string(v.AudioForHearingImpaired))
-	o.VisualInformation = p.text(string(v.VisualInformation))
-	o.VisualForVisuallyImpaired = p.text(string(v.VisualForVisuallyImpaired))
-	o.TactileGuidance = p.text(string(v.TactileGuidance))
-	o.LargePrintInformation = p.text(string(v.LargePrintInformation))
-	o.GuideDogsAllowed = p.text(string(v.GuideDogsAllowed))
-	o.AutomaticDoors = p.text(string(v.AutomaticDoors))
-	o.WheelchairAreas = v.WheelchairAreas
-	o.WheelchairBookingRequired = v.WheelchairBookingRequired
-	o.NumberOfSteps = v.NumberOfSteps
-	o.BoardingHeight = p.text(v.BoardingHeight)
-	o.PlatformGap = p.text(v.PlatformGap)
-	o.AccessAreaWidth = p.text(v.AccessAreaWidth)
-	o.AccessAreaHeight = p.text(v.AccessAreaHeight)
-	o.WheelchairTurningCircle = p.text(v.WheelchairTurningCircle)
-	o.Note = p.text(v.Note)
-	o.InformationURL = p.text(v.InformationURL)
-	return o
-}
-func unpackAccessibilityProfile(v wire.AccessibilityProfile) ctdf.AccessibilityProfile {
-	var o ctdf.AccessibilityProfile
-	o.MobilityImpairedAccess = ctdf.AccessibilityStatus(v.MobilityImpairedAccess)
-	o.WheelchairAccess = ctdf.AccessibilityStatus(v.WheelchairAccess)
-	o.StepFreeAccess = ctdf.AccessibilityStatus(v.StepFreeAccess)
-	o.LiftFreeAccess = ctdf.AccessibilityStatus(v.LiftFreeAccess)
-	o.EscalatorFreeAccess = ctdf.AccessibilityStatus(v.EscalatorFreeAccess)
-	o.ServicesUsuallyAccessible = ctdf.AccessibilityStatus(v.ServicesUsuallyAccessible)
-	o.LowFloor = ctdf.AccessibilityStatus(v.LowFloor)
-	o.Ramp = ctdf.AccessibilityStatus(v.Ramp)
-	o.Hoist = ctdf.AccessibilityStatus(v.Hoist)
-	o.AssistanceAvailable = ctdf.AccessibilityStatus(v.AssistanceAvailable)
-	o.AssistanceAvailabilityCondition = v.AssistanceAvailabilityCondition
-	o.AssistanceRequired = v.AssistanceRequired
-	o.AssistedBoardingLocation = v.AssistedBoardingLocation
-	o.AudioInformation = ctdf.AccessibilityStatus(v.AudioInformation)
-	o.AudioForHearingImpaired = ctdf.AccessibilityStatus(v.AudioForHearingImpaired)
-	o.VisualInformation = ctdf.AccessibilityStatus(v.VisualInformation)
-	o.VisualForVisuallyImpaired = ctdf.AccessibilityStatus(v.VisualForVisuallyImpaired)
-	o.TactileGuidance = ctdf.AccessibilityStatus(v.TactileGuidance)
-	o.LargePrintInformation = ctdf.AccessibilityStatus(v.LargePrintInformation)
-	o.GuideDogsAllowed = ctdf.AccessibilityStatus(v.GuideDogsAllowed)
-	o.AutomaticDoors = ctdf.AccessibilityStatus(v.AutomaticDoors)
-	o.WheelchairAreas = v.WheelchairAreas
-	o.WheelchairBookingRequired = v.WheelchairBookingRequired
-	o.NumberOfSteps = v.NumberOfSteps
-	o.BoardingHeight = v.BoardingHeight
-	o.PlatformGap = v.PlatformGap
-	o.AccessAreaWidth = v.AccessAreaWidth
-	o.AccessAreaHeight = v.AccessAreaHeight
-	o.WheelchairTurningCircle = v.WheelchairTurningCircle
-	o.Note = v.Note
-	o.InformationURL = v.InformationURL
 	return o
 }

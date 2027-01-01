@@ -1,10 +1,14 @@
 package detailswire
 
-import "time"
+import (
+	"time"
+
+	"github.com/travigo/travigo/pkg/realtime/internal/cachewire"
+)
 
 //go:generate sh generate.sh
 
-//msgp:tuple WireTime StoredRealtimeJourney StoredJourney StoredJourneyCall StoredService StoredOperator StoredRealtimeStop DataSourceReference Location RealtimeJourneyOccupancy RealtimeJourneyStopOccupancy JourneyDetailedBus JourneyDetailedRail RailTrain RailTrainAllocationWindow RailTrainFormation RailTrainFormationWindow RailCarriage RailCarriageToilet AccessibilityProfile CacheLocation RailObservation RailAllocation
+//msgp:tuple WireTime StoredRealtimeJourney StoredJourney StoredJourneyCall StoredService StoredOperator StoredRealtimeStop DataSourceReference Location RealtimeJourneyOccupancy RealtimeJourneyStopOccupancy JourneyDetailedBus JourneyDetailedRail RailTrain RailTrainAllocationWindow RailTrainFormation RailTrainFormationWindow RailCarriage RailCarriageToilet CacheLocation RailObservation RailAllocation
 
 type WireTime struct {
 	At     time.Time
@@ -198,7 +202,7 @@ type RailTrain struct {
 	USBPlugs             bool
 	DisabledAccess       bool
 	BicycleSpaces        bool
-	Accessibility        *AccessibilityProfile
+	Accessibility        *cachewire.TrainAccess
 }
 
 type RailTrainAllocationWindow struct {
@@ -251,40 +255,6 @@ type RailCarriage struct {
 type RailCarriageToilet struct {
 	Type   string
 	Status string
-}
-
-type AccessibilityProfile struct {
-	MobilityImpairedAccess          string
-	WheelchairAccess                string
-	StepFreeAccess                  string
-	LiftFreeAccess                  string
-	EscalatorFreeAccess             string
-	ServicesUsuallyAccessible       string
-	LowFloor                        string
-	Ramp                            string
-	Hoist                           string
-	AssistanceAvailable             string
-	AssistanceAvailabilityCondition string
-	AssistanceRequired              string
-	AssistedBoardingLocation        string
-	AudioInformation                string
-	AudioForHearingImpaired         string
-	VisualInformation               string
-	VisualForVisuallyImpaired       string
-	TactileGuidance                 string
-	LargePrintInformation           string
-	GuideDogsAllowed                string
-	AutomaticDoors                  string
-	WheelchairAreas                 *int
-	WheelchairBookingRequired       *bool
-	NumberOfSteps                   *int
-	BoardingHeight                  string
-	PlatformGap                     string
-	AccessAreaWidth                 string
-	AccessAreaHeight                string
-	WheelchairTurningCircle         string
-	Note                            string
-	InformationURL                  string
 }
 
 type RailObservation struct {

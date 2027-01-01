@@ -3,6 +3,7 @@ package railutils
 import (
 	"encoding/json"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -17,6 +18,8 @@ import (
 const railStopFamily = "TVRS"
 const railStopHeader = railStopFamily + "\x01"
 const railStopWithServicesHeader = railStopFamily + "\x02"
+const railStopWithAccessHeader = railStopFamily + "\x03"
+const railStopWithAccessServicesHeader = railStopFamily + "\x04"
 const missingRailStop = "N/A"
 
 func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
@@ -40,14 +43,26 @@ func encodeRailStopCache(stop *ctdf.Stop) (string, error) {
 		}
 		w = packRailStop(&clean)
 	}
+	extended := hasStopAccessDetails(&w)
 	header := railStopHeader
-	if len(stop.Services) > 0 {
+	switch {
+	case extended && len(stop.Services) > 0:
+		header = railStopWithAccessServicesHeader
+	case extended:
+		header = railStopWithAccessHeader
+	case len(stop.Services) > 0:
 		header = railStopWithServicesHeader
 	}
 	out := append(make([]byte, 0, len(header)+w.Msgsize()), header...)
 	out, err := w.MarshalMsg(out)
 	if err != nil {
 		return "", err
+	}
+	if extended {
+		out, err = appendRailStopAccess(out, &w)
+		if err != nil {
+			return "", err
+		}
 	}
 	if len(stop.Services) > 0 {
 		v := cachewire.StopServices{Services: make([]*cachewire.StopService, len(stop.Services))}
@@ -79,19 +94,41 @@ func decodeRailStopCache(raw string) *ctdf.Stop {
 		_ = json.Unmarshal([]byte(raw), &stop)
 		return stop
 	}
-	if (!strings.HasPrefix(raw, railStopHeader) && !strings.HasPrefix(raw, railStopWithServicesHeader)) || len(raw) > cachewire.MaxPayloadBytes {
+	if len(raw) < len(railStopHeader) || len(raw) > cachewire.MaxPayloadBytes {
+		return nil
+	}
+	var extended, services bool
+	switch raw[:len(railStopHeader)] {
+	case railStopHeader:
+		// The original record has no suffix.
+	case railStopWithServicesHeader:
+		services = true
+	case railStopWithAccessHeader:
+		extended = true
+	case railStopWithAccessServicesHeader:
+		extended, services = true, true
+	default:
 		return nil
 	}
 	var wire cachewire.RailStop
 	remainder, err := wire.UnmarshalMsg([]byte(raw[len(railStopHeader):]))
-	if err != nil || !validRailStop(&wire) {
+	if err != nil {
+		return nil
+	}
+	if extended {
+		remainder, err = readRailStopAccess(remainder, &wire)
+		if err != nil {
+			return nil
+		}
+	}
+	if !validRailStop(&wire) {
 		return nil
 	}
 	stop, err := unpackRailStop(&wire)
 	if err != nil {
 		return nil
 	}
-	if strings.HasPrefix(raw, railStopWithServicesHeader) {
+	if services {
 		var v cachewire.StopServices
 		remainder, err = v.UnmarshalMsg(remainder)
 		if err != nil {
@@ -315,7 +352,25 @@ func validRailStop(stop *cachewire.RailStop) bool {
 }
 
 func validRailAccessibility(profile *cachewire.Accessibility) bool {
-	return profile == nil || validRailStrings(
+	if profile == nil {
+		return true
+	}
+	if !validRailStrings(profile.SuitableFor...) {
+		return false
+	}
+	for _, day := range profile.AssistanceTimes {
+		if !validRailStrings(day.Days...) || !validRailStrings(day.BankHolidays...) {
+			return false
+		}
+		for _, band := range day.Timebands {
+			if !validRailStrings(band.StartTime, band.EndTime) {
+				return false
+			}
+		}
+	}
+	return validRailStrings(
+		profile.AssistanceOperatorRef, profile.AssistanceBookingPhoneNumber, string(profile.HighFloor),
+		profile.HoistOperatingRadius, profile.RampBearingCapacity,
 		string(profile.MobilityImpairedAccess), string(profile.WheelchairAccess), string(profile.StepFreeAccess),
 		string(profile.LiftFreeAccess), string(profile.EscalatorFreeAccess), string(profile.ServicesUsuallyAccessible),
 		string(profile.LowFloor), string(profile.Ramp), string(profile.Hoist),
@@ -410,4 +465,58 @@ func unpackStopService(w *cachewire.StopService) (*ctdf.Service, error) {
 		}
 	}
 	return s, nil
+}
+
+// An extended stop has an extra tuple per non-nil assessment, in stop then
+// platform order. The original tuples remain unchanged for older feeds.
+func railAssessments(stop *cachewire.RailStop) iter.Seq[*cachewire.Accessibility] {
+	return func(yield func(*cachewire.Accessibility) bool) {
+		if stop.Accessibility != nil && !yield(stop.Accessibility) {
+			return
+		}
+		for _, p := range stop.Platforms {
+			if p != nil && p.Accessibility != nil && !yield(p.Accessibility) {
+				return
+			}
+		}
+	}
+}
+
+// An extended record stores one set of details per non-nil assessment,
+// in the same order as the stop and its platforms in the original record.
+func appendRailStopAccess(out []byte, wire *cachewire.RailStop) ([]byte, error) {
+	for profile := range railAssessments(wire) {
+		extra := profile.StopAccess()
+		var err error
+		out, err = extra.MarshalMsg(out)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func readRailStopAccess(data []byte, wire *cachewire.RailStop) ([]byte, error) {
+	for profile := range railAssessments(wire) {
+		var extra cachewire.StopAccess
+		var err error
+		data, err = extra.UnmarshalMsg(data)
+		if err != nil {
+			return nil, err
+		}
+		profile.ApplyStopAccess(&extra)
+	}
+	if !hasStopAccessDetails(wire) {
+		return nil, fmt.Errorf("extended rail stop has no accessibility details")
+	}
+	return data, nil
+}
+
+func hasStopAccessDetails(stop *cachewire.RailStop) bool {
+	for a := range railAssessments(stop) {
+		if a.HasStopAccess() {
+			return true
+		}
+	}
+	return false
 }
